@@ -33,7 +33,7 @@ skill.
 
 | Skill | What it does |
 |-------|--------------|
-| [hello-skill](./skills/engineering/hello-skill/SKILL.md) | Placeholder/template — copy it to start a new skill, then delete it. |
+| [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
 
 ### Productivity
 

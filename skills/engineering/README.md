@@ -2,4 +2,4 @@
 
 Daily code-work skills.
 
-- [hello-skill](./hello-skill/SKILL.md) — placeholder/template; copy to start a new skill.
+- [pre-mortem](./pre-mortem/SKILL.md) — pre-release risk review: imagine the release already failed, brainstorm scenarios, score each (cause / fix / worth-it), output a go/no-go report.
