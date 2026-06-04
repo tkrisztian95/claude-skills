@@ -1,0 +1,55 @@
+# Krisztian's Claude Skills
+
+My collection of [agent skills](https://docs.claude.com/en/docs/claude-code/skills)
+for Claude Code — small, composable slash commands and behaviors I use day to day.
+
+## Install
+
+This repo is a Claude Code plugin. Add it as a plugin marketplace, then install
+the skills you want:
+
+```bash
+# In Claude Code
+/plugin marketplace add tkrisztian95/claude-skills
+/plugin install tkrisztian95-skills
+```
+
+Or, for local development, clone the repo and symlink every skill into
+`~/.claude/skills`:
+
+```bash
+git clone https://github.com/tkrisztian95/claude-skills.git
+cd claude-skills
+./scripts/link-skills.sh
+```
+
+`link-skills.sh` symlinks each skill folder into `~/.claude/skills`, so edits in
+the repo take effect immediately. Run `./scripts/list-skills.sh` to see every
+skill.
+
+## Skills
+
+### Engineering
+
+| Skill | What it does |
+|-------|--------------|
+| [hello-skill](./skills/engineering/hello-skill/SKILL.md) | Placeholder/template — copy it to start a new skill, then delete it. |
+
+### Productivity
+
+_(none yet)_
+
+## Repo layout
+
+```
+.claude-plugin/plugin.json   # plugin manifest — lists every shipped skill
+skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
+scripts/link-skills.sh        # symlink skills into ~/.claude/skills (local dev)
+scripts/list-skills.sh        # list all skills in the repo
+```
+
+See [CLAUDE.md](./CLAUDE.md) for the conventions every skill follows.
+
+## License
+
+[MIT](./LICENSE)
