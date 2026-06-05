@@ -1,6 +1,8 @@
 {
   "name": "tkrisztian95-skills",
   "skills": [
-    "./skills/engineering/pre-mortem"
+    "./skills/engineering/pre-mortem",
+    "./skills/productivity/jira",
+    "./skills/productivity/pr-review"
   ]
 }

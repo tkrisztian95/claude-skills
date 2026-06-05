@@ -37,7 +37,10 @@ skill.
 
 ### Productivity
 
-_(none yet)_
+| Skill | What it does |
+|-------|--------------|
+| [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
+| [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. |
 
 ## Repo layout
 
