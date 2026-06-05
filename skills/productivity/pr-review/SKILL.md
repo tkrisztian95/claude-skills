@@ -19,14 +19,17 @@ you find issues in a diff. It assumes you already have findings (from your own
 read, `/code-review`, or another reviewer skill) and are about to post and track
 them.
 
-Three always-on guardrails live in the user's global `CLAUDE.md` and apply here —
-don't duplicate them, just obey them:
+Three guardrails apply whenever you post on a PR:
 
 - **Attribution** — every comment posted under the user's account must say it was
-  written by Claude Code (footer always; a one-line preamble when replying to a
-  comment the user wrote). Never include the user's own @-handle.
+  written by Claude Code. End with a footer (`🤖 Generated with [Claude
+  Code](https://claude.com/claude-code)`); when replying to a comment the *user*
+  wrote, also open with a one-line preamble (`🤖 Claude Code here.`) so first-person
+  words don't read as the user talking to themselves. Never include the user's own
+  @-handle — the comment is already under their account.
 - **Never merge without explicit approval** — leaving a review never implies
-  permission to merge.
+  permission to merge. Wait for a clear "merge it"; green CI or "looks good" isn't
+  it.
 - **`#N` auto-links** — a bare `#2` in a comment body links to issue/PR 2. When a
   number isn't a cross-reference, word it ("option 2"), escape (`\#2`), or
   backtick it.

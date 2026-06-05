@@ -1,4 +1,10 @@
-Skills are organized into bucket folders under `skills/`:
+This repo is a shareable Claude Code plugin: a collection of agent skills others
+can install with `/plugin install tkrisztian95-skills` or `link-skills.sh`. Keep
+that in mind — everything below follows from "a stranger will install this."
+
+## Buckets
+
+Skills live in bucket folders under `skills/`:
 
 - `engineering/` — daily code work
 - `productivity/` — daily non-code workflow tools
@@ -9,15 +15,40 @@ Every skill in `engineering/` or `productivity/` must have a reference in the
 top-level `README.md` and an entry in `.claude-plugin/plugin.json`. Skills in
 `personal/` and `in-progress/` must NOT appear in either — they're not shipped.
 
-Each skill lives in its own folder containing a `SKILL.md` with YAML frontmatter
-(`name`, `description` required) followed by markdown instructions. Optional
-`references/`, `scripts/`, and `assets/` subfolders hold on-demand docs,
-executable helpers, and output templates.
+## Skill anatomy
 
-When adding a skill: create the folder under the right bucket, write its
-`SKILL.md`, then register it in `.claude-plugin/plugin.json` and the README table
-(link the skill name to its `SKILL.md`). When removing one, reverse both.
+Each skill is a folder with a `SKILL.md` — YAML frontmatter (`name`,
+`description` required) then markdown instructions. Optional `references/`,
+`scripts/`, and `assets/` subfolders hold on-demand docs, executable helpers, and
+output templates.
 
-The `description` frontmatter is the trigger mechanism — it decides whether
-Claude loads the skill. Make it describe what the skill does AND the contexts /
-phrases that should invoke it.
+The `description` is the trigger mechanism — it decides whether Claude loads the
+skill. Make it describe what the skill does AND the contexts / phrases that should
+invoke it. Lean slightly pushy; skills tend to under-trigger.
+
+## Skills must be self-contained
+
+A skill is installed by people who do **not** have my `~/.claude/CLAUDE.md` or my
+machine config. So a skill must carry everything it needs to work:
+
+- **Don't reference `~/.claude/CLAUDE.md`** (or any personal global config) for a
+  rule the skill relies on — state the rule inline. A "see ~/.claude/CLAUDE.md"
+  pointer dangles for every other installer.
+- It's fine for a rule to *also* exist in my global CLAUDE.md as an always-on
+  habit (e.g. the `#N` auto-link or never-merge rules). The skill restates it
+  rather than deferring to it. Minor duplication is the price of portability.
+- Don't hardcode org-specific config (a Jira site, a project key, an epic).
+  Read it from the environment or a `.claude/` file, with placeholders the user
+  fills. Org-tuned variants belong in a project-scoped `.claude/skills/` copy in
+  the target repo, not here.
+- The one exception is `setup-tkrisztian95-skills`, whose *job* is to read and
+  write the user's machine config — it references CLAUDE.md deliberately.
+
+## Adding / removing a skill
+
+Add: create the folder under the right bucket, write `SKILL.md`, then register it
+in `.claude-plugin/plugin.json` and the README table (link the skill name to its
+`SKILL.md`) and the bucket `README.md`. Remove: reverse all three.
+
+After any change, `./scripts/link-skills.sh` re-symlinks every skill into
+`~/.claude/skills` for local testing; `./scripts/list-skills.sh` lists them.

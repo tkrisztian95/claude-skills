@@ -84,10 +84,11 @@ explainer.
 
 **C — pr-review**
 
-> Relies on `gh` (auth from step 1) and on attribution rules. Confirm
-> `~/.claude/CLAUDE.md` still contains the **attribution** and **never-merge**
-> rules — the pr-review skill defers to them as the single source. If they're
-> missing (e.g. a fresh machine), offer to add them back.
+> Relies on the `gh` CLI (auth from step 1). The skill is self-contained — its
+> attribution and never-merge rules live in the skill itself, so there's nothing
+> to configure. Just confirm `gh auth status` is good. (If the user *also* wants
+> these as always-on rules outside PR work — e.g. for Slack/commits — offer to
+> add them to `~/.claude/CLAUDE.md`, but the skill doesn't depend on that.)
 
 ### 3. Confirm, then write
 

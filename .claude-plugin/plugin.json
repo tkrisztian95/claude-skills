@@ -1,6 +1,7 @@
 {
   "name": "tkrisztian95-skills",
   "skills": [
+    "./skills/engineering/open-pr",
     "./skills/engineering/pre-mortem",
     "./skills/engineering/setup-tkrisztian95-skills",
     "./skills/productivity/jira",
