@@ -14,6 +14,10 @@ the skills you want:
 /plugin install tkrisztian95-skills
 ```
 
+Then run `/setup-tkrisztian95-skills` once — it checks prerequisites (the CLIs
+and env vars the skills need) and wires up per-repo config (Jira site/routing,
+PR-review attribution).
+
 Or, for local development, clone the repo and symlink every skill into
 `~/.claude/skills`:
 
@@ -34,6 +38,7 @@ skill.
 | Skill | What it does |
 |-------|--------------|
 | [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
+| [setup-tkrisztian95-skills](./skills/engineering/setup-tkrisztian95-skills/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, PR-review attribution) for the installed skills. Run once after install. |
 
 ### Productivity
 
