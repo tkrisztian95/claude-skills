@@ -121,8 +121,15 @@ Produce a structured markdown report using the template in
 `assets/report-template.md`. Fill the scenario table, then one detailed block per
 analysed scenario. End with the **release decision**: a clear list of blockers
 versus fast-follows versus accepted risks, so whoever owns the release can act on
-it in one read. Save it where the user wants — default to `PRE-MORTEM.md` in the
-repo root or next to the release notes — and tell them the path.
+it in one read.
+
+**Name the file with a timestamp** so repeated pre-mortems (a new one per release,
+or a re-run after changes) don't overwrite each other and stay sortable. Get an
+accurate timestamp from the shell rather than guessing — run `date +%Y-%m-%d-%H%M`
+— and save to `PRE-MORTEM-<timestamp>.md` (e.g. `PRE-MORTEM-2026-06-05-1432.md`),
+in the repo root or next to the release notes. Use the same `date` value to fill
+the report's **Date** field. If the user asks for a fixed name, honour that
+instead. Tell them the path you wrote.
 
 ## Keeping it honest
 
