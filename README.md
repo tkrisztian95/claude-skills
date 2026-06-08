@@ -37,6 +37,7 @@ skill.
 
 | Skill | What it does |
 |-------|--------------|
+| [grill-me](./skills/engineering/grill-me/SKILL.md) | Interview you relentlessly about a plan/design — one question at a time, walking each branch of the decision tree with a recommended answer — until you reach shared understanding. Adapted from [Matt Pocock](https://github.com/mattpocock). |
 | [open-pr](./skills/engineering/open-pr/SKILL.md) | Open a PR with `gh`: push, write title/body (summary, changes, screenshot slot, test plan) + attribution footer, and avoid bare `#N`/`@name` auto-link traps. Preserves screenshots/checkboxes when editing an existing body. |
 | [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
 | [setup-tkrisztian95-skills](./skills/engineering/setup-tkrisztian95-skills/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, Sonar org/project map, PR-review attribution) for the installed skills. Run once after install. |
