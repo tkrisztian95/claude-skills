@@ -37,6 +37,7 @@ skill.
 
 | Skill | What it does |
 |-------|--------------|
+| [open-pr](./skills/engineering/open-pr/SKILL.md) | Open a PR with `gh`: push, write title/body (summary, changes, screenshot slot, test plan) + attribution footer, and avoid bare `#N`/`@name` auto-link traps. Preserves screenshots/checkboxes when editing an existing body. |
 | [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
 | [setup-tkrisztian95-skills](./skills/engineering/setup-tkrisztian95-skills/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, PR-review attribution) for the installed skills. Run once after install. |
 
