@@ -4,6 +4,9 @@
     "./skills/engineering/open-pr",
     "./skills/engineering/pre-mortem",
     "./skills/engineering/setup-tkrisztian95-skills",
+    "./skills/engineering/sonar-fix",
+    "./skills/engineering/sonar-fix-pr",
+    "./skills/engineering/sonar-list",
     "./skills/productivity/jira",
     "./skills/productivity/pr-review"
   ]

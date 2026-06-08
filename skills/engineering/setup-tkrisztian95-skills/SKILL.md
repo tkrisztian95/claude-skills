@@ -3,11 +3,13 @@ name: setup-tkrisztian95-skills
 description: >-
   First-run setup for the tkrisztian95 skills. Checks prerequisites (the CLIs
   and env vars the skills need), configures the Jira skill for this repo/org
-  (site, auth, optional project/epic routing), and confirms the PR-review skill's
-  attribution rules are in place. Run this once after installing the skills, or
-  whenever the `jira`, `pre-mortem`, or `pr-review` skill seems to be missing
-  context (wrong project, no auth, unknown site). Triggers on "set up the skills",
-  "configure jira for this repo", "/setup-tkrisztian95-skills".
+  (site, auth, optional project/epic routing) and the Sonar skills (org, host,
+  project→path map), and confirms the PR-review skill's attribution rules are in
+  place. Run this once after installing the skills, or whenever the `jira`,
+  `sonar-*`, `pre-mortem`, or `pr-review` skill seems to be missing context (wrong
+  project, no auth, unknown site/org). Triggers on "set up the skills",
+  "configure jira for this repo", "configure sonar for this repo",
+  "/setup-tkrisztian95-skills".
 disable-model-invocation: true
 ---
 
@@ -18,9 +20,11 @@ to "install" beyond what `/plugin install` or `link-skills.sh` already did — t
 skill wires up the *context and credentials* the skills assume so they don't have
 to ask every time.
 
-It covers three skills:
+It covers these skills:
 
 - **jira** — needs a site, auth, and (optionally) per-repo project/epic routing.
+- **sonar-* ** (`sonar-list`, `sonar-fix`, `sonar-fix-pr`) — need the Sonar org,
+  host, and a project-key → local-path map.
 - **pre-mortem** — no config; just confirm it's present.
 - **pr-review** — relies on the `gh` CLI and the global attribution rules in
   `~/.claude/CLAUDE.md`.
@@ -38,10 +42,14 @@ Check what's installed and what's missing. Don't assume — look:
   any `.claude/skills/` in the current repo (project-scoped copies take precedence).
 - **CLIs**:
   - `acli` (Jira) — `command -v acli`. Install: <https://developer.atlassian.com/cloud/acli/>
+  - `sonar` (Sonar skills) — `command -v sonar`, and `sonar auth status`.
+    Install: <https://docs.sonarsource.com/sonarqube-developer-tools/sonarqube-cli>
   - `gh` (PR review) — `command -v gh`, and `gh auth status`.
   - `git` — `command -v git`.
 - **Jira env vars**: whether `$JIRA_SITE`, `$JIRA_USER_EMAIL`, `$JIRA_API_TOKEN`
   are set (check presence only — never echo the token).
+- **Sonar config**: whether `$SONAR_ORG` is set and whether `.claude/sonar.md`
+  already exists.
 - **This repo**: `git remote -v` (GitHub owner/name), and whether `.claude/jira.md`
   already exists.
 
@@ -77,12 +85,34 @@ explainer.
    epic, and any area→epic rows. The jira skill reads this to route without asking.
    If the repo has no fixed routing, skip the file — the skill will ask per ticket.
 
-**B — pre-mortem**
+**B — Sonar** (skip if no `sonar-*` skill is installed and the user doesn't want it)
+
+> The sonar-* skills drive the SonarQube CLI. They need your Sonar organization
+> and host, and a map from each Sonar project key to its local path so they know
+> which files an issue points at.
+
+1. **Org, host & auth.** Confirm `$SONAR_ORG` (or that it'll live in
+   `.claude/sonar.md`) and the host (default `https://sonarcloud.io`; a SonarQube
+   Server URL for self-hosted). If exporting, give the user the line:
+   ```sh
+   export SONAR_ORG="your-org"
+   ```
+   Then verify auth: `sonar auth status` (offer the one-time browser login
+   `sonar auth login -s <host> -o your-org` if it reports no session). Auth lives
+   in the OS keychain — never a token in the repo.
+2. **Project map.** Write `.claude/sonar.md` from the seed in
+   [assets/sonar-projects.md](./assets/sonar-projects.md). Fill the org, host, and
+   one project-key → local-path row per analysed project (single-project repos use
+   `.`; monorepos list each package). Run `sonar list projects -o your-org` to
+   discover the exact keys, and list any generated/excluded paths so the skills
+   skip them.
+
+**C — pre-mortem**
 
 > No setup needed. Confirm it's installed. Optionally note where the user wants
 > the generated `PRE-MORTEM.md` to land (repo root by default).
 
-**C — pr-review**
+**D — pr-review**
 
 > Relies on the `gh` CLI (auth from step 1). The skill is self-contained — its
 > attribution and never-merge rules live in the skill itself, so there's nothing
@@ -92,13 +122,13 @@ explainer.
 
 ### 3. Confirm, then write
 
-Show a draft of anything you're about to write — the `.claude/jira.md` contents,
-any CLAUDE.md additions — and let the user edit before you write. Only `.claude/`
-config and CLAUDE.md are written; credentials go to the shell profile by the user,
-never to the repo.
+Show a draft of anything you're about to write — the `.claude/jira.md` and
+`.claude/sonar.md` contents, any CLAUDE.md additions — and let the user edit
+before you write. Only `.claude/` config and CLAUDE.md are written; credentials
+go to the shell profile / keychain by the user, never to the repo.
 
-If `.claude/jira.md` already exists, update it in place rather than clobbering
-user edits.
+If `.claude/jira.md` or `.claude/sonar.md` already exists, update it in place
+rather than clobbering user edits.
 
 ### 4. Done
 
