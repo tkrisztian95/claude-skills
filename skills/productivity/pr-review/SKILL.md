@@ -27,6 +27,10 @@ Three guardrails apply whenever you post on a PR:
   wrote, also open with a one-line preamble (`🤖 Claude Code here.`) so first-person
   words don't read as the user talking to themselves. Never include the user's own
   @-handle — the comment is already under their account.
+  **Footer exception:** replies that confirm fixing review feedback (e.g. "Fixed
+  in commit `<sha>`" follow-ups after addressing a reviewer's point) **omit the
+  footer** — the SHA and reply context already mark it as automated follow-up. The
+  preamble still applies when replying to a comment the user wrote.
 - **Never merge without explicit approval** — leaving a review never implies
   permission to merge. Wait for a clear "merge it"; green CI or "looks good" isn't
   it.
