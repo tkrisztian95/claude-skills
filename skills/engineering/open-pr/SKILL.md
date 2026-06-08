@@ -57,6 +57,9 @@ Structure:
 
 - **Summary** — what changes and why, in a sentence or two.
 - **Changes** — a markdown bullet list of the notable changes (use `-`, not `#`).
+- **Screenshot** — keep the heading and leave the slot for the author to fill;
+  don't paste or invent one (you can't drag an image into GitHub). If the change
+  has no UI surface (refactor, build/CI, docs-only), write `N/A — <reason>`.
 - **Test plan** — how it was/should be verified. Use `- [ ]` checkboxes only for
   things genuinely meant to be tracked; otherwise plain bullets.
 - **Footer** — end with the Claude Code attribution:
@@ -83,6 +86,29 @@ Or `--body "$(cat <<'EOF' … EOF)"`. Add `--draft` if the user wants a draft,
 
 Return the PR URL. If linking a tracked issue ("Closes #123"), that's a
 legitimate `#N` — keep it.
+
+## Updating an existing PR body
+
+Never overwrite a PR description from scratch — you'll wipe content the author
+added by hand. Fetch first, edit surgically:
+
+```bash
+gh pr view <n> --json body --jq .body > /tmp/pr-body.md   # current body
+# edit /tmp/pr-body.md, then:
+gh pr edit <n> --body-file /tmp/pr-body.md
+```
+
+When editing, **preserve**:
+
+- **Screenshots / recordings** — any `https://github.com/user-attachments/assets/…`
+  URL under `## Screenshot` (or anywhere). These were uploaded by the author and
+  cannot be regenerated; keep them verbatim, including the surrounding `<img>` /
+  `![]()` markup.
+- **Checkbox progress** — the `[x]`/`[ ]` state in `## Test plan`.
+- **Footer references** — any auto-appended issue/tracker links.
+
+Only rewrite the sections you actually mean to change. If unsure whether a line
+is author-added, leave it.
 
 ## After opening
 
