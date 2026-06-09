@@ -20,7 +20,3 @@ No UI surface (refactor, build/CI, docs-only)? Keep the heading, write: `N/A —
 
 - <How this was verified, or steps a reviewer should run.>
 - [ ] <Use a checkbox only for something genuinely meant to be tracked.>
-
----
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)

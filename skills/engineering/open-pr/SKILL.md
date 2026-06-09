@@ -2,7 +2,7 @@
 name: open-pr
 description: >-
   Open a pull request with `gh` — push the branch, write a clear title and body
-  (summary, changes, test plan), and add the Claude Code attribution footer. Use
+  (summary, changes, test plan). Use
   whenever the user wants to open, create, raise, submit, or "put up" a PR, or
   says "open a PR for this", "gh pr create", "make a pull request". The headline
   rule this skill enforces: never let a bare `#N` in the body auto-link to an
@@ -62,13 +62,6 @@ Structure:
   has no UI surface (refactor, build/CI, docs-only), write `N/A — <reason>`.
 - **Test plan** — how it was/should be verified. Use `- [ ]` checkboxes only for
   things genuinely meant to be tracked; otherwise plain bullets.
-- **Footer** — end with the Claude Code attribution:
-
-  ```
-  ---
-
-  🤖 Generated with [Claude Code](https://claude.com/claude-code)
-  ```
 
 Scan the finished body once for stray `#N` / `@name` before creating.
 
