@@ -280,10 +280,13 @@ Fill it in this order:
 4. **Critical Constraints** — the parts you don't control, one **bold-named**
    constraint per bullet with a sentence of explanation. This is where the
    riskiest scenarios live.
-5. **Scenario Analysis** — open with the **slim summary table** (`Severity ·
-   Scenario · Verdict`, ordered High → Med → Low), then one **four-field block per
-   scenario** in the same order, heading `### [High] <title>`. Each block is **The
-   issue / The cause / What can be done? / Worth doing?**. Link tickets/PRs inline.
+5. **Scenario Analysis** — open with the **slim summary table** (`# · Severity ·
+   Scenario · Verdict`, ordered High → Med → Low and **numbered 1..N** in that
+   order), then one **numbered four-field block per scenario** in the same order,
+   heading `### 1. [High] <title>`. The number is display order (it matches the
+   table row); the **heading title** is the scenario's stable identity for merges,
+   not the number. Each block is **The issue / The cause / What can be done? /
+   Worth doing?**. Link tickets/PRs inline.
 6. **Known Limitations** — deliberate behaviours users will hit, each with the
    answer/workaround support should give. Not four-field blocks; a plain list.
 7. **How to update this doc** — the merge footer from the template.

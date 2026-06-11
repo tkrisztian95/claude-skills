@@ -28,22 +28,24 @@ Below are the imagined failure scenarios, told as if they already happened and r
 
 ### Summary
 
-> A slim at-a-glance table — severity, the scenario, and a one-line verdict. The
-> heading text is each scenario's identity for merges (don't rename on re-run);
-> ordered High → Med → Low. Keep it to three columns; the analysis lives below.
+> A slim at-a-glance table — number, severity, the scenario, and a one-line
+> verdict. Scenarios are **numbered** (display order, High → Med → Low); the `#`
+> matches the scenario block heading below. The **heading text** is each
+> scenario's identity for merges (don't rename or renumber on re-run — the number
+> is display order, not an ID). Keep it to four columns; the analysis lives below.
 
-| Severity | Scenario | Verdict |
-|----------|----------|---------|
-| High | <scenario, short> | <Do before launch — one-line reason> |
-| Med | <scenario, short> | <Do soon — one-line reason> |
-| Med | <scenario, short> | <Done — already handled> |
-| Low | <scenario, short> | <Accept — one-line reason> |
+| # | Severity | Scenario | Verdict |
+|---|----------|----------|---------|
+| 1 | High | <scenario, short> | <Do before launch — one-line reason> |
+| 2 | Med | <scenario, short> | <Do soon — one-line reason> |
+| 3 | Med | <scenario, short> | <Done — already handled> |
+| 4 | Low | <scenario, short> | <Accept — one-line reason> |
 
 <Verdict vocabulary, kept in the prose: "Do before launch" (blocker), "Do soon" / "fast-follow" (real but survivable), "Accept" (live with it, say why), "Done" (already in place — keep it for the audit trail). A deliberate product behaviour goes in **Known Limitations** below, not here.>
 
 ---
 
-### [High] <Scenario title — the headline, as if it already happened>
+### 1. [High] <Scenario title — the headline, as if it already happened>
 
 **The issue:** <what users/on-call observe in prod, one or two sentences.>
 
@@ -55,7 +57,7 @@ Below are the imagined failure scenarios, told as if they already happened and r
 
 ---
 
-### [Med] <Scenario title>
+### 2. [Med] <Scenario title>
 
 **The issue:** <…>
 
@@ -67,7 +69,7 @@ Below are the imagined failure scenarios, told as if they already happened and r
 
 ---
 
-<repeat one block per scenario, ordered by severity (High → Med → Low), matching the summary table. Link related tickets/PRs inline in "What can be done?" or "Worth doing?" — no separate table.>
+<repeat one numbered block per scenario (3., 4., …), ordered by severity (High → Med → Low), the number matching the summary table row. Link related tickets/PRs inline in "What can be done?" or "Worth doing?" — no separate table.>
 
 ## Known Limitations
 
@@ -88,10 +90,12 @@ Below are the imagined failure scenarios, told as if they already happened and r
 > - **Find the existing file first** and update it in place; bump the date in the
 >   header (and rename the file to today if the team treats the filename as the
 >   run date).
-> - **Match scenarios by their heading text** — same scenario → update its summary
->   row and its four-field block in place (reconcile severity and verdict to current
->   reality); a genuinely new failure mode → add a new block + row. Don't drop or
->   silently rename existing scenarios.
+> - **Match scenarios by their heading text, not their number** — the number is
+>   display order and re-flows when severity changes or a scenario is added. Same
+>   scenario → update its summary row and its four-field block in place (reconcile
+>   severity and verdict to current reality); a genuinely new failure mode → add a
+>   new block + row, then renumber 1..N in severity order. Don't drop or silently
+>   rename existing scenarios.
 > - **Preserve prior scenarios** — especially Accepted risks and Known Limitations;
 >   they carry forward unless explicitly resolved.
 > - **Retire, don't delete.** A scenario that no longer applies flips its verdict to
