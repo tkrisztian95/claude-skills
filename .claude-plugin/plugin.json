@@ -1,6 +1,7 @@
 {
   "name": "tkrisztian95-skills",
   "skills": [
+    "./skills/engineering/ask-gemini",
     "./skills/engineering/grill-me",
     "./skills/engineering/open-pr",
     "./skills/engineering/pre-mortem",

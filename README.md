@@ -37,6 +37,7 @@ skill.
 
 | Skill | What it does |
 |-------|--------------|
+| [ask-gemini](./skills/engineering/ask-gemini/SKILL.md) | Send a brief (summary + open decision points) to the Gemini CLI headless for an independent second opinion, then relay its take. Runs read-only (`--approval-mode plan --skip-trust`); a genuine outside model with no shared context. |
 | [grill-me](./skills/engineering/grill-me/SKILL.md) | Interview you relentlessly about a plan/design — one question at a time, walking each branch of the decision tree with a recommended answer — until you reach shared understanding. Adapted from [Matt Pocock](https://github.com/mattpocock). |
 | [open-pr](./skills/engineering/open-pr/SKILL.md) | Open a PR with `gh`: push, write title/body (summary, changes, screenshot slot, test plan) + attribution footer, and avoid bare `#N`/`@name` auto-link traps. Preserves screenshots/checkboxes when editing an existing body. |
 | [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
