@@ -1,0 +1,88 @@
+---
+name: init-agents
+description: >-
+  Scaffold or refresh a project's agent guidance — a unified AGENTS.md (the
+  OpenSpec idea→issue→propose→branch→apply→archive workflow, Conventional
+  Commits, branch/identity rules, PR & review etiquette, never-merge and
+  release guardrails) plus a thin CLAUDE.md pointer that imports it. Pick which
+  stack modules to include (GitNexus, data-structure-doc sync, Playwright visual
+  checks, ui-ux-pro-max, accessible component library, ideas inbox). Use when the
+  user wants to set up AGENTS.md / CLAUDE.md for a new repo, consolidate or
+  standardize their per-project agent guidance, "add the workflow to this
+  project", "scaffold agent guidance", "init agents", or "/init-agents".
+---
+
+# /init-agents — scaffold a project's agent guidance
+
+Write a project's `AGENTS.md` (single source of truth) and a thin `CLAUDE.md`
+that imports it via `@AGENTS.md`. The base captures one consolidated personal
+workflow; stack-specific concerns are opt-in modules so every project converges
+on the same baseline and only diverges where the stack actually differs.
+
+Templates live in this skill's `assets/`:
+
+- `assets/AGENTS.base.md` — the base workflow, with an `<!-- MODULES -->` marker.
+- `assets/CLAUDE.thin.md` — the thin pointer.
+- `assets/modules/<name>.md` — opt-in sections appended at the marker.
+
+## Steps
+
+1. **Confirm the target.** Run from the repo root. Bail if there's no `.git`
+   (offer `git init`). If `AGENTS.md` or `CLAUDE.md` already exist, read them and
+   treat this as a **refresh**: preserve any content the templates don't cover
+   (especially generated blocks like `<!-- gitnexus:start -->…<!-- gitnexus:end -->`
+   in `CLAUDE.md`) and ask before overwriting hand-written sections.
+
+2. **Detect context** (don't ask what you can infer):
+   - Repo slug — `gh repo view --json nameWithOwner -q .nameWithOwner` (fallback:
+     parse `git remote get-url origin`). Substitute into `{{OWNER_REPO}}`.
+   - Git identity — `git config user.email` (report it; the base just says to
+     verify before committing, no hardcoded address).
+   - Stack signals to pre-select modules:
+     - `openspec/` dir → OpenSpec workflow applies (it's the base; keep it).
+     - `.gitnexus/` or a GitNexus index / MCP → **gitnexus** module.
+     - `docs/data-structure.md` or a `src/lib/storage.ts` + `types.ts` → **data-structure-sync**.
+     - `@playwright/*` or Playwright MCP → **playwright-visual**.
+     - `next`/`react` deps → likely **ui-ux-pro-max** + **ui-accessible-components**.
+     - `@radix-ui/*` or `components/ui` (shadcn) → **ui-accessible-components**.
+     - `docs/ideas.md` → **ideas-inbox**.
+
+3. **Pick modules.** Use the **AskUserQuestion tool** (multiSelect) to confirm
+   which modules to include, pre-checking the detected ones. Available modules:
+   `gitnexus`, `data-structure-sync`, `playwright-visual`, `ui-ux-pro-max`,
+   `ui-accessible-components`, `ideas-inbox`. The user can take all, none, or a
+   subset — the goal is convergence, so lean toward including a module when the
+   stack supports it.
+
+4. **Compose `AGENTS.md`:**
+   - Start from `assets/AGENTS.base.md`.
+   - Replace `{{OWNER_REPO}}` with the detected slug (or a clear placeholder if
+     there's no remote yet).
+   - Replace the `<!-- MODULES -->` marker with the chosen `assets/modules/*.md`
+     contents, in this order: gitnexus, data-structure-sync, playwright-visual,
+     ui-ux-pro-max, ui-accessible-components, ideas-inbox. Separate each with a
+     blank line. Drop the marker if no modules are chosen.
+   - Write it to `./AGENTS.md`.
+
+5. **Compose `CLAUDE.md`:**
+   - If `CLAUDE.md` doesn't exist, write `assets/CLAUDE.thin.md` verbatim.
+   - If it exists and is already thin (imports `@AGENTS.md`), leave it; only add
+     the `@AGENTS.md` import if missing.
+   - If it exists and is fat (rules live in it directly), move those rules into
+     `AGENTS.md` and replace `CLAUDE.md` with the thin pointer — but **preserve**
+     any generated/harness blocks (gitnexus markers, settings pointers).
+
+6. **Report.** List the modules included, the resolved repo slug, the detected
+   identity, and anything preserved from existing files. Note that `AGENTS.md` is
+   now the single source of truth and future edits go there.
+
+## Notes
+
+- This skill only writes `AGENTS.md` / `CLAUDE.md`. It does not create
+  `openspec/` scaffolding, install MCP servers, or change git config — it
+  documents the workflow that assumes them.
+- Keep the base lean and the divergence in modules. If a rule is becoming true
+  for every project, promote it from a module into `assets/AGENTS.base.md` so new
+  projects inherit it by default.
+- Self-contained: every rule the generated `AGENTS.md` relies on is stated inline,
+  not deferred to a personal global `~/.claude/CLAUDE.md` (installers won't have it).
