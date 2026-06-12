@@ -53,6 +53,13 @@ Templates live in this skill's `assets/`:
    `ui-accessible-components`, `ideas-inbox`. The user can take all, none, or a
    subset — the goal is convergence, so lean toward including a module when the
    stack supports it.
+   - **Don't inject a generic module when a bespoke equivalent already exists.**
+     If the existing `AGENTS.md`/`CLAUDE.md` already has a richer project-specific
+     section covering a module's concern (e.g. its own Accessible-Components
+     conventions, its own GitNexus or data-model doc-sync section), **preserve the
+     bespoke section and skip the generic module** — modules fill gaps, they never
+     override richer existing content. On a mature repo most modules will be
+     skipped this way; that's expected. Modules shine on clean/new repos.
 
 4. **Compose `AGENTS.md`:**
    - Start from `assets/AGENTS.base.md`.
@@ -68,9 +75,19 @@ Templates live in this skill's `assets/`:
    - If `CLAUDE.md` doesn't exist, write `assets/CLAUDE.thin.md` verbatim.
    - If it exists and is already thin (imports `@AGENTS.md`), leave it; only add
      the `@AGENTS.md` import if missing.
-   - If it exists and is fat (rules live in it directly), move those rules into
-     `AGENTS.md` and replace `CLAUDE.md` with the thin pointer — but **preserve**
-     any generated/harness blocks (gitnexus markers, settings pointers).
+   - If it exists and is fat (rules live in it directly), move the **hand-written**
+     rules into `AGENTS.md` verbatim (each bespoke section carried over as-is) and
+     replace `CLAUDE.md` with the thin pointer.
+   - **Generated harness blocks stay in `CLAUDE.md` — never move them to
+     `AGENTS.md`.** A block between markers like
+     `<!-- gitnexus:start -->…<!-- gitnexus:end -->` (and any settings/tool block a
+     hook regenerates) is owned by that hook and must remain in `CLAUDE.md` under
+     its markers, or the hook re-injects it and you get duplication. If you want
+     the *prose* rules for that tool in `AGENTS.md`, write a short hand-authored
+     section there that points at the generated block in `CLAUDE.md` — do **not**
+     copy the marker block itself into `AGENTS.md`.
+   - Net result: thin `CLAUDE.md` = the pointer + `@AGENTS.md` + any
+     marker-delimited generated blocks; everything hand-written lives in `AGENTS.md`.
 
 6. **Report.** List the modules included, the resolved repo slug, the detected
    identity, and anything preserved from existing files. Note that `AGENTS.md` is
