@@ -10,6 +10,7 @@
     "./skills/engineering/sonar-fix-pr",
     "./skills/engineering/sonar-list",
     "./skills/productivity/jira",
-    "./skills/productivity/pr-review"
+    "./skills/productivity/pr-review",
+    "./skills/productivity/self-review"
   ]
 }
