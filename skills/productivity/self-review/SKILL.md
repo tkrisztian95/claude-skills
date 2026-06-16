@@ -1,11 +1,13 @@
 ---
 name: self-review
 description: >-
-  Review a pull request you authored and report the findings in chat — read-only,
-  never posts. Fetches the PR diff (by link or number), reviews it for correctness
-  bugs, edge cases, and quality issues, and returns a findings report you can act
-  on yourself. Use whenever you want to review your own PR before asking for human
-  review, or the user says "self review", "review my PR but don't comment",
+  Review a pull request you authored using a fan-out of parallel review agents,
+  and report the merged findings in chat — read-only, never posts. Fetches the PR
+  diff (by link or number), triages what it touches, spawns one read-only agent per
+  review lens (correctness, edge cases, security, tests, stack-specific quality)
+  with the relevant skills loaded, then dedupes their findings into one report you
+  can act on yourself. Use whenever you want to review your own PR before asking for
+  human review, or the user says "self review", "review my PR but don't comment",
   "review the PR I opened (no comments)", "what's wrong with my change", "pre-review
   my diff", or wants findings reported without anything posted to GitHub. This is
   the report-only sibling of `pr-review`: that skill posts comments and tracks
@@ -49,31 +51,81 @@ gh pr diff <num>
 - For a large diff, review file-by-file rather than truncating. If you must bound
   scope, say what you skipped — never present a partial pass as complete.
 
-## What to review
+## Triage — decide the lenses
 
-Find real problems, in roughly this priority order:
+Before reviewing, look at the changed file list and diff and classify what the PR
+touches. This drives which review lenses you run and which skills each one loads:
 
-1. **Correctness** — logic errors, off-by-one, inverted conditions, wrong
-   operators, mishandled async/await, races.
-2. **Edge cases** — null/undefined/empty, boundary values, error paths, unexpected
-   input, partial failure.
-3. **Regressions & contracts** — does the change break existing callers, persisted
-   shapes, or public APIs? Anything the diff touches that has wider blast radius.
-4. **Security** — injection, missing authz checks, leaked secrets, unsafe
-   deserialization, unvalidated input crossing a trust boundary.
-5. **Tests** — does new logic have coverage? Do changed paths still have it? Call
-   out untested branches.
-6. **Quality** — naming, dead code, duplication, needless complexity. Keep these
-   brief and clearly lower-priority; don't drown the real findings in nits.
+- **Languages / frameworks** — TS/JS, React/Next, Python, Go, etc.
+- **Surface area** — UI components, API/route handlers, persisted data shapes,
+  auth, build/CI config, docs.
+- **Blast radius** — does it change public APIs, shared utilities, or stored data
+  others depend on?
 
-Review against the surrounding code, not in a vacuum — match the codebase's
-existing patterns. Skip pure style/formatting that a linter owns unless it changes
-meaning.
+Keep this triage to a couple of sentences in your head (or a short note to the
+user). It's the input to the next two steps.
 
-## The findings report
+## Review with parallel agents
 
-Output in chat. Group by severity, most serious first. One finding per line where
-you can, each anchored to `file:line` so it's clickable:
+Don't review the whole diff in one linear pass. **Fan out**: spawn one read-only
+review agent per lens via the `Agent` tool, in a **single message** so they run
+concurrently. Each agent gets the PR diff (or the file list plus instructions to
+read what it needs), reviews through its one lens, and returns structured findings
+— it does not fix anything and does not touch GitHub.
+
+Run the lenses that triage flagged as relevant — skip ones that don't apply (no
+auth change → no dedicated security lens beyond the baseline). Typical set:
+
+1. **Correctness & logic** — off-by-one, inverted conditions, wrong operators,
+   mishandled async/await, races.
+2. **Edge cases & errors** — null/undefined/empty, boundary values, error paths,
+   partial failure.
+3. **Regressions & contracts** — broken callers, changed persisted shapes, public
+   API drift, wider blast radius.
+4. **Security** — injection, missing authz, leaked secrets, unsafe deserialization,
+   unvalidated input crossing a trust boundary.
+5. **Tests & coverage** — new logic without tests, changed paths that lost
+   coverage, untested branches.
+6. **Stack-specific quality** — one or more agents for the frameworks triage found
+   (see skill loading below).
+
+Give every agent the same standing rules: **read-only** (Read/Grep/Glob and
+read-only Bash only — no edits, no `gh` writes), review against the surrounding
+code rather than in a vacuum, skip pure formatting a linter owns, and return each
+finding as `severity | file:line | problem | suggested fix`. Tell each agent to
+return *nothing but* its findings list (its output is data for you to merge, not a
+message to the user).
+
+### Loading relevant skills per lens
+
+Each agent should pull in the skills that match its lens and the triaged stack, via
+the `Skill` tool — and you should mention in the agent's prompt which to consider.
+Load only what's installed and relevant; don't force-load everything. Common maps:
+
+- **UI / frontend changes** → `frontend-design`, `ui-ux-pro-max`,
+  `web-design-guidelines` (accessibility, layout, interaction states).
+- **React / Next.js** → `vercel-react-best-practices`, `vercel:react-best-practices`,
+  `vercel-composition-patterns`.
+- **Security lens** → the `security-review` skill if present.
+- **Docs / prose in the diff** → `writing-guidelines`.
+- **Tests lens** → any project testing skill; otherwise review coverage directly.
+- **Unsure what exists** → use `find-skills` to discover an installed skill for the
+  lens before falling back to a from-scratch review.
+
+If this repo has its own code-intelligence tooling (e.g. GitNexus) wired into the
+project's agent guidance, have the correctness/regression lenses use it for impact
+analysis instead of guessing at blast radius.
+
+## Aggregating the findings
+
+When the agents return, **you** (the orchestrator) merge their outputs — the
+sub-agents never report to the user directly. Dedupe overlapping findings (two
+lenses often flag the same line), drop anything that's clearly wrong on a second
+look, and resolve severity conflicts toward the higher one. Note in passing if a
+lens came back empty — silence is a signal, not a gap to hide.
+
+Then output in chat. Group by severity, most serious first. One finding per line
+where you can, each anchored to `file:line` so it's clickable:
 
 ```
 ### Blocking
@@ -102,9 +154,10 @@ that's empty.
 
 ## Guardrails
 
-- **Never post or mutate.** This skill ends at the chat report. If you catch
-  yourself reaching for `gh pr review`, `gh pr comment`, `gh api ... -X POST`, or
-  any write — stop. That's `pr-review`'s job, and only on explicit instruction.
+- **Never post or mutate — orchestrator or sub-agent.** This skill ends at the chat
+  report. Every review agent is read-only too. If you (or any agent) catch yourself
+  reaching for `gh pr review`, `gh pr comment`, `gh api ... -X POST`, an `Edit`, or
+  any other write — stop. That's `pr-review`'s job, and only on explicit instruction.
 - **Don't merge, don't approve.** Reporting that a PR looks good is not approval to
   merge it.
 - **Hand off cleanly.** If the user wants findings posted after seeing them, switch
