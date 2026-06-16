@@ -1,0 +1,167 @@
+---
+name: self-review
+description: >-
+  Review a pull request you authored using a fan-out of parallel review agents,
+  and report the merged findings in chat — read-only, never posts. Fetches the PR
+  diff (by link or number), triages what it touches, spawns one read-only agent per
+  review lens (correctness, edge cases, security, tests, stack-specific quality)
+  with the relevant skills loaded, then dedupes their findings into one report you
+  can act on yourself. Use whenever you want to review your own PR before asking for
+  human review, or the user says "self review", "review my PR but don't comment",
+  "review the PR I opened (no comments)", "what's wrong with my change", "pre-review
+  my diff", or wants findings reported without anything posted to GitHub. This is
+  the report-only sibling of `pr-review`: that skill posts comments and tracks
+  threads on GitHub; this one touches nothing and only tells you what it found.
+---
+
+# Self-review — review your own PR, report-only
+
+This skill reviews a PR **you authored** and surfaces the findings **in the
+conversation only**. It is the report-only counterpart to `pr-review`. The hard
+line that defines it:
+
+> **Read-only. Never post, never mutate GitHub state.** No review comments, no
+> review-thread replies, no `gh pr review`, no approve/request-changes, no labels,
+> no merge. The output is a findings report in chat — nothing else.
+
+Use it to catch problems in your own change *before* you ask a human (or post a
+real review with `pr-review`). If the user later wants any of these findings
+posted to the PR, that's a separate, explicit step — hand off to `pr-review`,
+which owns attribution and follow-through.
+
+## Getting the diff
+
+The default target is **a PR the user created**, identified by a link or number:
+
+- From a URL like `https://github.com/<owner>/<repo>/pull/123` → PR `123`.
+- From a bare `#123` or `123` in the current repo.
+
+Pull the diff and context read-only:
+
+```bash
+gh pr view <num> --json title,body,baseRefName,headRefName,author,files,additions,deletions
+gh pr diff <num>
+```
+
+- If no PR is given but the current branch has an open PR, use that
+  (`gh pr view --json number` with no arg resolves the current branch's PR).
+- If there's no PR at all, fall back to the local branch diff against its base
+  (`git diff <base>...HEAD`) and say so — you're reviewing the change that *would*
+  become the PR.
+- For a large diff, review file-by-file rather than truncating. If you must bound
+  scope, say what you skipped — never present a partial pass as complete.
+
+## Triage — decide the lenses
+
+Before reviewing, look at the changed file list and diff and classify what the PR
+touches. This drives which review lenses you run and which skills each one loads:
+
+- **Languages / frameworks** — TS/JS, React/Next, Python, Go, etc.
+- **Surface area** — UI components, API/route handlers, persisted data shapes,
+  auth, build/CI config, docs.
+- **Blast radius** — does it change public APIs, shared utilities, or stored data
+  others depend on?
+
+Keep this triage to a couple of sentences in your head (or a short note to the
+user). It's the input to the next two steps.
+
+## Review with parallel agents
+
+Don't review the whole diff in one linear pass. **Fan out**: spawn one read-only
+review agent per lens via the `Agent` tool, in a **single message** so they run
+concurrently. Each agent gets the PR diff (or the file list plus instructions to
+read what it needs), reviews through its one lens, and returns structured findings
+— it does not fix anything and does not touch GitHub.
+
+Run the lenses that triage flagged as relevant — skip ones that don't apply (no
+auth change → no dedicated security lens beyond the baseline). Typical set:
+
+1. **Correctness & logic** — off-by-one, inverted conditions, wrong operators,
+   mishandled async/await, races.
+2. **Edge cases & errors** — null/undefined/empty, boundary values, error paths,
+   partial failure.
+3. **Regressions & contracts** — broken callers, changed persisted shapes, public
+   API drift, wider blast radius.
+4. **Security** — injection, missing authz, leaked secrets, unsafe deserialization,
+   unvalidated input crossing a trust boundary.
+5. **Tests & coverage** — new logic without tests, changed paths that lost
+   coverage, untested branches.
+6. **Stack-specific quality** — one or more agents for the frameworks triage found
+   (see skill loading below).
+
+Give every agent the same standing rules: **read-only** (Read/Grep/Glob and
+read-only Bash only — no edits, no `gh` writes), review against the surrounding
+code rather than in a vacuum, skip pure formatting a linter owns, and return each
+finding as `severity | file:line | problem | suggested fix`. Tell each agent to
+return *nothing but* its findings list (its output is data for you to merge, not a
+message to the user).
+
+### Loading relevant skills per lens
+
+Each agent should pull in the skills that match its lens and the triaged stack, via
+the `Skill` tool — and you should mention in the agent's prompt which to consider.
+Load only what's installed and relevant; don't force-load everything. Common maps:
+
+- **UI / frontend changes** → `frontend-design`, `ui-ux-pro-max`,
+  `web-design-guidelines` (accessibility, layout, interaction states).
+- **React / Next.js** → `vercel-react-best-practices`, `vercel:react-best-practices`,
+  `vercel-composition-patterns`.
+- **Security lens** → the `security-review` skill if present.
+- **Docs / prose in the diff** → `writing-guidelines`.
+- **Tests lens** → any project testing skill; otherwise review coverage directly.
+- **Unsure what exists** → use `find-skills` to discover an installed skill for the
+  lens before falling back to a from-scratch review.
+
+If this repo has its own code-intelligence tooling (e.g. GitNexus) wired into the
+project's agent guidance, have the correctness/regression lenses use it for impact
+analysis instead of guessing at blast radius.
+
+## Aggregating the findings
+
+When the agents return, **you** (the orchestrator) merge their outputs — the
+sub-agents never report to the user directly. Dedupe overlapping findings (two
+lenses often flag the same line), drop anything that's clearly wrong on a second
+look, and resolve severity conflicts toward the higher one. Note in passing if a
+lens came back empty — silence is a signal, not a gap to hide.
+
+Then output in chat. Group by severity, most serious first. One finding per line
+where you can, each anchored to `file:line` so it's clickable:
+
+```
+### Blocking
+- src/lib/session.ts:142 — resume() divides by `total` without guarding 0; a
+  zero-set plan throws. Guard before the divide.
+
+### Should fix
+- src/components/Timer.tsx:88 — interval isn't cleared on unmount; leaks a timer
+  across navigations.
+
+### Nits
+- src/lib/storage.ts:30 — `cfg` reads clearer as `config`.
+
+### Open questions / coverage
+- No test covers the partial-failure path in importSession(). Intentional?
+```
+
+Then a one-paragraph **Overall**: is the change sound, what (if anything) blocks it,
+what you'd want before it's ready for human review. Be honest — if it's clean, say
+so plainly; don't manufacture findings to look thorough.
+
+Severity buckets: **Blocking** (correctness/security/regression — would break prod
+or callers), **Should fix** (real but not release-stopping), **Nits** (cosmetic),
+**Open questions / coverage** (things to confirm, missing tests). Drop any bucket
+that's empty.
+
+## Guardrails
+
+- **Never post or mutate — orchestrator or sub-agent.** This skill ends at the chat
+  report. Every review agent is read-only too. If you (or any agent) catch yourself
+  reaching for `gh pr review`, `gh pr comment`, `gh api ... -X POST`, an `Edit`, or
+  any other write — stop. That's `pr-review`'s job, and only on explicit instruction.
+- **Don't merge, don't approve.** Reporting that a PR looks good is not approval to
+  merge it.
+- **Hand off cleanly.** If the user wants findings posted after seeing them, switch
+  to `pr-review` for attribution and thread-tracking — don't post from here.
+- **No `#N` surprises in the report.** When you mention a number that isn't a real
+  cross-reference, word it or backtick it so it doesn't render as a link if the
+  report is later pasted into GitHub.
