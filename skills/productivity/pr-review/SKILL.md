@@ -7,17 +7,18 @@ description: >-
   handling unchecked tasks in the PR description. Use whenever you review a PR,
   post a review or review-thread comment, reply to a PR comment, or the user
   asks "what's happening on PR #N", "did they address my feedback", "review this
-  PR", or wants to leave / follow up on PR feedback. This is review *etiquette
-  and follow-through* — for finding bugs in a diff, use a code-review tool; this
-  governs how the comments are written and tracked once you have them.
+  PR", or wants to leave / follow up on PR feedback. If you don't already have
+  findings, it generates them with the same multi-agent fan-out as `self-review`
+  (parallel read-only lens agents, each loading the relevant skills), then governs
+  how those findings are posted, attributed, and tracked through to merge.
 ---
 
 # PR Review — comments & follow-through
 
-This skill governs *how you leave review comments and what you do after*, not how
-you find issues in a diff. It assumes you already have findings (from your own
-read, `/code-review`, or another reviewer skill) and are about to post and track
-them.
+This skill covers *finding the issues, leaving the review comments, and following
+through after*. The finding stage is a multi-agent fan-out (see below); if you
+already have findings — from your own read, `/code-review`, `self-review`, or
+another reviewer skill — skip straight to posting and tracking them.
 
 Three guardrails apply whenever you post on a PR:
 
@@ -34,6 +35,34 @@ Three guardrails apply whenever you post on a PR:
 - **`#N` auto-links** — a bare `#2` in a comment body links to issue/PR 2. When a
   number isn't a cross-reference, word it ("option 2"), escape (`\#2`), or
   backtick it.
+
+## Finding the issues (multi-agent fan-out)
+
+When you don't already have findings, generate them the same way `self-review`
+does — don't review the whole diff in one linear pass:
+
+1. **Triage** the changed file list and diff: languages/frameworks, surface area
+   (UI, API, persisted shapes, auth, build/CI, docs), blast radius.
+2. **Fan out** one read-only review agent per relevant lens via the `Agent` tool,
+   spawned in a **single message** so they run concurrently: correctness, edge
+   cases, regressions/contracts, security, tests/coverage, and stack-specific
+   quality. Skip lenses that don't apply.
+3. **Load skills per lens** — each agent pulls the skills matching its lens and the
+   triaged stack via the `Skill` tool (UI → `frontend-design` / `ui-ux-pro-max` /
+   `web-design-guidelines`; React/Next → `vercel-react-best-practices`; security →
+   `security-review`; docs → `writing-guidelines`; unsure → `find-skills`). Use
+   repo code-intelligence (e.g. GitNexus) for blast radius when wired in.
+4. **Standing rules for every agent:** read-only (Read/Grep/Glob + read-only Bash;
+   no edits, no `gh` writes), review against surrounding code, return each finding
+   as `severity | file:line | problem | fix`, and return *only* the findings list.
+5. **Merge** — you (the orchestrator) dedupe overlapping findings, drop false
+   positives, resolve severity toward the higher one. This is the finding set you
+   post below.
+
+The mechanics mirror `self-review` (its single source for lens detail); the
+difference is the destination — `self-review` stops at a chat report, this skill
+posts and tracks. If `/code-review` or `self-review` already produced findings,
+skip this section and post those.
 
 ## Leaving the review
 
