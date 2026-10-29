@@ -45,8 +45,12 @@ does — don't review the whole diff in one linear pass:
    (UI, API, persisted shapes, auth, build/CI, docs), blast radius.
 2. **Fan out** one read-only review agent per relevant lens via the `Agent` tool,
    spawned in a **single message** so they run concurrently: correctness, edge
-   cases, regressions/contracts, security, tests/coverage, and stack-specific
-   quality. Skip lenses that don't apply.
+   cases, regressions/contracts, security, tests/coverage, stack-specific quality,
+   and **spec compliance**. Skip lenses that don't apply, **except spec
+   compliance, which always runs**. It checks the diff against its governing spec
+   (spec files, contracts, ticket acceptance criteria, the PR description's own
+   claims) at the level of requirement text, not just scenarios. Lens detail lives
+   in `self-review` → "The spec-compliance lens".
 3. **Load skills per lens** — each agent pulls the skills matching its lens and the
    triaged stack via the `Skill` tool (UI → `frontend-design` / `ui-ux-pro-max` /
    `web-design-guidelines`; React/Next → `vercel-react-best-practices`; security →

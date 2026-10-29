@@ -4,7 +4,8 @@ description: >-
   Review a pull request you authored using a fan-out of parallel review agents,
   and report the merged findings in chat — read-only, never posts. Fetches the PR
   diff (by link or number), triages what it touches, spawns one read-only agent per
-  review lens (correctness, edge cases, security, tests, stack-specific quality)
+  review lens (correctness, edge cases, security, tests, stack-specific quality,
+  and an always-on spec-compliance lens)
   with the relevant skills loaded, then dedupes their findings into one report you
   can act on yourself. Use whenever you want to review your own PR before asking for
   human review, or the user says "self review", "review my PR but don't comment",
@@ -88,6 +89,43 @@ auth change → no dedicated security lens beyond the baseline). Typical set:
    coverage, untested branches.
 6. **Stack-specific quality** — one or more agents for the frameworks triage found
    (see skill loading below).
+7. **Spec compliance** — **always run, never skipped by triage.** Checks the change
+   against what it claims to implement (see below).
+
+### The spec-compliance lens
+
+Code can be internally consistent and still not do what was promised. This lens
+reviews the diff against its **governing spec**, not against itself. Have the agent:
+
+1. **Find the spec.** Look in this order and use everything that applies:
+   - spec files the PR adds or touches, and the main specs for the area it changes
+     (e.g. OpenSpec `openspec/specs/**`, `openspec/changes/**` including `archive/`,
+     `design.md`, ADRs, RFCs);
+   - machine contracts the code must honour (OpenAPI / AsyncAPI / JSON Schema,
+     published type definitions);
+   - the linked ticket's acceptance criteria (Jira / Linear / GitHub issue in the PR
+     body);
+   - the PR description's own claims ("no adapter change", "exactly once per
+     check", "scoped per organization").
+   If none exists, say so in the findings. Don't invent one.
+2. **Check requirement text, not just scenarios.** For every MUST / SHALL / "at
+   most" / "exactly" in a requirement the change touches, trace the code path that
+   satisfies it, including transitions *between* runs: start, cancel, re-run,
+   switch, reload. Scenarios are examples. When the requirement is stricter than
+   its scenarios, the code has to meet the requirement.
+3. **Flag scenario gaps.** If a requirement's wording forbids a behaviour that no
+   scenario or test covers, report it. Suggest the missing scenario, and report the
+   test that copies the narrower scenario wording.
+4. **Verify the PR's claims.** Each factual claim in the description is a mini-spec.
+   Confirm it against the code and contracts, e.g. that no new value crosses a
+   published interface when the PR says "no contract change".
+5. **Flag undocumented behaviour.** A behaviour change with no requirement backing
+   it (a new side effect, a widened scope, a changed default) is a finding even if
+   the code is correct. The spec should record it.
+
+Spec-compliance findings cite **both** sides: `spec-file:line` for the requirement
+and `code-file:line` for the violation. Where possible, include the concrete
+sequence that breaks the requirement.
 
 Give every agent the same standing rules: **read-only** (Read/Grep/Glob and
 read-only Bash only — no edits, no `gh` writes), review against the surrounding
