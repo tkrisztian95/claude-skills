@@ -1,0 +1,41 @@
+# <owner>/<repo> PR <N> — review ledger
+
+<!--
+One `## <THREAD_ID> — <reviewer> — <file:line>` section per review thread.
+THREAD_ID is the GraphQL node id (PRRT_...). The review-reply gate finds a
+record by that heading and checks the fields below before it lets a reply or
+resolve through. Field names must stay exactly as written.
+
+Every value is something you OBSERVED: a command and its output, a file:line,
+a commit SHA, a link. Never fill a field with a plan, a guess, or a placeholder.
+
+Verdict (first word):  real | not-reproducible | reviewer-wrong | needs-discussion
+Scope (first word, only when Verdict is real):
+  introduced             — the PR added it; fix it here
+  pre-existing-required  — on the base branch too, but this PR cannot work or be
+                           complete without the fix; fix it here, own commit
+  pre-existing-followup  — on the base branch too, not needed by this PR;
+                           follow-up issue/PR instead
+
+Required fields:
+  always:                         Claim, Probe (confirm), Probe (disprove), Verdict
+  Verdict real:                   + Base check, Scope
+  Scope introduced / -required:   + Fix (with SHA), Verify (after), Inverse check
+  Scope pre-existing-required:    + Required because
+  Scope pre-existing-followup:    + Follow-up (URL or ticket key)
+  Verdict needs-discussion:       reply allowed, resolve blocked
+-->
+
+## PRRT_xxxxxxxxxxxx — <reviewer> — <path/to/file.ts:42>
+- Claim: <the reviewer's claim, restated in your own words>
+- Probe (confirm): <what you ran to reproduce it, and what it showed — e.g. `npm test -- foo.test.ts -t "x"` → FAIL (TypeError at foo.ts:42)>
+- Probe (disprove): <where you looked for evidence the claim is wrong — guards, callers, contracts, intended behavior — and what you found>
+- Verdict: <real | not-reproducible | reviewer-wrong | needs-discussion> — <one-line reason>
+- Base check: <does it reproduce on the base branch? how you checked — base worktree run, `git blame`, `git log -S` — and the result>
+- Scope: <introduced | pre-existing-required | pre-existing-followup>
+- Required because: <only for pre-existing-required: why this PR cannot work or be complete without it>
+- Follow-up: <only for pre-existing-followup: issue/PR URL or ticket key, created after the user agreed>
+- Fix: <commit SHA> <one-line summary>
+- Verify (after): <same probe after the fix, and its result — e.g. same test → PASS>
+- Inverse check: <the case the reviewer did not mention still works — test/command and result>
+- Reply: <posted | pending> — <one line of what the reply says>
