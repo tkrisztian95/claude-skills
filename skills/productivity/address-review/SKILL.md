@@ -1,0 +1,272 @@
+---
+name: address-review
+description: >-
+  Address review feedback on a pull request with evidence: treat every flagged
+  comment as a hypothesis, probe it (reproduce it AND try to disprove it), fix
+  only what the evidence confirms with a red-before/green-after check plus an
+  inverse check, and move issues the PR did not introduce to a follow-up unless
+  the PR cannot work without the fix. Keeps a per-PR ledger of claim → probe →
+  verdict → scope → fix/follow-up, and ships an optional PreToolUse hook that
+  blocks replying to or resolving a review thread until its ledger record holds
+  the evidence. Use whenever someone else's feedback lands on a PR you are
+  working on — a human reviewer, Copilot, CodeRabbit, another agent — e.g.
+  "address the review comments", "fix Copilot's feedback", "reply to the review
+  threads", "resolve the PR feedback", "the reviewer says X is broken", "go
+  through the comments on PR 123". For reviewing someone else's PR use
+  `pr-review`; for Sonar findings use the sonar skills.
+---
+
+# Address review — probe, verify, scope, then reply
+
+A review comment is a **hypothesis, not a fact**. Reviewers — people and bots —
+miss guards in other files, misread intent, and flag old bugs as if the PR
+added them. So:
+
+- **No evidence, no fix.** Never change code only because it was flagged.
+- **Verify both directions.** Show the problem happens, and look hard for proof
+  that it doesn't. After a fix, show it is gone *and* that the case the
+  reviewer didn't mention still works.
+- **Fix only what this PR owns.** If the problem already exists on the base
+  branch, it goes in a follow-up — unless this PR cannot work or be complete
+  without it.
+- **Write it down.** Every thread gets a ledger record. The record is what you
+  report from, reply from, and what the gate checks.
+
+Guardrails that apply whenever you post on the user's behalf:
+
+- **Attribution.** Comments posted under the user's account say they were
+  written by Claude Code — end with `🤖 Generated with [Claude
+  Code](https://claude.com/claude-code)`, and never add the user's own
+  @-handle. **Exception:** a reply that only confirms a fix ("Fixed in commit
+  `<sha>` …") omits the footer. Pushback, follow-up notes, and questions keep it.
+- **`#N` and `@name` auto-link.** A bare `#2` links issue/PR 2 and a bare
+  `@name` pings that user. Word it, escape it (`\#2`), or backtick it unless
+  you mean the link.
+- **Never merge.** Addressing feedback never implies permission to merge. Wait
+  for an explicit "merge it".
+
+## 1. Fetch every piece of feedback
+
+Feedback arrives on three GitHub surfaces; read all of them.
+
+```bash
+# Review threads (inline comments) — the PRRT_ ids are what you reply to and resolve
+gh api graphql -f owner=OWNER -f repo=REPO -F pr=N -f query='
+query($owner:String!,$repo:String!,$pr:Int!){
+  repository(owner:$owner,name:$repo){ pullRequest(number:$pr){
+    baseRefName headRefName
+    reviewThreads(first:100){ nodes{ id isResolved isOutdated path line
+      comments(first:30){ nodes{ author{login} body url createdAt } } } }
+  } } }'
+
+# Review summary bodies and top-level PR conversation (no thread id)
+gh api repos/OWNER/REPO/pulls/N/reviews --jq '.[] | select(.body != "") | {user: .user.login, state, body}'
+gh api repos/OWNER/REPO/issues/N/comments --jq '.[] | {user: .user.login, body, html_url}'
+```
+
+Work the unresolved threads. Treat claims in review bodies and conversation
+comments the same way; record them under `## REVIEW-<id>` / `## COMMENT-<id>`
+headings (the gate can't key those, but the discipline is the same). Check the
+current branch is the PR's head branch before touching code.
+
+## 2. Open the ledger
+
+One file per PR: `~/.claude/review-ledger/<owner>/<repo>/pr-<N>.md`
+(override the root with `$CLAUDE_REVIEW_LEDGER_DIR`). It lives outside the repo,
+so nothing to gitignore, and every worktree of the repo sees the same file.
+
+Copy [`assets/ledger-template.md`](assets/ledger-template.md) and add one
+`## <PRRT_id> — <reviewer> — <file:line>` section per thread. Keep the field
+names exactly as the template writes them — the gate parses them.
+
+## 3. Probe each claim
+
+Fill the record as you go. Each field is something you **observed**.
+
+**Claim.** Restate the concern in your own words. If you can't, the verdict is
+`needs-discussion` — ask, don't guess.
+
+**Probe (confirm).** Reproduce it. Prefer stronger evidence:
+
+> running code / a test → a real request or run (devenv, sideload, curl) →
+> grep across the repo → reading the source → the reviewer's word
+
+Best is a focused test that fails on the branch for the reason the reviewer
+gave. That test becomes the regression test.
+
+**Probe (disprove).** Look for proof the reviewer is wrong: a guard in a caller,
+an unreachable path, a contract or spec that says this is intended, an
+indirect use (re-export, dynamic lookup) the reviewer missed. Write down where
+you looked even when you found nothing.
+
+**Verdict.**
+- `real` — confirmed, and the disprove probe found nothing.
+- `reviewer-wrong` — evidence shows the code is already correct.
+- `not-reproducible` — you tried and could not trigger it; say what you tried.
+- `needs-discussion` — unclear claim, a design/product call, or conflicting
+  evidence. Never upgrade this to `real` to avoid asking.
+
+**Base check** (for `real`). Did this PR introduce it? Run the same probe on the
+base branch — a throwaway worktree is cleanest:
+
+```bash
+git fetch origin <base>
+git worktree add ../<repo>-base origin/<base>   # run the probe there, then remove it
+```
+
+`git diff origin/<base>...HEAD -- <path>`, `git blame`, and `git log -S'<snippet>'`
+help, but they show where *lines* came from, not where *behavior* came from.
+Old code that this PR newly makes reachable (a new caller, a new input shape)
+counts as **introduced** — the PR exposes it.
+
+## 4. Decide scope, then show the table
+
+For each `real` item:
+
+- `introduced` — the PR added or exposed it. Fix it in this PR.
+- `pre-existing-required` — it reproduces on the base branch too, but this PR
+  **cannot work or be complete** without the fix. Fix it here, in its own
+  commit, and record why under `Required because`. Example: a PR that sends
+  text extracted from Word to a server as HTML, and the server rejects the
+  upload because of control characters Word has always emitted. The bug
+  predates the PR, but the PR's feature cannot succeed end to end without the
+  encoding fix — so it ships with it.
+- `pre-existing-followup` — it reproduces on the base branch and the PR works
+  without it. Do **not** fix it here. Propose a follow-up (separate PR or a
+  ticket in the repo's tracker).
+
+"Pre-existing" is not a way to drop a real bug: every `pre-existing-followup`
+ends with a follow-up link in the ledger. If you're unsure whether the PR needs
+the fix, it's the user's call — ask.
+
+Before changing any code, show the user the full table:
+
+| Thread | Reviewer | Claim | Verdict | Scope | Evidence | Plan |
+| ------ | -------- | ----- | ------- | ----- | -------- | ---- |
+
+Then proceed with `introduced` fixes, and **wait for the user** on:
+`needs-discussion` items, every `pre-existing-*` decision, and before creating
+any ticket or follow-up PR (that is outward-facing).
+
+## 5. Fix with red → green, plus the inverse
+
+For `introduced` and `pre-existing-required`:
+
+1. Keep the failing probe from step 3 — ideally committed as a test. It must
+   fail without the fix.
+2. Make the smallest fix for exactly the claim. No drive-by refactors.
+3. Re-run the probe → it passes. Record it in `Verify (after)`.
+4. Re-check the opposite case — the path the reviewer didn't mention, the
+   valid input, the existing behavior next to the fix. Record it in
+   `Inverse check`.
+5. Run the repo's own checks (lint, type-check, tests) before pushing.
+6. Put the commit SHA in `Fix`. Keep `pre-existing-required` fixes in their own
+   commit, and call them out in the PR body as pre-existing and why they were
+   required.
+
+## 6. Follow-ups
+
+After the user agrees, create the follow-up in the repo's tracker (issue,
+ticket, or a separate PR on its own branch), check for an existing one first,
+and put its link in `Follow-up`. Include the probe so the next person starts
+from evidence.
+
+## 7. Reply and resolve
+
+Build every reply from the ledger record — it quotes the probe and result.
+
+```bash
+# Reply — keep the PRRT_ id literally in the command so the gate can check it
+gh api graphql -f threadId=PRRT_xxx -f body="$BODY" -f query='
+mutation($threadId:ID!,$body:String!){
+  addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId, body:$body}){ comment{ url } } }'
+
+# Resolve
+gh api graphql -f threadId=PRRT_xxx -f query='
+mutation($threadId:ID!){ resolveReviewThread(input:{threadId:$threadId}){ thread{ isResolved } } }'
+```
+
+Use the GraphQL thread mutations (the REST `/replies` route 404s in some setups
+and has no thread id for the gate). What to say, by outcome:
+
+- **Fixed** (`introduced` / `pre-existing-required`): `Fixed in commit <full
+  40-char sha>.` plus one line of evidence (`<test>` failed before, passes
+  now). No footer. Resolve.
+- **Follow-up**: confirm it's real, say it also reproduces on `<base>` (and how
+  you checked), and link the follow-up. Footer. Resolve.
+- **Reviewer wrong**: the evidence — `file:line` of the guard, the test that
+  passes, the contract. Footer. Resolve bot threads (Copilot, CodeRabbit);
+  leave human reviewers' threads open for them unless the user says otherwise.
+- **Not reproducible**: what you tried, and ask for a repro. Footer. Leave open.
+- **Needs discussion**: the question. Footer. Leave open.
+
+## 8. Report
+
+Tell the user, from the ledger: per thread the verdict, scope, the probe and
+its before/after result, the fix SHA or follow-up link, and what was posted.
+Never report "fixed" or "not an issue" without the probe behind it.
+
+## The review-reply gate (optional, recommended)
+
+[`scripts/review-reply-gate.py`](scripts/review-reply-gate.py) is a Claude Code
+`PreToolUse` hook on the Bash tool. When a `gh api graphql` / `curl` command
+calls `addPullRequestReviewThreadReply` or `resolveReviewThread` — inline or
+from a `-F query=@file` — it finds each `PRRT_` id's ledger record and blocks
+(exit 2, reason shown to Claude) unless:
+
+- always: `Claim`, `Probe (confirm)`, `Probe (disprove)`, `Verdict` are filled;
+- `Verdict: real`: plus `Base check` and a valid `Scope`;
+- `introduced` / `pre-existing-required`: plus `Fix` (with a commit SHA),
+  `Verify (after)`, `Inverse check`; `pre-existing-required` also needs
+  `Required because`;
+- `pre-existing-followup`: plus a `Follow-up` URL or ticket key;
+- `needs-discussion`: replying is allowed, resolving is blocked.
+
+It also blocks the REST `/replies` route and `addPullRequestReviewComment(inReplyTo)`,
+which bypass thread ids. Empty values and placeholders (`TODO`, `TBD`, `?`,
+`n/a`, `<...>`) count as missing. It does not see GitHub MCP tools or top-level
+PR comments.
+
+Enable it in `~/.claude/settings.json` (point the path at wherever the skill is
+installed — with `link-skills.sh` that's `~/.claude/skills/address-review`):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$HOME/.claude/skills/address-review/scripts/review-reply-gate.py\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+If you're running this skill and the gate isn't wired up, mention it to the user
+once — don't edit their settings without being asked.
+
+When the gate blocks you: run the missing probe and record what you observed.
+**Never** write placeholder, planned, or unobserved evidence to get past it,
+and never disable or edit the hook yourself. If you genuinely cannot probe
+(no access, no runnable environment), stop and tell the user.
+
+Tests: `python3 -m unittest discover -s scripts`.
+
+## Red flags
+
+| Thought | Reality |
+| ------- | ------- |
+| "The reviewer is probably right, just fix it" | Probe first. Reviewers miss guards and context. |
+| "I read the code, it's clearly a bug" | Reading is the weakest probe. Run it. |
+| "The fix is obvious, skip the failing test" | Without red-before you can't show green-after means anything. |
+| "While I'm here, I'll fix this old bug too" | Base-check it. Pre-existing → follow-up unless strictly required. |
+| "It's pre-existing, so not my problem" | It still gets a follow-up link. Nothing is dropped silently. |
+| "I'll fill the ledger after replying" | The gate exists because "after" doesn't happen. |
+
+Credits: the validate-then-act ledger entry and evidence ordering are adapted
+from [`pr-review-address-feedback`](https://github.com/notque/vexjoy-agent)
+(notque/vexjoy-agent), and the hook-enforced gate from its review-before-push
+hook.
