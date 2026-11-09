@@ -4,14 +4,16 @@ description: >-
   Run a pre-mortem before you ship a software release: imagine the release has
   already gone wrong in production, brainstorm the failure scenarios, and for
   each one work out what caused it, what could prevent or mitigate it, and
-  whether the fix is worth doing before you ship. Use this whenever someone is
-  about to release, deploy, cut, launch, or roll out anything — a feature, a
-  service, an API change, a library/SDK version, a data migration, an infra
-  change, an integration — or asks "what could go wrong", "what might break",
-  "are we ready to ship", "release risk review", "pre-mortem", or "pre-release
-  checklist". Reach for it even when the word "pre-mortem" is never said, as long
-  as the intent is to surface failure modes before a release rather than debug
-  something that has already broken.
+  whether the fix is worth doing before you ship. Use it when the intent is a
+  risk review before a release: someone asks "what could go wrong", "what might
+  break", "are we ready to ship", "pre-mortem", "release risk review", or
+  "pre-release checklist", or is planning a risky release, rollout, or
+  migration — a feature, a service, an API change, a library/SDK version, a data
+  migration, an infra change, an integration — and wants its failure modes
+  surfaced first. Reach for it even when the word "pre-mortem" is never said, as
+  long as that is the intent. Not for executing a deploy or release command
+  ("run vercel deploy", "push to prod", "cut the tag"), and not for debugging
+  something that has already broken or a live incident.
 ---
 
 # Pre-Mortem
