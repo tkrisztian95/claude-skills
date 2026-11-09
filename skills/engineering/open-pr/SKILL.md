@@ -2,18 +2,14 @@
 name: open-pr
 description: >-
   Open a pull request with `gh` — push the branch, write a clear title and body
-  (summary, changes, diagram, test plan), and open it as a draft by default so
-  the user marks it ready for review themselves. Use
-  whenever the user wants to open, create, raise, submit, or "put up" a PR, or
-  says "open a PR for this", "gh pr create", "make a pull request". The headline
-  rule this skill enforces: never let a bare `#N` in the body auto-link to an
-  unrelated PR/issue — only use `#N` for a genuine cross-reference, otherwise word
-  it, escape it, or backtick it. It also adds a mermaid diagram built from the
-  diff when the PR changes the database (schema `erDiagram`), the data flow
-  (`sequenceDiagram` / `flowchart`), or a state machine / lifecycle
-  (`stateDiagram-v2`), and keeps that diagram in sync when the PR body is updated.
-  With browser automation it can upload a screenshot through the PR's comment box
-  (without posting a comment) and put the attachment URL in the description.
+  (summary, changes, diagram, test plan, attribution footer), and open it as a
+  draft by default. Use whenever the user wants to open, create, raise, submit,
+  or "put up" a PR, or says "open a PR for this", "gh pr create", "make a pull
+  request". Headline rule: never let a bare `#N` in the body auto-link to an
+  unrelated PR/issue — use `#N` only for a genuine cross-reference, otherwise
+  word it, escape it, or backtick it. Adds a mermaid diagram from the diff for
+  database, data-flow, or state-machine changes, and can upload a screenshot
+  through the PR's comment box with browser automation.
 ---
 
 # Open a Pull Request
@@ -72,6 +68,9 @@ Structure:
   docs-only), write `N/A — <reason>`.
 - **Test plan** — how it was/should be verified. Use `- [ ]` checkboxes only for
   things genuinely meant to be tracked; otherwise plain bullets.
+- **Footer** — the body ends with
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Don't add
+  the user's `@`-handle; the PR is already opened under their account.
 
 Scan the finished body once for stray `#N` / `@name` before creating.
 

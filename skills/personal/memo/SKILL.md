@@ -16,7 +16,10 @@ to relate to the current code task — treat it as a personal inbox dump.
 
 ## Target
 
-- **Vault:** `Obsidian Vault` (path: `/Users/toth/Documents/Obsidian Vault/`)
+- **Vault:** the vault named by `$OBSIDIAN_VAULT`, falling back to
+  `Obsidian Vault` when the variable is unset. The commands below pass
+  `vault="${OBSIDIAN_VAULT:-Obsidian Vault}"`, so the CLI resolves the vault by
+  name; no file path is needed.
 - **Note:** `Memos.md` at the vault root — one growing, unorganized inbox.
 - **CLI:** `obsidian` (requires Obsidian app running). Docs: `obsidian help`.
 
@@ -40,7 +43,7 @@ note instead with `file=<name>`.
 Append the bullet to `Memos.md`:
 
 ```bash
-obsidian vault="Obsidian Vault" append file="Memos" content="- <note text> #memo #<topic>" silent
+obsidian vault="${OBSIDIAN_VAULT:-Obsidian Vault}" append file="Memos" content="- <note text> #memo #<topic>" silent
 ```
 
 - `silent` keeps the note from stealing focus / opening a tab.
@@ -48,15 +51,19 @@ obsidian vault="Obsidian Vault" append file="Memos" content="- <note text> #memo
   `File "Memos" not found`, create it once, then the bullet is the first line:
 
   ```bash
-  obsidian vault="Obsidian Vault" create name="Memos" content="- <note text> #memo #<topic>" silent
+  obsidian vault="${OBSIDIAN_VAULT:-Obsidian Vault}" create name="Memos" content="- <note text> #memo #<topic>" silent
   ```
 
   After it exists, every later memo uses `append`.
 - For multiline notes use `\n` inside `content` — but prefer one bullet.
 
-If the CLI errors with the vault not found or Obsidian not running, tell the
-user to open Obsidian, then retry. Do **not** silently fall back to writing the
-file directly — the CLI keeps Obsidian's index in sync.
+If the CLI reports the vault is not found (`$OBSIDIAN_VAULT` is unset and
+there is no `Obsidian Vault`, or the variable names a vault that does not
+exist), ask the user for their vault name and suggest exporting
+`OBSIDIAN_VAULT` so later memos find it. If the CLI errors because Obsidian is
+not running, tell the user to open Obsidian, then retry. Do **not** silently
+fall back to writing the file directly — the CLI keeps Obsidian's index in
+sync.
 
 ## After capturing
 
