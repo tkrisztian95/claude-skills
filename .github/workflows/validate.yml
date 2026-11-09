@@ -1,0 +1,65 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repo-checks:
+    name: repo checks (scripts/check-*.sh)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run every scripts/check-*.sh
+        run: |
+          status=0
+          for check in scripts/check-*.sh; do
+            [ -e "$check" ] || continue
+            echo "::group::$check"
+            if ! bash "$check"; then
+              echo "::error file=$check::$check failed"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+  plugin-validate:
+    name: claude plugin validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Claude Code
+        run: npm i -g @anthropic-ai/claude-code
+      # Local validation only: no API key or login needed.
+      - name: Validate plugin manifest and skills
+        run: claude plugin validate .
+
+  tests:
+    name: python unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: address-review hook tests
+        run: python3 -m unittest discover -s skills/productivity/address-review/scripts -v
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck scripts/*.sh and skills/**/scripts/*.sh
+        run: |
+          shellcheck --version
+          find scripts skills -name '*.sh' \( -path 'scripts/*' -o -path '*/scripts/*' \) -print0 |
+            xargs -0 shellcheck --severity=warning
