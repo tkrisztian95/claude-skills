@@ -14,6 +14,7 @@ description: >-
   exposed", "re-run the security audit", or "/server-audit" — even if they never
   say "audit", as long as the goal is the security posture of a host rather than
   reviewing code.
+allowed-tools: Bash(bash ${CLAUDE_SKILL_DIR}/scripts/collect.sh *)
 ---
 
 # Server Audit
@@ -83,18 +84,24 @@ Run the bundled collector. It's read-only, uses `sudo -n` only if passwordless
 sudo already works, and prints `### <section>` blocks.
 
 ```bash
-bash <skill-dir>/scripts/collect.sh > <scratch>/audit-raw.txt 2>&1
+bash ${CLAUDE_SKILL_DIR}/scripts/collect.sh > <scratch>/audit-raw.txt 2>&1
 ```
+
+Keep this exact form (`bash ${CLAUDE_SKILL_DIR}/scripts/collect.sh …`): the
+skill's `allowed-tools` pre-approves it, so it runs without a permission
+prompt. Only this local form is pre-approved. The SSH form below still
+prompts, on purpose: a rule with a wildcard host would also match other
+remote commands.
 
 - Pass `--compose-dir DIR` for compose projects that aren't running, and
   `--no-sudo` if the user doesn't want sudo used at all.
 - **Sudo needs a password?** Root-only checks show `[skipped: needs root]`.
   Ask the user to run it themselves, writing to a private file (raw output is
   as sensitive as the report):
-  `! (umask 077; sudo bash <skill-dir>/scripts/collect.sh > ~/audit-raw.txt)`,
+  `! (umask 077; sudo bash ${CLAUDE_SKILL_DIR}/scripts/collect.sh > ~/audit-raw.txt)`,
   then read that file. Otherwise proceed and list the skipped areas as
   *Not checked*.
-- **Remote host:** `ssh <host> 'bash -s' < <skill-dir>/scripts/collect.sh`
+- **Remote host:** `ssh <host> 'bash -s' < ${CLAUDE_SKILL_DIR}/scripts/collect.sh`
   (append `-- --no-sudo` etc. after `bash -s` for flags).
 - `--public-ip` makes an external call to ifconfig.me; only use it if the user
   agrees.
