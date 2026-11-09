@@ -6,7 +6,8 @@ description: >-
   Commits, branch/identity rules, PR & review etiquette, never-merge and
   release guardrails) plus a thin CLAUDE.md pointer that imports it. Pick which
   stack modules to include (GitNexus, data-structure-doc sync, Playwright visual
-  checks, ui-ux-pro-max, accessible component library, ideas inbox). Use when the
+  checks, ui-ux-pro-max, accessible component library, ideas inbox, review skills).
+  Use when the
   user wants to set up AGENTS.md / CLAUDE.md for a new repo, consolidate or
   standardize their per-project agent guidance, "add the workflow to this
   project", "scaffold agent guidance", "init agents", or "/init-agents".
@@ -46,11 +47,14 @@ Templates live in this skill's `assets/`:
      - `next`/`react` deps → likely **ui-ux-pro-max** + **ui-accessible-components**.
      - `@radix-ui/*` or `components/ui` (shadcn) → **ui-accessible-components**.
      - `docs/ideas.md` → **ideas-inbox**.
+     - `self-review` / `pr-review` skills installed, or any GitHub PR workflow →
+       **review-skills** (stack-agnostic process module; pre-select by default).
 
 3. **Pick modules.** Use the **AskUserQuestion tool** (multiSelect) to confirm
    which modules to include, pre-checking the detected ones. Available modules:
-   `gitnexus`, `data-structure-sync`, `playwright-visual`, `ui-ux-pro-max`,
-   `ui-accessible-components`, `ideas-inbox`. The user can take all, none, or a
+   `review-skills`, `gitnexus`, `data-structure-sync`, `playwright-visual`,
+   `ui-ux-pro-max`, `ui-accessible-components`, `ideas-inbox`. The user can take
+   all, none, or a
    subset — the goal is convergence, so lean toward including a module when the
    stack supports it.
    - **Don't inject a generic module when a bespoke equivalent already exists.**
@@ -66,8 +70,9 @@ Templates live in this skill's `assets/`:
    - Replace `{{OWNER_REPO}}` with the detected slug (or a clear placeholder if
      there's no remote yet).
    - Replace the `<!-- MODULES -->` marker with the chosen `assets/modules/*.md`
-     contents, in this order: gitnexus, data-structure-sync, playwright-visual,
-     ui-ux-pro-max, ui-accessible-components, ideas-inbox. Separate each with a
+     contents, in this order: review-skills, gitnexus, data-structure-sync,
+     playwright-visual, ui-ux-pro-max, ui-accessible-components, ideas-inbox.
+     Separate each with a
      blank line. Drop the marker if no modules are chosen.
    - Write it to `./AGENTS.md`.
 

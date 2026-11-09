@@ -52,7 +52,7 @@ skill.
 |-------|--------------|
 | [address-review](./skills/productivity/address-review/SKILL.md) | Address review feedback on your PR with evidence: probe each claim (reproduce it and try to disprove it), fix with red→green plus an inverse check, move pre-existing issues to a follow-up unless the PR needs the fix. Keeps a per-PR ledger; an optional PreToolUse hook blocks thread replies/resolves until the ledger holds the evidence. |
 | [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
-| [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. |
+| [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
 
 ## Repo layout
 
