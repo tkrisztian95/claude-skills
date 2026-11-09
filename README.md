@@ -43,9 +43,7 @@ skill.
 | [second-opinion](./skills/engineering/second-opinion/SKILL.md) | Send a brief (summary + open decision points) to a separate model — Gemini (cloud, via the Gemini CLI) or Ollama (local) — for an independent second opinion, then relay its take. Gemini runs read-only (`--approval-mode plan --skip-trust`); Ollama has no tools. Triggers on `/second-opinion`, `/ask-gemini`, `/ask-ollama`. |
 | [server-audit](./skills/engineering/server-audit/SKILL.md) | Read-only security audit of a Linux host (Raspberry Pi, homelab, VPS): a bundled collector gathers ports, firewall, effective SSH config, sudo/docker privilege, update coverage, services, containers and redacted compose secrets; findings are graded by real exposure into a timestamped report that diffs against the previous run. Applies fixes only on request, one at a time, with lockout safeguards. |
 | [setup-tkrisztian95-skills](./skills/engineering/setup-tkrisztian95-skills/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, Sonar org/project map, PR-review attribution) for the installed skills. Run once after install. |
-| [sonar-list](./skills/engineering/sonar-list/SKILL.md) | List open SonarCloud/SonarQube issues across the configured project(s), sorted by severity. Read-only; org-agnostic (reads org/projects from `$SONAR_ORG` + `.claude/sonar.md`). |
-| [sonar-fix](./skills/engineering/sonar-fix/SKILL.md) | Fix one Sonar issue by key: fetch issue + rule, edit the affected file, run the repo's lint/type-check/tests, then commit. |
-| [sonar-fix-pr](./skills/engineering/sonar-fix-pr/SKILL.md) | Clear a PR's whole Sonar quality gate: fix every issue on new code, collapse flagged duplications, and add tests for missing coverage. |
+| [sonar-gate](./skills/engineering/sonar-gate/SKILL.md) | Make a PR pass its SonarCloud/SonarQube quality gate: ask `sonar quality-gate status` what fails, then fix only those dimensions (issues, then duplications, then coverage), one verified commit per batch. For listing issues or fixing one by key, use Sonar's official `sonarqube` plugin. |
 
 ### Productivity
 
