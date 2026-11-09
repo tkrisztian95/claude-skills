@@ -10,7 +10,6 @@
   "repository": "https://github.com/tkrisztian95/claude-skills",
   "license": "MIT",
   "skills": [
-    "./skills/engineering/grill-me",
     "./skills/engineering/open-pr",
     "./skills/engineering/pre-mortem",
     "./skills/engineering/second-opinion",

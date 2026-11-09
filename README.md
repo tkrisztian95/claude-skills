@@ -44,7 +44,6 @@ skill.
 
 | Skill | What it does |
 |-------|--------------|
-| [grill-me](./skills/engineering/grill-me/SKILL.md) | Interview you relentlessly about a plan/design — one question at a time, walking each branch of the decision tree with a recommended answer — until you reach shared understanding. Adapted from [Matt Pocock](https://github.com/mattpocock). |
 | [open-pr](./skills/engineering/open-pr/SKILL.md) | Open a PR with `gh` as a draft by default (you mark it ready): push, write title/body (summary, changes, a mermaid diagram for database / data-flow / state-machine changes, screenshot uploaded through the browser comment box when browser automation is available, test plan) + attribution footer, and avoid bare `#N`/`@name` auto-link traps. Preserves screenshots/checkboxes when editing an existing body. |
 | [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
 | [second-opinion](./skills/engineering/second-opinion/SKILL.md) | Send a brief (summary + open decision points) to a separate model — Gemini (cloud, via the Gemini CLI) or Ollama (local) — for an independent second opinion, then relay its take. Gemini runs headless in plan mode from an empty temp dir; Ollama uses an installed local model and never pulls one. Never sends secrets or customer data, and asks before sending a work/private repo's brief to the cloud. Invoke with `/second-opinion [gemini\|ollama] [model]` or say "ask gemini" / "ask ollama". |
@@ -62,6 +61,20 @@ skill.
 | [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: shows findings and draft comments for approval before posting anything, attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
 | [self-review](./skills/productivity/self-review/SKILL.md) | Review a PR you authored with a fan-out of parallel read-only review agents (each lens loading the relevant skills, including diagram and UI input-validation lenses) and report the merged findings in chat. Report-only sibling of `pr-review`: posts nothing. |
+
+## Recommended companions
+
+These pair well with this plugin, but are not bundled with it.
+
+- **[mattpocock/skills](https://github.com/mattpocock/skills)**: Matt Pocock's
+  `mattpocock-skills` plugin. Use its `grilling` skill (and the `/grill-me`
+  command that starts it) to get interviewed about a plan or design until every
+  branch of the decision tree is resolved. This plugin no longer ships its own
+  copy. Install:
+
+  ```bash
+  claude plugin install mattpocock-skills@claude-plugins-official
+  ```
 
 ## Repo layout
 
