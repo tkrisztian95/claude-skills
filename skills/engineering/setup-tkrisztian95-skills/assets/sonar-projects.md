@@ -1,10 +1,10 @@
 # SonarCloud / SonarQube config for this repo
 
-The `sonar-list`, `sonar-fix`, and `sonar-fix-pr` skills read this file to map
-Sonar project keys to local paths, so they don't have to ask every time.
+The `sonar-gate` skill reads this file to map Sonar project keys to local
+paths, so it doesn't have to ask every time.
 
-- **Organization**: `your-org`   (or export `$SONAR_ORG` instead of writing it here)
-- **Host**: `https://sonarcloud.io`   (a SonarQube Server URL for self-hosted)
+- **Organization**: `your-org`   (for reference; the CLI uses the org from `sonar auth login` or `$SONARQUBE_CLI_ORG`)
+- **Server**: `https://sonarcloud.io`   (a SonarQube Server URL for self-hosted; the CLI uses its login or `$SONARQUBE_CLI_SERVER`)
 
 ## Projects
 
@@ -25,7 +25,7 @@ Monorepo example:
 ## Excluded / generated paths
 
 Don't edit generated code. List paths excluded in `sonar-project.properties` (or
-otherwise off-limits) so the skills skip them:
+otherwise off-limits) so the skill skips them:
 
 - `path/to/generated/`
 
@@ -33,6 +33,7 @@ otherwise off-limits) so the skills skip them:
 
 - The project key is the full Sonar key (often `<org>_<repo>` or
   `<org>_<repo>-<pkg>`), **not** the repo name. Find it in the project's Sonar URL
-  or via `sonar list projects -o your-org`.
-- Auth is per-machine via the keychain: `sonar auth login -s <host> -o your-org`.
-  Never put a token in this file.
+  or via `sonar list projects --format table`.
+- Auth is per-machine: run `sonar auth login -s <server> -o your-org` in a
+  terminal (browser flow), or export `SONARQUBE_CLI_TOKEN` (a user token) with
+  `SONARQUBE_CLI_ORG` / `SONARQUBE_CLI_SERVER`. Never put a token in this file.

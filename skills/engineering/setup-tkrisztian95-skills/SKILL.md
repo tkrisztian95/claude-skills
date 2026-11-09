@@ -3,10 +3,10 @@ name: setup-tkrisztian95-skills
 description: >-
   First-run setup for the tkrisztian95 skills. Checks prerequisites (the CLIs
   and env vars the skills need), configures the Jira skill for this repo/org
-  (site, auth, optional project/epic routing) and the Sonar skills (org, host,
+  (site, auth, optional project/epic routing) and the `sonar-gate` skill (org, server,
   project→path map), and confirms the PR-review skill's attribution rules are in
   place. Run this once after installing the skills, or whenever the `jira`,
-  `sonar-*`, `pre-mortem`, or `pr-review` skill seems to be missing context (wrong
+  `sonar-gate`, `pre-mortem`, or `pr-review` skill seems to be missing context (wrong
   project, no auth, unknown site/org). Triggers on "set up the skills",
   "configure jira for this repo", "configure sonar for this repo",
   "/setup-tkrisztian95-skills".
@@ -23,8 +23,8 @@ to ask every time.
 It covers these skills:
 
 - **jira** — needs a site, auth, and (optionally) per-repo project/epic routing.
-- **sonar-* ** (`sonar-list`, `sonar-fix`, `sonar-fix-pr`) — need the Sonar org,
-  host, and a project-key → local-path map.
+- **sonar-gate** — needs a SonarQube CLI login (org + server) and a
+  project-key → local-path map.
 - **pre-mortem** — no config; just confirm it's present.
 - **pr-review** — relies on the `gh` CLI and the global attribution rules in
   `~/.claude/CLAUDE.md`.
@@ -48,8 +48,9 @@ Check what's installed and what's missing. Don't assume — look:
   - `git` — `command -v git`.
 - **Jira env vars**: whether `$JIRA_SITE`, `$JIRA_USER_EMAIL`, `$JIRA_API_TOKEN`
   are set (check presence only — never echo the token).
-- **Sonar config**: whether `$SONAR_ORG` is set and whether `.claude/sonar.md`
-  already exists.
+- **Sonar config**: whether `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` /
+  `SONARQUBE_CLI_SERVER` are set (presence only — never echo the token) and
+  whether `.claude/sonar.md` already exists.
 - **This repo**: `git remote -v` (GitHub owner/name), and whether `.claude/jira.md`
   already exists.
 
@@ -85,27 +86,39 @@ explainer.
    epic, and any area→epic rows. The jira skill reads this to route without asking.
    If the repo has no fixed routing, skip the file — the skill will ask per ticket.
 
-**B — Sonar** (skip if no `sonar-*` skill is installed and the user doesn't want it)
+**B — Sonar** (skip if `sonar-gate` isn't installed and the user doesn't want it)
 
-> The sonar-* skills drive the SonarQube CLI. They need your Sonar organization
-> and host, and a map from each Sonar project key to its local path so they know
-> which files an issue points at.
+> The `sonar-gate` skill drives the SonarQube CLI (1.8+, for
+> `sonar quality-gate status`). It needs a CLI login (which carries your Sonar
+> organization and server), and a map from each Sonar project key to its local
+> path so it knows which files a finding points at.
 
-1. **Org, host & auth.** Confirm `$SONAR_ORG` (or that it'll live in
-   `.claude/sonar.md`) and the host (default `https://sonarcloud.io`; a SonarQube
-   Server URL for self-hosted). If exporting, give the user the line:
-   ```sh
-   export SONAR_ORG="your-org"
-   ```
-   Then verify auth: `sonar auth status` (offer the one-time browser login
-   `sonar auth login -s <host> -o your-org` if it reports no session). Auth lives
-   in the OS keychain — never a token in the repo.
+1. **Login (org + server).** Run `sonar auth status --format json`. If it
+   reports `connected`, note the `server` and `org` and move on. Otherwise the
+   user picks one of:
+   - **Keychain login (recommended on a dev machine).** The user runs it in
+     their own terminal — it's a browser flow that an agent can't complete:
+     ```sh
+     sonar auth login -s https://sonarcloud.io -o your-org
+     ```
+     (SonarQube Server: `-s <server-url>`, no `-o`. Cloud US: `-s https://sonarqube.us`.)
+   - **Env vars (CI, or no keychain).** A **user** token — project, global and
+     scoped org tokens don't work. Give the user the lines for their shell
+     profile; never write the token anywhere yourself:
+     ```sh
+     export SONARQUBE_CLI_TOKEN="<user token>"
+     export SONARQUBE_CLI_ORG="your-org"            # SonarQube Cloud
+     # export SONARQUBE_CLI_SERVER="https://..."    # SonarQube Server, or https://sonarqube.us for Cloud US
+     ```
+     When a valid set is exported, it wins over the keychain login.
+
+   Re-run `sonar auth status` to confirm. Never put a token in the repo.
 2. **Project map.** Write `.claude/sonar.md` from the seed in
-   [assets/sonar-projects.md](./assets/sonar-projects.md). Fill the org, host, and
-   one project-key → local-path row per analysed project (single-project repos use
-   `.`; monorepos list each package). Run `sonar list projects -o your-org` to
-   discover the exact keys, and list any generated/excluded paths so the skills
-   skip them.
+   [assets/sonar-projects.md](./assets/sonar-projects.md). Fill one
+   project-key → local-path row per analysed project (single-project repos use
+   `.`; monorepos list each package). Run `sonar list projects --format table`
+   to discover the exact keys, and list any generated/excluded paths so the
+   skill skips them.
 
 **C — pre-mortem**
 
