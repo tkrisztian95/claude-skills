@@ -100,6 +100,13 @@ Templates live in this skill's `assets/`:
 
 ## Notes
 
+- **Why keep the thin `CLAUDE.md`.** Claude Code v2.1.277 and later reads
+  `AGENTS.md` natively when a project has no `CLAUDE.md` or `CLAUDE.local.md`.
+  In some cases the first session after an install or upgrade from v2.1.276 or
+  earlier does not read it; older versions and a disabled built-in
+  `AGENTS.md` plugin don't read it at all. A `CLAUDE.md` that imports
+  `@AGENTS.md` covers those sessions and never loads `AGENTS.md` twice, so keep
+  it. Source: <https://code.claude.com/docs/en/memory#agents-md>.
 - This skill only writes `AGENTS.md` / `CLAUDE.md`. It does not create
   `openspec/` scaffolding, install MCP servers, or change git config — it
   documents the workflow that assumes them.
