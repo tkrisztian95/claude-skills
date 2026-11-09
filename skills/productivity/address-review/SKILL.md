@@ -6,14 +6,25 @@ description: >-
   only what the evidence confirms with a red-before/green-after check plus an
   inverse check, and move issues the PR did not introduce to a follow-up unless
   the PR cannot work without the fix. Keeps a per-PR ledger of claim → probe →
-  verdict → scope → fix/follow-up, and ships an optional PreToolUse hook that
-  blocks replying to or resolving a review thread until its ledger record holds
-  the evidence. Use whenever someone else's feedback lands on a PR you are
+  verdict → scope → fix/follow-up, and turns on a PreToolUse hook when invoked
+  that blocks replying to or resolving a review thread until its ledger record
+  holds the evidence. Use whenever someone else's feedback lands on a PR you are
   working on — a human reviewer, Copilot, CodeRabbit, another agent — e.g.
   "address the review comments", "fix Copilot's feedback", "reply to the review
   threads", "resolve the PR feedback", "the reviewer says X is broken", "go
   through the comments on PR 123". For reviewing someone else's PR use
   `pr-review`; for Sonar findings use the sonar skills.
+# The review-reply gate. Registered when the skill is invoked, kept for the
+# rest of the session. ${CLAUDE_SKILL_DIR} is not substituted in hook commands,
+# so the command looks for the script: plugin install, standalone skill dir,
+# project skill, ~/.claude/skills. Not found -> exit 0 (fail open, never block
+# every Bash call). Keep on one line: test_review_reply_gate.py parses it.
+hooks:
+  PreToolUse:
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: 'for d in "${CLAUDE_PLUGIN_ROOT}/skills/productivity/address-review" "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PROJECT_DIR}/.claude/skills/address-review" "$HOME/.claude/skills/address-review"; do if [ -f "$d/scripts/review-reply-gate.py" ]; then exec python3 "$d/scripts/review-reply-gate.py"; fi; done; exit 0'
 ---
 
 # Address review — probe, verify, scope, then reply
@@ -206,7 +217,7 @@ Tell the user, from the ledger: per thread the verdict, scope, the probe and
 its before/after result, the fix SHA or follow-up link, and what was posted.
 Never report "fixed" or "not an issue" without the probe behind it.
 
-## The review-reply gate (optional, recommended)
+## The review-reply gate (on while the skill runs)
 
 [`scripts/review-reply-gate.py`](scripts/review-reply-gate.py) is a Claude Code
 `PreToolUse` hook on the Bash tool. When a `gh api graphql` / `curl` command
@@ -225,10 +236,22 @@ from a `-F query=@file` — it finds each `PRRT_` id's ledger record and blocks
 It also blocks the REST `/replies` route and `addPullRequestReviewComment(inReplyTo)`,
 which bypass thread ids. Empty values and placeholders (`TODO`, `TBD`, `?`,
 `n/a`, `<...>`) count as missing. It does not see GitHub MCP tools or top-level
-PR comments.
+PR comments. Every other Bash command passes through untouched.
 
-Enable it in `~/.claude/settings.json` (point the path at wherever the skill is
-installed — with `link-skills.sh` that's `~/.claude/skills/address-review`):
+**On by default.** This skill's frontmatter registers the gate as a skill
+hook. Claude Code turns it on when the skill is invoked and keeps it on for
+the rest of that session — no settings edit needed. The hook command finds the
+script itself, so it works for a plugin install (via `CLAUDE_PLUGIN_ROOT`), a
+`~/.claude/skills/address-review` symlink, and a project copy under
+`.claude/skills/address-review`. If it can't find the script it exits 0 and
+the gate is off, rather than blocking every Bash call. Run `/hooks` in the
+session to confirm it is registered. Needs `python3` on `PATH`.
+
+**Always-on (optional).** The skill hook only exists after the skill has run
+in the session. To gate thread replies in every session — including ones where
+you reply without invoking this skill — also add it to
+`~/.claude/settings.json`. This command checks the `link-skills.sh` symlink
+first, then the newest plugin-cache copy, and exits 0 if neither exists:
 
 ```json
 {
@@ -237,7 +260,7 @@ installed — with `link-skills.sh` that's `~/.claude/skills/address-review`):
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "python3 \"$HOME/.claude/skills/address-review/scripts/review-reply-gate.py\"" }
+          { "type": "command", "command": "f=\"$HOME/.claude/skills/address-review/scripts/review-reply-gate.py\"; [ -f \"$f\" ] || f=\"$(ls -td \"$HOME\"/.claude/plugins/cache/*/tkrisztian95-skills/*/skills/productivity/address-review/scripts/review-reply-gate.py 2>/dev/null | head -n 1)\"; [ -n \"$f\" ] && exec python3 \"$f\"; exit 0" }
         ]
       }
     ]
@@ -245,15 +268,20 @@ installed — with `link-skills.sh` that's `~/.claude/skills/address-review`):
 }
 ```
 
-If you're running this skill and the gate isn't wired up, mention it to the user
-once — don't edit their settings without being asked.
+Installed the skill somewhere else? Replace the command with
+`python3 "/path/to/address-review/scripts/review-reply-gate.py"`. With both
+registered, the gate runs twice on a matching command; the result is the same.
+
+If `/hooks` doesn't list the gate while you're running this skill, mention it
+to the user once — don't edit their settings without being asked.
 
 When the gate blocks you: run the missing probe and record what you observed.
 **Never** write placeholder, planned, or unobserved evidence to get past it,
 and never disable or edit the hook yourself. If you genuinely cannot probe
 (no access, no runnable environment), stop and tell the user.
 
-Tests: `python3 -m unittest discover -s scripts`.
+Tests: `python3 -m unittest discover -s scripts` — they also run both hook
+commands above against each install layout.
 
 ## Red flags
 

@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -155,6 +156,100 @@ class GateTest(unittest.TestCase):
         self.write_ledger(INTRODUCED)
         cmd = RESOLVE + " && gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_other\"}) { thread { id } } }'"
         self.assertBlocked(self.run_gate(cmd), "PRRT_other")
+
+
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKILL_MD = os.path.join(SKILL_DIR, "SKILL.md")
+
+
+def skill_hook_command():
+    """The PreToolUse command from SKILL.md frontmatter (kept on one single-quoted line)."""
+    with open(SKILL_MD, encoding="utf-8") as fh:
+        front = fh.read().split("\n---\n", 1)[0]
+    m = re.search(r"^\s*command:\s*'(.*)'\s*$", front, re.M)
+    assert m, "no single-quoted `command:` line in SKILL.md frontmatter"
+    return m.group(1).replace("''", "'")
+
+
+def settings_hook_command():
+    """The command from the always-on settings.json snippet in SKILL.md."""
+    with open(SKILL_MD, encoding="utf-8") as fh:
+        text = fh.read()
+    block = re.search(r"```json\n(\{\n  \"hooks\".*?)\n```", text, re.S)
+    assert block, "no settings.json hooks snippet in SKILL.md"
+    return json.loads(block.group(1))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+
+
+class HookCommandTest(unittest.TestCase):
+    """Run the hook commands SKILL.md registers, as Claude Code would (`sh -c`), per install layout."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.join(self.tmp.name, "home")
+        self.ledger = os.path.join(self.tmp.name, "empty-ledger")
+        os.makedirs(self.home)
+        os.makedirs(self.ledger)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def link_skill(self, *parts):
+        """Symlink the real skill dir at <tmp>/<parts...>; return that path."""
+        dest = os.path.join(self.tmp.name, *parts)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        os.symlink(SKILL_DIR, dest)
+        return dest
+
+    def run_hook(self, command, command_line=REPLY, **env_overrides):
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR")}
+        env.update(HOME=self.home, CLAUDE_REVIEW_LEDGER_DIR=self.ledger, **env_overrides)
+        payload = {"tool_name": "Bash", "tool_input": {"command": command_line}, "cwd": self.tmp.name}
+        return subprocess.run(
+            ["/bin/sh", "-c", command], input=json.dumps(payload), capture_output=True, text=True, env=env
+        )
+
+    def assertGateRan(self, proc):
+        # REPLY has no ledger record, so a running gate blocks it.
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("no ledger record", proc.stderr)
+
+    # --- frontmatter (skill-scoped) hook --------------------------------------
+    def test_skill_hook_plugin_install(self):
+        root = os.path.join(self.tmp.name, "plugin")
+        self.link_skill("plugin", "skills", "productivity", "address-review")
+        self.assertGateRan(self.run_hook(skill_hook_command(), CLAUDE_PLUGIN_ROOT=root))
+
+    def test_skill_hook_standalone_skill_dir(self):
+        # Observed: for a non-plugin skill, Claude Code sets CLAUDE_PLUGIN_ROOT to the skill's own dir.
+        self.assertGateRan(self.run_hook(skill_hook_command(), CLAUDE_PLUGIN_ROOT=SKILL_DIR))
+
+    def test_skill_hook_project_skill(self):
+        self.link_skill("proj", ".claude", "skills", "address-review")
+        self.assertGateRan(self.run_hook(skill_hook_command(), CLAUDE_PROJECT_DIR=os.path.join(self.tmp.name, "proj")))
+
+    def test_skill_hook_home_symlink(self):
+        self.link_skill("home", ".claude", "skills", "address-review")
+        self.assertGateRan(self.run_hook(skill_hook_command()))
+
+    def test_skill_hook_allows_unrelated_commands(self):
+        self.assertEqual(self.run_hook(skill_hook_command(), "npm test", CLAUDE_PLUGIN_ROOT=SKILL_DIR).returncode, 0)
+
+    def test_skill_hook_fails_open_when_script_missing(self):
+        proc = self.run_hook(skill_hook_command(), CLAUDE_PLUGIN_ROOT=os.path.join(self.tmp.name, "nowhere"))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    # --- always-on settings.json variant --------------------------------------
+    def test_settings_hook_home_symlink(self):
+        self.link_skill("home", ".claude", "skills", "address-review")
+        self.assertGateRan(self.run_hook(settings_hook_command()))
+
+    def test_settings_hook_plugin_cache(self):
+        self.link_skill("home", ".claude", "plugins", "cache", "mkt", "tkrisztian95-skills", "1.0.0",
+                        "skills", "productivity", "address-review")
+        self.assertGateRan(self.run_hook(settings_hook_command()))
+
+    def test_settings_hook_fails_open_when_script_missing(self):
+        self.assertEqual(self.run_hook(settings_hook_command()).returncode, 0)
 
 
 if __name__ == "__main__":
