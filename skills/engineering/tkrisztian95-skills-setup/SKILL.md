@@ -10,7 +10,7 @@ description: >-
   project, no auth, unknown site/org). Triggers on "set up the skills",
   "configure jira for this repo", "configure sonar for this repo",
   "/tkrisztian95-skills-setup".
-  Also checks what `self-review`, `address-review` (python3 and its optional
+  Also checks what `self-review`, `address-review` (python3 for its
   review-reply gate), `second-opinion` (the gemini / ollama CLIs) and
   `server-audit` need.
 disable-model-invocation: true
@@ -32,8 +32,8 @@ It covers these skills:
 - **pr-review** — relies only on the `gh` CLI; its attribution and never-merge
   rules live in the skill itself.
 - **self-review** — no config; needs `gh`.
-- **address-review** — needs `gh`, plus `python3` for its optional review-reply
-  gate (a hook the user enables in their own settings).
+- **address-review** — needs `gh`, plus `python3` for its review-reply gate (a
+  hook the skill registers itself when invoked; an always-on variant is optional).
 - **second-opinion** — needs the `gemini` and/or `ollama` CLI.
 - **server-audit** — no config; just confirm it's present.
 
@@ -161,31 +161,20 @@ explainer.
 > `~/.claude/review-ledger/` (override with `$CLAUDE_REVIEW_LEDGER_DIR`) — no
 > setup needed for that.
 
-1. **python3.** Confirm `command -v python3`. The optional review-reply gate is a
+1. **python3.** Confirm `command -v python3`. The review-reply gate is a
    Python script; without python3 the skill still works, the gate just can't run.
-2. **The review-reply gate (optional, recommended).** Explain it in one or two
-   lines: it's a Claude Code `PreToolUse` hook on the Bash tool that blocks
-   replying to or resolving a PR review thread until that thread's ledger record
-   holds the evidence (claim, probes, verdict, and the fix or follow-up the
-   verdict requires). Check whether `~/.claude/settings.json` already runs
-   `review-reply-gate.py`. If not, show the user this snippet, with the path
-   pointed at wherever address-review is installed (`~/.claude/skills/address-review`
-   for `link-skills.sh`; for a plugin install, find it with
-   `find ~/.claude/plugins -name review-reply-gate.py`):
-   ```json
-   {
-     "hooks": {
-       "PreToolUse": [
-         {
-           "matcher": "Bash",
-           "hooks": [
-             { "type": "command", "command": "python3 \"$HOME/.claude/skills/address-review/scripts/review-reply-gate.py\"" }
-           ]
-         }
-       ]
-     }
-   }
-   ```
+2. **The review-reply gate.** Explain it in one or two lines: it's a Claude Code
+   `PreToolUse` hook on the Bash tool that blocks replying to or resolving a PR
+   review thread until that thread's ledger record holds the evidence (claim,
+   probes, verdict, and the fix or follow-up the verdict requires). The skill
+   registers it itself whenever address-review is invoked, so there is nothing
+   to set up for that.
+3. **Always-on gate (optional).** The skill hook exists only after the skill has
+   run in a session. If the user wants thread replies gated in every session,
+   check whether `~/.claude/settings.json` already runs `review-reply-gate.py`.
+   If not, show them the always-on snippet from address-review's SKILL.md
+   ("The review-reply gate" → "Always-on") — use that copy, it resolves the
+   script path for both symlink and plugin installs.
    **Never edit the user's settings without asking.** Offer it; write it only if
    the user explicitly says yes, merge it into their existing `hooks` rather than
    replacing them, and show the exact change first.
@@ -218,8 +207,8 @@ explainer.
 Show a draft of anything you're about to write — the `.claude/jira.md` and
 `.claude/sonar.md` contents, any CLAUDE.md additions — and let the user edit
 before you write. Only `.claude/` config and CLAUDE.md are written — plus the
-address-review hook in `~/.claude/settings.json`, and only if the user asked for
-it. Credentials go to the shell profile / keychain by the user, never to the repo.
+always-on address-review hook in `~/.claude/settings.json`, and only if the user
+asked for it. Credentials go to the shell profile / keychain by the user, never to the repo.
 
 If `.claude/jira.md` or `.claude/sonar.md` already exists, update it in place
 rather than clobbering user edits.
