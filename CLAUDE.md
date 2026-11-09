@@ -41,7 +41,7 @@ machine config. So a skill must carry everything it needs to work:
   Read it from the environment or a `.claude/` file, with placeholders the user
   fills. Org-tuned variants belong in a project-scoped `.claude/skills/` copy in
   the target repo, not here.
-- The one exception is `setup-tkrisztian95-skills`, whose *job* is to read and
+- The one exception is `tkrisztian95-skills-setup`, whose *job* is to read and
   write the user's machine config — it references CLAUDE.md deliberately.
 
 ## Adding / removing a skill

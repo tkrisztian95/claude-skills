@@ -40,7 +40,7 @@ Org-agnostic. Read config from the CLI login, the environment, and
   every fetch below for each project and merge. If the file is missing, the CLI
   auto-detects the key for a single-project repo; otherwise run
   `sonar list projects --format table` to find the keys, ask the user, and offer
-  to seed `.claude/sonar.md` (the `setup-tkrisztian95-skills` skill does this).
+  to seed `.claude/sonar.md` (the `tkrisztian95-skills-setup` skill does this).
 - **Excluded paths**: the generated/excluded paths in `.claude/sonar.md` and
   `sonar-project.properties`. Never edit those.
 

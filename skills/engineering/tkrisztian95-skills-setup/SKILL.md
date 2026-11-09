@@ -1,5 +1,5 @@
 ---
-name: setup-tkrisztian95-skills
+name: tkrisztian95-skills-setup
 description: >-
   First-run setup for the tkrisztian95 skills. Checks prerequisites (the CLIs
   and env vars the skills need), configures the Jira skill for this repo/org
@@ -9,7 +9,10 @@ description: >-
   `sonar-gate`, `pre-mortem`, or `pr-review` skill seems to be missing context (wrong
   project, no auth, unknown site/org). Triggers on "set up the skills",
   "configure jira for this repo", "configure sonar for this repo",
-  "/setup-tkrisztian95-skills".
+  "/tkrisztian95-skills-setup".
+  Also checks what `self-review`, `address-review` (python3 for its
+  review-reply gate), `second-opinion` (the gemini / ollama CLIs) and
+  `server-audit` need.
 disable-model-invocation: true
 ---
 
@@ -26,8 +29,13 @@ It covers these skills:
 - **sonar-gate** — needs a SonarQube CLI login (org + server) and a
   project-key → local-path map.
 - **pre-mortem** — no config; just confirm it's present.
-- **pr-review** — relies on the `gh` CLI and the global attribution rules in
-  `~/.claude/CLAUDE.md`.
+- **pr-review** — relies only on the `gh` CLI; its attribution and never-merge
+  rules live in the skill itself.
+- **self-review** — no config; needs `gh`.
+- **address-review** — needs `gh`, plus `python3` for its review-reply gate (a
+  hook the skill registers itself when invoked; an always-on variant is optional).
+- **second-opinion** — needs the `gemini` and/or `ollama` CLI.
+- **server-audit** — no config; just confirm it's present.
 
 This is a prompt-driven skill, not a script. Explore, present what you found,
 confirm with the user, then write. Never write secrets into the repo.
@@ -46,6 +54,9 @@ Check what's installed and what's missing. Don't assume — look:
     Install: <https://docs.sonarsource.com/sonarqube-developer-tools/sonarqube-cli>
   - `gh` (PR review) — `command -v gh`, and `gh auth status`.
   - `git` — `command -v git`.
+  - `python3` (address-review's gate) — `command -v python3`.
+  - `gemini` / `ollama` (second-opinion) — `command -v gemini`,
+    `command -v ollama`; one of them is enough.
 - **Jira env vars**: whether `$JIRA_SITE`, `$JIRA_USER_EMAIL`, `$JIRA_API_TOKEN`
   are set (check presence only — never echo the token).
 - **Sonar config**: whether `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` /
@@ -84,6 +95,11 @@ explainer.
    known project and parent epic. If yes, write `.claude/jira.md` from the seed in
    [assets/jira-routing.md](./assets/jira-routing.md), filling the project key,
    epic, and any area→epic rows. The jira skill reads this to route without asking.
+   The file can also carry an optional `## Read-only projects` table (project,
+   status, where it's tracked instead): frozen projects the jira skill still
+   views and searches but never creates, edits, comments on, transitions or
+   links work items in. Ask whether any project is read-only; omit the table if
+   none is.
    If the repo has no fixed routing, skip the file — the skill will ask per ticket.
 
 **B — Sonar** (skip if `sonar-gate` isn't installed and the user doesn't want it)
@@ -133,12 +149,66 @@ explainer.
 > these as always-on rules outside PR work — e.g. for Slack/commits — offer to
 > add them to `~/.claude/CLAUDE.md`, but the skill doesn't depend on that.)
 
+**E — self-review**
+
+> No config. It's the report-only sibling of pr-review: it reads the PR with
+> `gh` (auth from step 1), fans out read-only review agents, and never posts
+> anything. Just confirm `gh auth status` is good.
+
+**F — address-review**
+
+> Needs `gh` (auth from step 1). It keeps a per-PR evidence ledger under
+> `~/.claude/review-ledger/` (override with `$CLAUDE_REVIEW_LEDGER_DIR`) — no
+> setup needed for that.
+
+1. **python3.** Confirm `command -v python3`. The review-reply gate is a
+   Python script; without python3 the skill still works, the gate just can't run.
+2. **The review-reply gate.** Explain it in one or two lines: it's a Claude Code
+   `PreToolUse` hook on the Bash tool that blocks replying to or resolving a PR
+   review thread until that thread's ledger record holds the evidence (claim,
+   probes, verdict, and the fix or follow-up the verdict requires). The skill
+   registers it itself whenever address-review is invoked, so there is nothing
+   to set up for that.
+3. **Always-on gate (optional).** The skill hook exists only after the skill has
+   run in a session. If the user wants thread replies gated in every session,
+   check whether `~/.claude/settings.json` already runs `review-reply-gate.py`.
+   If not, show them the always-on snippet from address-review's SKILL.md
+   ("The review-reply gate" → "Always-on") — use that copy, it resolves the
+   script path for both symlink and plugin installs.
+   **Never edit the user's settings without asking.** Offer it; write it only if
+   the user explicitly says yes, merge it into their existing `hooks` rather than
+   replacing them, and show the exact change first.
+
+**G — second-opinion**
+
+> Sends a short brief to a separate model for an independent take: Gemini
+> (cloud, via the `gemini` CLI) or a local model (via `ollama`). It needs at least
+> one of them; nothing else to configure.
+
+- **gemini** — if `command -v gemini` finds it, ask the user to confirm it's
+  signed in (run `gemini` once interactively, or set `GEMINI_API_KEY` in their
+  shell profile — never echo or write the key). Install:
+  <https://github.com/google-gemini/gemini-cli>.
+- **ollama** — if `command -v ollama` finds it, run `ollama list` to see the local
+  models. The skill only runs a model that's already pulled; the user can set a
+  default with `$OLLAMA_MODEL` in their shell profile. If none is pulled, give the
+  user `ollama pull <model>` to run themselves — it's a large download. Install:
+  <https://ollama.com/download>.
+- If neither is installed, tell the user second-opinion won't run until one is.
+
+**H — server-audit**
+
+> No config. It audits a Linux host read-only with a bundled collector script,
+> locally or over `ssh`, and asks for the host and report location each run.
+> Just confirm it's installed.
+
 ### 3. Confirm, then write
 
 Show a draft of anything you're about to write — the `.claude/jira.md` and
 `.claude/sonar.md` contents, any CLAUDE.md additions — and let the user edit
-before you write. Only `.claude/` config and CLAUDE.md are written; credentials
-go to the shell profile / keychain by the user, never to the repo.
+before you write. Only `.claude/` config and CLAUDE.md are written — plus the
+always-on address-review hook in `~/.claude/settings.json`, and only if the user
+asked for it. Credentials go to the shell profile / keychain by the user, never to the repo.
 
 If `.claude/jira.md` or `.claude/sonar.md` already exists, update it in place
 rather than clobbering user edits.
