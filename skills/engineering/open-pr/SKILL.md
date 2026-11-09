@@ -2,12 +2,18 @@
 name: open-pr
 description: >-
   Open a pull request with `gh` — push the branch, write a clear title and body
-  (summary, changes, test plan). Use
+  (summary, changes, diagram, test plan), and open it as a draft by default so
+  the user marks it ready for review themselves. Use
   whenever the user wants to open, create, raise, submit, or "put up" a PR, or
   says "open a PR for this", "gh pr create", "make a pull request". The headline
   rule this skill enforces: never let a bare `#N` in the body auto-link to an
   unrelated PR/issue — only use `#N` for a genuine cross-reference, otherwise word
-  it, escape it, or backtick it.
+  it, escape it, or backtick it. It also adds a mermaid diagram built from the
+  diff when the PR changes the database (schema `erDiagram`), the data flow
+  (`sequenceDiagram` / `flowchart`), or a state machine / lifecycle
+  (`stateDiagram-v2`), and keeps that diagram in sync when the PR body is updated.
+  With browser automation it can upload a screenshot through the PR's comment box
+  (without posting a comment) and put the attachment URL in the description.
 ---
 
 # Open a Pull Request
@@ -57,27 +63,152 @@ Structure:
 
 - **Summary** — what changes and why, in a sentence or two.
 - **Changes** — a markdown bullet list of the notable changes (use `-`, not `#`).
-- **Screenshot** — keep the heading and leave the slot for the author to fill;
-  don't paste or invent one (you can't drag an image into GitHub). If the change
-  has no UI surface (refactor, build/CI, docs-only), write `N/A — <reason>`.
+- **Diagram** — only for a structural change; see "Diagrams for structural
+  changes" below. Omit the heading when the change is not structural.
+- **Screenshot** — keep the heading. If you have browser automation, you can
+  take the screenshot and upload it yourself; see "Adding a screenshot through
+  the browser" below. Otherwise leave the slot for the author to fill. Never
+  invent an image URL. If the change has no UI surface (refactor, build/CI,
+  docs-only), write `N/A — <reason>`.
 - **Test plan** — how it was/should be verified. Use `- [ ]` checkboxes only for
   things genuinely meant to be tracked; otherwise plain bullets.
 
 Scan the finished body once for stray `#N` / `@name` before creating.
 
+If the repo has its own PR template (`.github/PULL_REQUEST_TEMPLATE.md`, or rules
+in `CONTRIBUTING.md` / `AGENTS.md` / `CLAUDE.md`), that template wins: keep its
+headings in its order. Put the diagram under the template's closest section
+(usually Summary or Changes) as a `### Diagram` subsection instead of adding a
+new top-level heading.
+
+## Diagrams for structural changes
+
+A reviewer should not have to rebuild a schema or a request path in their head
+from the diff. Before writing the body, look at the changed files and the diff
+and decide whether the PR is structural. One PR can need more than one diagram.
+
+| The PR changes… | Examples | Add |
+| --------------- | -------- | --- |
+| **The database** | migrations, DDL, ORM models or schema files, indexes, constraints, collection validators, seed data that changes shape | a schema diagram: mermaid `erDiagram` of the tables or collections touched, their changed columns or fields, keys and relations |
+| **The data flow** | a new or rerouted API call, event, queue, webhook, IPC message, cache layer, sync job or third-party integration; a change in which side owns or transforms a value | a `sequenceDiagram` for request/response or event ordering, or a `flowchart` for routing and branching: the actors, the data that moves, and its direction |
+| **A state machine or lifecycle** | new or changed statuses, transitions, or who may trigger a transition | a `stateDiagram-v2` of the states and transitions |
+
+Not structural, so no diagram: a renamed local variable, a comment in a
+migration, a copy or styling change, or a refactor that keeps every path.
+
+How to write the diagram:
+
+1. **Build it from the diff, nothing else.** Every table, field, actor, arrow and
+   state must trace to a changed file. Do not draw parts of the system the PR
+   does not touch, except as the minimum context to anchor the change (e.g. the
+   existing table a new foreign key points to).
+2. **Show before → after when the PR alters an existing shape or path.** Two
+   small diagrams, or one diagram with the changed parts called out in a note
+   (`Note over API: new in this PR`), beat one diagram that hides what moved.
+3. **Keep it small.** Aim for under about 15 nodes or messages. If it is bigger,
+   split by concern or leave out what did not change.
+4. **Add one sentence under it** that says what to look at, e.g. "Check results
+   now go through the job queue instead of returning inline."
+5. **Keep it renderable.** GitHub renders ```` ```mermaid ```` blocks; a syntax
+   error shows an error box instead. Quote labels that contain parentheses,
+   colons, brackets or `#` (`A["POST /reports (filters)"]`), and avoid
+   `end` as a bare node id in flowcharts. If `mmdc` (`@mermaid-js/mermaid-cli`)
+   is available, render the block once to check it.
+6. **Mark what you are unsure of.** If the diff does not settle a detail (a
+   relation's cardinality, whether a call is sync or async), say so in the
+   sentence under the diagram instead of guessing.
+
+Example for a data-flow change:
+
+````markdown
+## Diagram
+
+```mermaid
+sequenceDiagram
+  participant UI as Web app
+  participant API as Backend
+  participant Q as Job queue
+  UI->>API: POST /reports (filters)
+  API->>Q: enqueue report job
+  Note over API,Q: new in this PR (was a synchronous build)
+  Q-->>API: report ready
+  API-->>UI: SSE report.completed
+```
+
+Report builds move off the request thread: the API enqueues a job and pushes
+`report.completed` over SSE when it is done.
+````
+
+Example for a database change:
+
+````markdown
+## Diagram
+
+```mermaid
+erDiagram
+  CUSTOMERS ||--o{ ORDERS : places
+  ORDERS {
+    uuid id PK
+    uuid customer_id FK
+    text status "new, one of pending, paid, shipped"
+  }
+```
+
+Adds `orders.status` and a foreign key from `orders.customer_id` to `customers`.
+````
+
 ## Creating it
+
+**Open every PR as a draft.** The user reviews it and marks it ready for review
+themselves. Open a non-draft PR only when the user explicitly asks for one in
+this request ("open it ready for review", "not a draft"). Never run `gh pr ready`
+(or flip the draft state any other way) unless the user explicitly asks; a green
+CI run or "looks good" is not that ask.
 
 Pass the body via a file or heredoc (avoids shell-escaping the markdown):
 
 ```bash
-gh pr create --base main --head "$(git branch --show-current)" \
+gh pr create --draft --base main --head "$(git branch --show-current)" \
   --title "feat(x): …" --body-file /tmp/pr-body.md
 ```
 
-Or `--body "$(cat <<'EOF' … EOF)"`. Add `--draft` if the user wants a draft,
-`--web` to open it in the browser for final review.
+Or `--body "$(cat <<'EOF' … EOF)"`. Add `--web` to open it in the browser for
+final review.
 
-Return the PR URL. If linking a tracked issue ("Closes #123"), that's a
+Return the PR URL and say it is a draft, with the command to mark it ready:
+`gh pr ready <n>`.
+
+## Adding a screenshot through the browser
+
+`gh` cannot upload images, but GitHub's web comment box can. When the change has
+a UI surface and you have browser automation (for example Claude in Chrome or
+the Chrome DevTools MCP) in a browser where the user is signed in to GitHub, use
+the comment box as an uploader:
+
+1. **Take the screenshot** of the running change with the browser tool. For a
+   bug fix, take a before/after pair. Crop to the part that changed.
+2. **Check it before uploading.** Look at the image: no tokens, API keys,
+   passwords, personal data, customer content or internal URLs the PR does not
+   need. On a public repo the uploaded file is public. If in doubt, show it to
+   the user first.
+3. **Open the PR page** (after `gh pr create`, so the PR exists) and put the
+   image into the "Add a comment" box at the bottom: paste it, or set it on the
+   box's file input with the tool's file/image upload action.
+4. **Wait for the upload to finish.** GitHub first inserts an
+   `Uploading <name>…` placeholder, then replaces it with markdown like
+   `<img … src="https://github.com/user-attachments/assets/<id>" />` or
+   `![name](https://github.com/user-attachments/assets/<id>)`. Read the
+   textarea's value and take the URL from it.
+5. **Do not submit the comment.** Clear the textarea and leave the page without
+   clicking Comment. The upload stays valid without posting anything.
+6. **Put the URL in the description** with the safe-edit flow in "Updating an
+   existing PR body" below: fetch the body, replace only the `## Screenshot`
+   slot, `gh pr edit --body-file`. A fixed width keeps it readable, e.g.
+   `<img width="400" alt="Settings dialog after the fix" src="https://github.com/user-attachments/assets/<id>" />`.
+
+If the browser tool is missing, the user is not signed in, or the upload fails,
+leave the slot for the author and say so. Never post a comment just to get an
+upload URL. If linking a tracked issue ("Closes #123"), that's a
 legitimate `#N` — keep it.
 
 ## Updating an existing PR body
@@ -99,6 +230,11 @@ When editing, **preserve**:
   `![]()` markup.
 - **Checkbox progress** — the `[x]`/`[ ]` state in `## Test plan`.
 - **Footer references** — any auto-appended issue/tracker links.
+
+**Keep the diagram in sync.** When new commits change the schema, the data flow
+or the states, update the diagram in the same edit. A diagram that contradicts
+the code is worse than none. If a later commit makes the PR structural and it
+has no diagram yet, add one (see "Diagrams for structural changes").
 
 Only rewrite the sections you actually mean to change. If unsure whether a line
 is author-added, leave it.
