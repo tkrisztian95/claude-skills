@@ -25,8 +25,16 @@ constantly trip on this: they write an ordered list or label items as "`#1`",
 "`#2`", "option `#3`", and GitHub silently renders each as a link to PR/issue 1,
 2, 3 — which are unrelated and confusing.
 
-**Rule:** only write `#N` when you actually mean "cross-reference PR/issue N".
-Everywhere else, suppress the link:
+The rule:
+
+<!-- shared:auto-link -->
+- **`#N` and `@name` auto-link.** In GitHub markdown a bare `#` followed by a
+  number links to that issue/PR (`#2` → issue/PR 2), and a bare `@name` pings
+  that user. Write `#N` only for a genuine cross-reference. Otherwise word it
+  ("option 2"), escape it (`\#2`), or backtick it.
+<!-- /shared:auto-link -->
+
+Safe forms by intent:
 
 | Intent | ❌ auto-links wrongly | ✅ safe |
 | ------ | -------------------- | ------- |
@@ -36,8 +44,8 @@ Everywhere else, suppress the link:
 | Real cross-ref | — | `#412` (genuinely linking PR/issue 412) |
 
 For a markdown list, just use `-` or `1.` syntax — never hand-number with `#`.
-Same caution for **`@name`** (auto-mentions a user) and bare 7–40 char hex
-(auto-links as a commit) — only use them when you mean them.
+Same caution for a bare 7–40 char hex string (auto-links as a commit) — only use
+it when you mean it.
 
 ## Before opening
 
@@ -240,8 +248,12 @@ is author-added, leave it.
 
 ## After opening
 
-- **Don't merge.** Opening a PR never implies permission to merge — that's a
-  separate, explicit, user-approved action. Wait for a clear "merge it"
-  instruction; a green CI or "looks good" is not it.
+<!-- shared:never-merge -->
+- **Never merge without explicit approval.** Merging is always a manual,
+  user-approved action. Opening, reviewing, or fixing a PR never implies
+  permission to merge, and neither does green CI, an approving review, or "looks
+  good". Merge only on a clear instruction to merge this PR now, such as "merge
+  it". This holds in auto/bypass permission modes and in background jobs too.
+<!-- /shared:never-merge -->
 - For reviewing the PR and following up on comments, that's the `pr-review`
   skill's job.

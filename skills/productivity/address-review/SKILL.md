@@ -34,16 +34,29 @@ added them. So:
 
 Guardrails that apply whenever you post on the user's behalf:
 
-- **Attribution.** Comments posted under the user's account say they were
-  written by Claude Code — end with `🤖 Generated with [Claude
-  Code](https://claude.com/claude-code)`, and never add the user's own
-  @-handle. **Exception:** a reply that only confirms a fix ("Fixed in commit
-  `<sha>` …") omits the footer. Pushback, follow-up notes, and questions keep it.
-- **`#N` and `@name` auto-link.** A bare `#2` links issue/PR 2 and a bare
-  `@name` pings that user. Word it, escape it (`\#2`), or backtick it unless
-  you mean the link.
-- **Never merge.** Addressing feedback never implies permission to merge. Wait
-  for an explicit "merge it".
+<!-- shared:attribution -->
+- **Attribution.** Every comment posted under the user's account says it was
+  written by Claude Code: end it with the footer
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never add
+  the user's own @-handle — the comment is already posted under their account.
+  **Footer exception:** a reply that only confirms a fix to review feedback
+  ("Fixed in commit `<sha>` …") omits the footer — the SHA and reply context
+  already mark it as automated follow-up. Pushback, follow-up notes, and
+  questions keep it.
+<!-- /shared:attribution -->
+<!-- shared:auto-link -->
+- **`#N` and `@name` auto-link.** In GitHub markdown a bare `#` followed by a
+  number links to that issue/PR (`#2` → issue/PR 2), and a bare `@name` pings
+  that user. Write `#N` only for a genuine cross-reference. Otherwise word it
+  ("option 2"), escape it (`\#2`), or backtick it.
+<!-- /shared:auto-link -->
+<!-- shared:never-merge -->
+- **Never merge without explicit approval.** Merging is always a manual,
+  user-approved action. Opening, reviewing, or fixing a PR never implies
+  permission to merge, and neither does green CI, an approving review, or "looks
+  good". Merge only on a clear instruction to merge this PR now, such as "merge
+  it". This holds in auto/bypass permission modes and in background jobs too.
+<!-- /shared:never-merge -->
 
 ## 1. Fetch every piece of feedback
 
