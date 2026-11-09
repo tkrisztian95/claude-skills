@@ -1,5 +1,5 @@
 ---
-name: setup-tkrisztian95-skills
+name: tkrisztian95-skills-setup
 description: >-
   First-run setup for the tkrisztian95 skills. Checks prerequisites (the CLIs
   and env vars the skills need), configures the Jira skill for this repo/org
@@ -9,7 +9,7 @@ description: >-
   `sonar-gate`, `pre-mortem`, or `pr-review` skill seems to be missing context (wrong
   project, no auth, unknown site/org). Triggers on "set up the skills",
   "configure jira for this repo", "configure sonar for this repo",
-  "/setup-tkrisztian95-skills".
+  "/tkrisztian95-skills-setup".
 disable-model-invocation: true
 ---
 
