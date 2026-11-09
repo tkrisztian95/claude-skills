@@ -71,7 +71,8 @@ section "system"
 grep -E '^(PRETTY_NAME|ID|VERSION_CODENAME)=' /etc/os-release 2>/dev/null
 echo "kernel_running: $(uname -r) ($(uname -m))"
 running=$(uname -r)
-echo "kernel_newest_installed_same_flavour: $(ls /lib/modules 2>/dev/null | grep -- "-${running##*-}\$" | sort -V | tail -1)"
+newest_same_flavour=$(for d in /lib/modules/*-"${running##*-}"; do [ -e "$d" ] && printf '%s\n' "${d##*/}"; done | sort -V | tail -1)
+echo "kernel_newest_installed_same_flavour: $newest_same_flavour"
 [ -r /proc/device-tree/model ] && echo "hardware_model: $(tr -d '\0' < /proc/device-tree/model)"
 echo "uptime: $(uptime -p 2>/dev/null || uptime)"
 if [ -e /var/run/reboot-required ]; then
@@ -144,7 +145,7 @@ st=$(svc_state ssh); [ "$st" = unknown ] && st=$(svc_state sshd); echo "ssh_serv
 sub "authorized_keys per login account (counts and key types only)"
 KEYS_AWK='!/^[[:space:]]*(#|$)/ { n++; for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) { t[$i]++; break } }
   END { printf "%d key(s)", n; for (k in t) printf "  %s x%d", k, t[k]; print "" }'
-while IFS=: read -r name _ uid _ _ home shell; do
+while IFS=: read -r name _ _ _ _ home shell; do
   case "$shell" in */nologin|*/false|*/sync|"") continue ;; esac
   f="$home/.ssh/authorized_keys"
   if [ -r "$f" ]; then
@@ -247,7 +248,11 @@ asroot_sh "crontab -l 2>/dev/null | grep -vE '^[[:space:]]*(#|$)' | sed -E '$MAS
 sub "other users' crontabs"
 asroot_sh "for f in /var/spool/cron/crontabs/*; do [ -f \"\$f\" ] && [ \"\$(basename \$f)\" != root ] || continue; grep -vE '^[[:space:]]*(#|\$)' \"\$f\" | sed -E '$MASK' | sed \"s|^|  \$(basename \$f): |\"; done"
 sub "/etc/cron.d"
-ls /etc/cron.d 2>/dev/null | grep -v '^.placeholder$' | sed 's/^/  /'
+for f in /etc/cron.d/*; do
+  [ -e "$f" ] || continue
+  case "${f##*/}" in ?placeholder) continue ;; esac
+  printf '  %s\n' "${f##*/}"
+done
 sub "systemd timers"
 systemctl list-timers --all --no-legend --no-pager 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i ~ /\.timer$/) {print "  " $i; break}}' | sort -u | tr '\n' ' '; echo
 
@@ -367,7 +372,10 @@ for k in kernel.kptr_restrict kernel.dmesg_restrict kernel.unprivileged_bpf_disa
   printf '  %s = %s\n' "$k" "$(sysctl -n "$k" 2>/dev/null || echo n/a)"
 done
 sub "rp_filter per physical/VPN interface (effective value = max(all, interface))"
-for i in $(ls /sys/class/net 2>/dev/null | grep -vE '^(lo|veth|br-|docker)'); do
+for p in /sys/class/net/*; do
+  [ -e "$p" ] || continue
+  i=${p##*/}
+  case "$i" in lo*|veth*|br-*|docker*) continue ;; esac
   printf '  %s = %s\n' "$i" "$(sysctl -n "net.ipv4.conf.$i.rp_filter" 2>/dev/null || echo n/a)"
 done
 
