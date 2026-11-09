@@ -2,8 +2,9 @@
 
 Two review passes, two skills — both run a multi-agent fan-out (parallel
 read-only lens agents for correctness, edge cases, regressions, security, tests,
-and stack-specific quality, each loading the skills relevant to its lens) and
-merge the results into one report.
+stack-specific quality, and spec compliance, plus a diagrams lens on database or
+data-flow changes and an input-validation lens on UI form fields, each loading the
+skills relevant to its lens) and merge the results into one report.
 
 - **Before requesting human review — self-review (report-only).** Run the
   `self-review` skill on your own PR. It fans out the review agents, dedupes their

@@ -10,7 +10,11 @@ description: >-
   PR", or wants to leave / follow up on PR feedback. If you don't already have
   findings, it generates them with the same multi-agent fan-out as `self-review`
   (parallel read-only lens agents, each loading the relevant skills), then governs
-  how those findings are posted, attributed, and tracked through to merge.
+  how those findings are posted, attributed, and tracked through to merge. Asks
+  the author for a schema diagram when the PR changes the database and for a
+  mermaid chart in the PR description when it changes data flow, and checks UI
+  input fields for length, format/regex, range, and contradictory-value
+  validation.
 ---
 
 # PR Review — comments & follow-through
@@ -42,15 +46,30 @@ When you don't already have findings, generate them the same way `self-review`
 does — don't review the whole diff in one linear pass:
 
 1. **Triage** the changed file list and diff: languages/frameworks, surface area
-   (UI, API, persisted shapes, auth, build/CI, docs), blast radius.
+   (UI, API, persisted shapes, auth, build/CI, docs), blast radius. Also answer
+   three yes/no questions: does it change the **database**, does it change **data
+   flow**, does it add or change **user input in the UI**? (Definitions in
+   `self-review` → "Triage — decide the lenses".)
 2. **Fan out** one read-only review agent per relevant lens via the `Agent` tool,
    spawned in a **single message** so they run concurrently: correctness, edge
    cases, regressions/contracts, security, tests/coverage, stack-specific quality,
-   and **spec compliance**. Skip lenses that don't apply, **except spec
-   compliance, which always runs**. It checks the diff against its governing spec
-   (spec files, contracts, ticket acceptance criteria, the PR description's own
-   claims) at the level of requirement text, not just scenarios. Lens detail lives
-   in `self-review` → "The spec-compliance lens".
+   **spec compliance**, **diagrams**, and **input validation**. Skip lenses that
+   don't apply, **except spec compliance, which always runs**. It checks the diff
+   against its governing spec (spec files, contracts, ticket acceptance criteria,
+   the PR description's own claims) at the level of requirement text, not just
+   scenarios.
+   - **Diagrams** runs when the PR changes the database or data flow. Database
+     change → ask for a schema diagram (mermaid `erDiagram` by default). Data-flow
+     change → ask for a mermaid chart in the PR description. If one is there,
+     check it matches the diff.
+   - **Input validation** runs when the PR adds or changes UI input fields. It
+     checks each field for required/empty, length (UI limit vs. storage limit),
+     format/regex, numeric range, contradictory or cross-field values,
+     normalization, server-side enforcement, and accessible error feedback.
+
+   Lens detail for all three lives in `self-review` → "The spec-compliance lens",
+   "The diagrams lens", and "The input-validation lens". Pass that section to the
+   lens agent.
 3. **Load skills per lens** — each agent pulls the skills matching its lens and the
    triaged stack via the `Skill` tool (UI → `frontend-design` / `ui-ux-pro-max` /
    `web-design-guidelines`; React/Next → `vercel-react-best-practices`; security →
@@ -73,6 +92,21 @@ skip this section and post those.
 Write findings as review-thread comments anchored to the relevant lines where you
 can; use a top-level comment for the summary. Keep each comment to its point.
 
+- **Diagram requests** are about the PR description, not a line of code. Put them
+  in the top-level summary comment under a short "Diagrams" heading. Say which
+  diagram is missing and why the change needs it (e.g. "adds `orders.status` and
+  a FK to `customers`", "check results now go through the queue instead of
+  returning inline"). Put the draft diagram from the lens inside a
+  `<details><summary>Draft diagram</summary>` block, label it as a draft built
+  from the diff, and ask the author to correct it and add it to the description.
+  If the description has a diagram that contradicts the diff, anchor that finding
+  to the code line it disagrees with and quote the wrong part of the diagram.
+- **Input-validation findings** are anchored to the field's line (the input
+  element or its schema rule). Name the field, the missing rule, and the concrete
+  value that gets through (e.g. "a 300-character name passes the form and fails
+  the `varchar(255)` insert"). Use a GitHub `suggestion` block when the fix is a
+  one-line schema or attribute change.
+
 After posting, **remember every thread you opened** — note each comment URL
 (`#issuecomment-<id>` for top-level, `#discussion_r<id>` for review threads) and
 the substantive point it made. An in-conversation list is enough; persist to
@@ -94,11 +128,16 @@ A review isn't done when you post it. Track the PR until it merges:
    "addressed in `<sha>`", "partially addressed (X done, Y not)", or "no commit
    touches this yet" — and be specific about which lines.
 
-3. **Flag commitments that were dropped.** If you suggested X, the author said
+3. **Re-check requested diagrams.** If you asked for a diagram, re-read the PR
+   description (`gh pr view <num> --json body`). Report whether it was added, and
+   whether it still matches the code after later commits. A schema or flow that
+   changes after the diagram was drawn makes the diagram stale; flag that too.
+
+4. **Flag commitments that were dropped.** If you suggested X, the author said
    "good idea, will do in a follow-up", and then merged without doing it, raise
    it.
 
-4. **Don't auto-comment.** Surface findings to the user first. They decide whether
+5. **Don't auto-comment.** Surface findings to the user first. They decide whether
    to reply, mark resolved, or push for more. Only post a follow-up comment when
    the user explicitly says to.
 
@@ -132,8 +171,9 @@ each open box:
   the reader back to the description; don't restage the list.
 - **Section order in posted PR comments** — the open-items note is a contextual
   reminder, not the headline, so it goes near the end:
-  1. Suggested follow-ups (non-blocking)
-  2. Open items (one-paragraph mention, no checkboxes)
-  3. Overall
+  1. Diagrams (requested diagrams with their drafts; omit when none)
+  2. Suggested follow-ups (non-blocking)
+  3. Open items (one-paragraph mention, no checkboxes)
+  4. Overall
 
 Skip the open-items section entirely if the description has no checkbox list.
