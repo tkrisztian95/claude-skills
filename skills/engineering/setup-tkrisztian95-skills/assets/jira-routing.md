@@ -16,6 +16,17 @@ fall back to the default above, or ask.
 | <area name>         | `PROJ`  | `PROJ-NN` — "<epic name>"    |
 | <another area>      | `PROJ`  | `PROJ-MM` — "<epic name>"    |
 
+## Read-only projects
+
+Projects the team has frozen because tracking moved elsewhere. The `jira` skill
+still views and searches these, but never creates, edits, comments on,
+transitions, or links work items in them. It points you to the tracker named
+here instead. Delete the placeholder row if you have none.
+
+| Project | Status                     | Tracked in instead |
+| ------- | -------------------------- | ------------------ |
+| `PROJ`  | Read-only since YYYY-MM-DD | <other tracker>    |
+
 ## Notes
 
 - `<area>` is **not** a project key — never pass it as `--project`.
