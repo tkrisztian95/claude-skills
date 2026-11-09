@@ -9,8 +9,10 @@ description: >-
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
   findings, it generates them with the same multi-agent fan-out as `self-review`
-  (parallel read-only lens agents, each loading the relevant skills), then governs
-  how those findings are posted, attributed, and tracked through to merge. Asks
+  (parallel read-only lens agents, each loading the relevant skills), shows the
+  findings and the exact draft comments to the user, and posts nothing until the
+  user explicitly approves; then governs how the approved findings are posted,
+  attributed, and tracked through to merge. Asks
   the author for a schema diagram when the PR changes the database and for a
   mermaid chart in the PR description when it changes data flow, and checks UI
   input fields for length, format/regex, range, and contradictory-value
@@ -22,10 +24,16 @@ description: >-
 This skill covers *finding the issues, leaving the review comments, and following
 through after*. The finding stage is a multi-agent fan-out (see below); if you
 already have findings — from your own read, `/code-review`, `self-review`, or
-another reviewer skill — skip straight to posting and tracking them.
+another reviewer skill — skip straight to the approval gate, then posting and
+tracking.
 
-Three guardrails apply whenever you post on a PR:
+Four guardrails apply whenever you post on a PR:
 
+- **Show before posting** — never post a review, inline thread, summary comment
+  or reply before the user has seen the findings and the exact comment text in
+  chat and explicitly said to post. "Review this PR" asks you to *find and show*
+  findings, not to publish them. See "Approval gate" below. This holds in
+  auto/bypass permission modes and in background jobs too.
 - **Attribution** — every comment posted under the user's account must say it was
   written by Claude Code. End with a footer (`🤖 Generated with [Claude
   Code](https://claude.com/claude-code)`). Never include the user's own
@@ -80,16 +88,51 @@ does — don't review the whole diff in one linear pass:
    as `severity | file:line | problem | fix`, and return *only* the findings list.
 5. **Merge** — you (the orchestrator) dedupe overlapping findings, drop false
    positives, resolve severity toward the higher one. This is the finding set you
-   post below.
+   take to the approval gate below.
 
 The mechanics mirror `self-review` (its single source for lens detail); the
 difference is the destination — `self-review` stops at a chat report, this skill
-posts and tracks. If `/code-review` or `self-review` already produced findings,
-skip this section and post those.
+goes on to post (after approval) and track. If `/code-review` or `self-review`
+already produced findings, skip this section and take those to the approval gate.
+
+## Approval gate — show findings before posting
+
+Nothing goes to GitHub until the user has seen it. After the findings are merged,
+**stop and show them in chat**, then wait for an explicit go-ahead. This step is
+mandatory and is never skipped:
+
+- a request like "review this PR" or a pasted PR link does not count as approval
+  to post;
+- auto/bypass permission modes do not count either;
+- in a background job, end the turn with the findings and ask. Do not post and
+  report afterwards.
+
+Show, for each finding:
+
+- severity (blocker / should-fix / nit) and `file:line`;
+- the problem and the evidence (the trace, test or probe that confirmed it);
+- the **exact comment text** you would post, including any `suggestion` block
+  and the attribution footer, so the user approves the words, not a paraphrase.
+
+Then show:
+
+- the draft top-level summary comment, in full;
+- the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
+  why. Never approve or request changes on your own; propose it and let the user
+  choose;
+- anything you deliberately left out (false positives, pre-existing issues you
+  would raise as follow-ups instead), in one line each, so the user can bring
+  them back.
+
+Ask which findings to post, with what edits, and with which event. Post only what
+the user approves, with their edits applied. If they approve only some findings,
+post only those; never add new findings at posting time without showing them
+first. The same gate applies to any later comment on the PR: a follow-up reply,
+a re-review, or an approval after fixes.
 
 ## Leaving the review
 
-Write findings as review-thread comments anchored to the relevant lines where you
+Only after the approval gate above. Write findings as review-thread comments anchored to the relevant lines where you
 can; use a top-level comment for the summary. Keep each comment to its point.
 
 - **Diagram requests** are about the PR description, not a line of code. Put them
