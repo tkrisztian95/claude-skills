@@ -29,16 +29,50 @@ teams:
 > | ------------ | ------- | ----------- |
 > | <area name>  | `PROJ`  | `PROJ-NN` — "<epic name>" |
 
+## ⚠️ Read-only projects: do not write
+
+Some Jira projects are frozen because the team moved its tracking elsewhere.
+Before any **write** (create, edit, comment, transition, link), check the target
+project against the read-only list. That list comes from a
+`## Read-only projects` table in the repo's `.claude/jira.md`, or from what the
+user tells you. The table looks like:
+
+| Project | Status | Tracked in instead |
+| ------- | ------ | ------------------ |
+| `PROJ`  | Read-only since YYYY-MM-DD | <other tracker> |
+
+For a read-only project:
+
+- **View and search still work** — use them to look up existing tickets, history,
+  and old keys referenced in commits, branches, and PRs.
+- **Do not attempt writes.** Do not create the ticket in a different Jira project
+  as a workaround. Tell the user the project is read-only and that the item
+  belongs in the tracker named in the table.
+- If a write to another project fails with a permission error, treat it as
+  possibly read-only too: report it and ask, rather than retrying.
+
 ## ⚠️ Formatting: acli does NOT render Markdown
 
-`acli`'s `--description`, `--description-file`, `--body`, and `--body-file` flags accept **plain text** or **Atlassian Document Format (ADF) JSON** — **never Markdown**. If you pass Markdown syntax (`##`, `-`, ``` ` ```, `**bold**`, numbered lists), it is stored as a single paragraph of literal characters and renders as raw text with visible `##` and backticks in the Jira UI.
+`acli`'s rich-text flags accept **plain text** or **Atlassian Document Format (ADF) JSON** — **never Markdown**. If you pass Markdown syntax (`##`, `-`, ``` ` ```, `**bold**`, numbered lists), it is stored as a single paragraph of literal characters and renders as raw text with visible `##` and backticks in the Jira UI.
+
+| Command | Inline | ADF from a file |
+|---|---|---|
+| `workitem create` / `edit` | `--description` (plain text or ADF) | `--description-file` |
+| `workitem comment create` | `--body` (plain text or ADF) | `--body-file` |
+| `workitem comment update` | `--body` | `--body-adf` — its `--body-file` is plain text only |
 
 **Decision rule:**
 
 - If the description/comment is a single short paragraph with no headings, lists, code, or links → **plain text** (`--description "..."` or `--body "..."`) is fine.
-- As soon as you need a heading, a list, inline code, a code block, a link, or bold/italic emphasis → **build ADF JSON** and pass it via `--description-file` / `--body-file`.
+- As soon as you need a heading, a list, inline code, a code block, a link, or bold/italic emphasis → **build ADF JSON** and pass it with the file flag from the table above.
 
-See the [ADF reference](#adf-reference) at the bottom of this file for the node-type cheat sheet and a reusable template.
+Read [`references/adf.md`](references/adf.md) before you write ADF: it has the
+node-type cheat sheet, a reusable template, and the validate-then-verify workflow.
+
+**Alternative:** the Atlassian Rovo MCP server, if the user has it connected,
+accepts Markdown descriptions and converts them for you. Caveat: it
+[reportedly drops ADF media nodes (images, attachments) when it edits a description](https://community.developer.atlassian.com/t/rovo-mcp-server-no-attachment-upload-tool-and-description-drops-adf-media-nodes-on-edit/101278),
+so do not use it to edit a ticket that has embedded media.
 
 ## Before any action: check auth
 
@@ -93,7 +127,7 @@ acli jira workitem search --jql "project = PROJ AND status = 'In Progress'" --js
 
 Use `--paginate` to pull all results, `--count` for just a total, `--csv` for a spreadsheet view.
 
-**JQL gotcha:** some project keys collide with reserved JQL words (`AND`, `OR`, `NOT`, `IN`, `IS`, `EMPTY`, and short keys like `INT`) and must be quoted: `project = "INT"`. When in doubt, always quote the project key.
+**JQL gotcha:** some project keys collide with reserved JQL words (`AND`, `OR`, `NOT`, `IN`, `IS`, `EMPTY`, and short words like `INT`, `SET`, or `USER`) and must be quoted: `project = "SET"`. When in doubt, always quote the project key.
 
 ### Create a ticket
 
@@ -133,14 +167,14 @@ Use `--paginate` to pull all results, `--count` for just a total, `--csv` for a 
      --json
    ```
 
-5. For any description that needs headings, lists, inline code, code blocks, or links: write an ADF JSON file (see [ADF reference](#adf-reference)) and pass it via `--description-file`. **The file must contain the ADF doc directly, not wrapped in `{"description": ...}`**:
+5. For any description that needs headings, lists, inline code, code blocks, or links: write an ADF JSON file (see [`references/adf.md`](references/adf.md)) and pass it via `--description-file`. **The file must contain the ADF doc directly, not wrapped in `{"description": ...}`**:
    ```bash
    # /tmp/desc.json starts with { "type": "doc", "version": 1, "content": [ ... ] }
    acli jira workitem create --project PROJ --type Task \
      --summary "..." --description-file /tmp/desc.json --parent PROJ-123 --json
    ```
 
-6. For complex payloads (custom fields, multi-field edits), scaffold with `--generate-json`, edit, then pass via `--from-json`.
+6. For complex payloads (custom fields, multi-field edits), scaffold with `--generate-json`, edit, then pass via `--from-json`. In that file `description` must be an ADF `doc` object, not a string.
 
 7. Return the created key and URL: `https://$JIRA_SITE/browse/<KEY>`.
 
@@ -177,6 +211,13 @@ acli jira workitem comment create --key "TICKET-KEY" --body-file /tmp/comment.js
 - Edit the author's most recent comment instead of adding a new one: `--edit-last`
 - Bulk: `--jql "..."`
 
+To edit a specific comment, find its ID, then update it. `comment update` takes ADF through `--body-adf`; its `--body-file` reads plain text only:
+
+```bash
+acli jira workitem comment list --key "TICKET-KEY" --json
+acli jira workitem comment update --key "TICKET-KEY" --id 10001 --body-adf /tmp/comment.json
+```
+
 ### Transition a ticket
 
 Target the status name directly — no ID lookup:
@@ -202,98 +243,5 @@ List types with `acli jira workitem link type`.
 - After creation, always return the browse URL so the user can click through.
 - Prefer `--json` output and parse with `jq` when you need to read specific fields.
 - If a command fails, show stderr and the exit code, suggest fixes (auth expired, wrong project, invalid status name).
-- Plain text is fine for `--description` and `--body` only when the content is a single short paragraph. Any heading, list, code fence, inline code, link, or emphasis → build ADF JSON and use `--description-file` / `--body-file`. Do **not** pass Markdown syntax (`##`, `-`, backticks, `**`) — it renders as literal characters.
-
-## ADF reference
-
-Atlassian Document Format is a JSON tree. Top-level is always `{"type": "doc", "version": 1, "content": [...]}`. Common nodes:
-
-| Element | ADF node |
-|---|---|
-| Paragraph | `{"type": "paragraph", "content": [<inline nodes>]}` |
-| Heading (level 1–6) | `{"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "..."}]}` |
-| Bullet list | `{"type": "bulletList", "content": [<listItem>...]}` |
-| Numbered list | `{"type": "orderedList", "content": [<listItem>...]}` |
-| List item | `{"type": "listItem", "content": [<paragraph>, (optional nested list)]}` |
-| Code block | `{"type": "codeBlock", "attrs": {"language": "typescript"}, "content": [{"type": "text", "text": "const x = 1;"}]}` |
-| Horizontal rule | `{"type": "rule"}` |
-
-Inline text nodes live inside a `paragraph`/`heading`/`listItem` and take `marks` for formatting:
-
-| Mark | JSON |
-|---|---|
-| Bold | `{"type": "text", "text": "...", "marks": [{"type": "strong"}]}` |
-| Italic | `{"type": "text", "text": "...", "marks": [{"type": "em"}]}` |
-| Inline code | `{"type": "text", "text": "...", "marks": [{"type": "code"}]}` |
-| Link | `{"type": "text", "text": "label", "marks": [{"type": "link", "attrs": {"href": "https://..."}}]}` |
-| Strikethrough | `{"type": "text", "text": "...", "marks": [{"type": "strike"}]}` |
-
-### Minimal template
-
-Save this to a file and adapt it. Every entry that used to be a Markdown heading/list becomes a proper ADF node.
-
-```json
-{
-  "type": "doc",
-  "version": 1,
-  "content": [
-    {
-      "type": "paragraph",
-      "content": [{ "type": "text", "text": "Short context paragraph." }]
-    },
-    {
-      "type": "heading",
-      "attrs": { "level": 2 },
-      "content": [{ "type": "text", "text": "Changes" }]
-    },
-    {
-      "type": "bulletList",
-      "content": [
-        {
-          "type": "listItem",
-          "content": [{
-            "type": "paragraph",
-            "content": [
-              { "type": "text", "text": "First change. Touches " },
-              { "type": "text", "text": "src/foo.ts", "marks": [{ "type": "code" }] },
-              { "type": "text", "text": "." }
-            ]
-          }]
-        },
-        {
-          "type": "listItem",
-          "content": [{
-            "type": "paragraph",
-            "content": [
-              { "type": "text", "text": "Second change. See the " },
-              { "type": "text", "text": "PR", "marks": [{ "type": "link", "attrs": { "href": "https://github.com/org/repo/pull/1" } }] },
-              { "type": "text", "text": "." }
-            ]
-          }]
-        }
-      ]
-    },
-    {
-      "type": "heading",
-      "attrs": { "level": 2 },
-      "content": [{ "type": "text", "text": "Verification" }]
-    },
-    {
-      "type": "codeBlock",
-      "attrs": { "language": "bash" },
-      "content": [{ "type": "text", "text": "npm test\nnpm run build" }]
-    }
-  ]
-}
-```
-
-### Authoring workflow
-
-1. Write the ADF JSON directly with a heredoc (`cat > /tmp/desc.json <<'EOF' ... EOF`) — this keeps the skill self-contained and avoids depending on any Markdown-to-ADF converter.
-2. Validate the file: `jq empty /tmp/desc.json && echo ok` — catches trailing commas, unbalanced braces, etc. Do this **before** calling `acli`.
-3. Pass it via `--description-file /tmp/desc.json` (or `--body-file` for comments). The file must contain the ADF `doc` node at the top level — **not** wrapped in `{"description": ...}`.
-4. Verify after write:
-   ```bash
-   acli jira workitem view KEY --json | jq '.fields.description.content | [.[] | .type]'
-   ```
-   For a rich description you should see multiple node types. If you see `["paragraph"]` only, Markdown got stored as plain text — rebuild as ADF and `acli jira workitem edit`.
+- Plain text is fine for `--description` and `--body` only when the content is a single short paragraph. Any heading, list, code fence, inline code, link, or emphasis → build ADF JSON and use `--description-file` / `--body-file` (`--body-adf` for `comment update`). Do **not** pass Markdown syntax (`##`, `-`, backticks, `**`) — it renders as literal characters.
+- Never write to a project listed under "Read-only projects" above; point the user to the replacement tracker instead.

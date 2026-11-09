@@ -23,6 +23,38 @@ fi
 
 mkdir -p "$DEST"
 
+# Prune stale links before linking: dangling symlinks, and symlinks into a
+# different checkout of this repo (another clone or worktree), so skills that
+# were renamed or removed there don't linger next to the ones linked below.
+# A checkout of this repo is a dir whose .claude-plugin/plugin.json carries the
+# same plugin name, with skills at <checkout>/skills/<bucket>/<skill>.
+PLUGIN_NAME_RE="$(grep -o '"name": *"[^"]*"' "$REPO/.claude-plugin/plugin.json" | head -n 1)"
+REPO_REAL="$(cd "$REPO" && pwd -P)"
+
+for link in "$DEST"/*; do
+  [ -L "$link" ] || continue
+
+  if [ ! -e "$link" ]; then
+    target="$(readlink "$link" || true)"
+    rm "$link"
+    echo "removed dangling $(basename "$link") -> $target"
+    continue
+  fi
+
+  resolved="$(readlink -f "$link")"
+  case "$resolved" in
+    "$REPO_REAL"/*) continue ;;
+  esac
+
+  checkout="$(dirname "$(dirname "$(dirname "$resolved")")")"
+  [ "$(basename "$(dirname "$(dirname "$resolved")")")" = "skills" ] || continue
+  manifest="$checkout/.claude-plugin/plugin.json"
+  if [ -n "$PLUGIN_NAME_RE" ] && [ -f "$manifest" ] && grep -qF "$PLUGIN_NAME_RE" "$manifest"; then
+    rm "$link"
+    echo "removed $(basename "$link") -> $resolved (other checkout: $checkout)"
+  fi
+done
+
 find "$REPO/skills" -name SKILL.md -not -path '*/node_modules/*' -not -path '*/deprecated/*' -print0 |
 while IFS= read -r -d '' skill_md; do
   src="$(dirname "$skill_md")"

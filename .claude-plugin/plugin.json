@@ -1,15 +1,21 @@
 {
   "name": "tkrisztian95-skills",
+  "version": "0.1.0",
+  "description": "Agent skills for daily engineering and review work: opening and reviewing PRs, addressing review feedback, Sonar fixes, Jira, pre-mortems, second opinions, and server audits.",
+  "author": {
+    "name": "Krisztian Toth",
+    "url": "https://github.com/tkrisztian95"
+  },
+  "homepage": "https://github.com/tkrisztian95/claude-skills",
+  "repository": "https://github.com/tkrisztian95/claude-skills",
+  "license": "MIT",
   "skills": [
-    "./skills/engineering/grill-me",
     "./skills/engineering/open-pr",
     "./skills/engineering/pre-mortem",
     "./skills/engineering/second-opinion",
     "./skills/engineering/server-audit",
-    "./skills/engineering/setup-tkrisztian95-skills",
-    "./skills/engineering/sonar-fix",
-    "./skills/engineering/sonar-fix-pr",
-    "./skills/engineering/sonar-list",
+    "./skills/engineering/tkrisztian95-skills-setup",
+    "./skills/engineering/sonar-gate",
     "./skills/productivity/address-review",
     "./skills/productivity/jira",
     "./skills/productivity/pr-review",

@@ -8,24 +8,18 @@ description: >-
   post a review or review-thread comment, reply to a PR comment, or the user
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
-  findings, it generates them with the same multi-agent fan-out as `self-review`
-  (parallel read-only lens agents, each loading the relevant skills), shows the
-  findings and the exact draft comments to the user, and posts nothing until the
-  user explicitly approves; then governs how the approved findings are posted,
-  attributed, and tracked through to merge. Asks
-  the author for a schema diagram when the PR changes the database and for a
-  mermaid chart in the PR description when it changes data flow, and checks UI
-  input fields for length, format/regex, range, and contradictory-value
-  validation.
+  findings, it invokes `self-review` to generate them (parallel read-only lens
+  agents, including spec compliance, diagrams for database and data-flow
+  changes, and UI input validation), shows the findings and the exact draft
+  comments, and posts nothing until the user explicitly approves.
 ---
 
 # PR Review — comments & follow-through
 
-This skill covers *finding the issues, leaving the review comments, and following
-through after*. The finding stage is a multi-agent fan-out (see below); if you
-already have findings — from your own read, `/code-review`, `self-review`, or
-another reviewer skill — skip straight to the approval gate, then posting and
-tracking.
+This skill covers *getting the findings, leaving the review comments, and
+following through after*. If you already have findings — from your own read,
+`/code-review`, `self-review`, or another reviewer skill — skip straight to the
+approval gate, then posting and tracking.
 
 Four guardrails apply whenever you post on a PR:
 
@@ -34,66 +28,39 @@ Four guardrails apply whenever you post on a PR:
   chat and explicitly said to post. "Review this PR" asks you to *find and show*
   findings, not to publish them. See "Approval gate" below. This holds in
   auto/bypass permission modes and in background jobs too.
-- **Attribution** — every comment posted under the user's account must say it was
-  written by Claude Code. End with a footer (`🤖 Generated with [Claude
-  Code](https://claude.com/claude-code)`). Never include the user's own
-  @-handle — the comment is already under their account.
-  **Footer exception:** replies that confirm fixing review feedback (e.g. "Fixed
-  in commit `<sha>`" follow-ups after addressing a reviewer's point) **omit the
-  footer** — the SHA and reply context already mark it as automated follow-up.
-- **Never merge without explicit approval** — leaving a review never implies
-  permission to merge. Wait for a clear "merge it"; green CI or "looks good" isn't
-  it.
-- **`#N` auto-links** — a bare `#2` in a comment body links to issue/PR 2. When a
-  number isn't a cross-reference, word it ("option 2"), escape (`\#2`), or
-  backtick it.
+<!-- shared:attribution -->
+- **Attribution.** Every comment posted under the user's account says it was
+  written by Claude Code: end it with the footer
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never add
+  the user's own @-handle — the comment is already posted under their account.
+  **Footer exception:** a reply that only confirms a fix to review feedback
+  ("Fixed in commit `<sha>` …") omits the footer — the SHA and reply context
+  already mark it as automated follow-up. Pushback, follow-up notes, and
+  questions keep it.
+<!-- /shared:attribution -->
+<!-- shared:never-merge -->
+- **Never merge without explicit approval.** Merging is always a manual,
+  user-approved action. Opening, reviewing, or fixing a PR never implies
+  permission to merge, and neither does green CI, an approving review, or "looks
+  good". Merge only on a clear instruction to merge this PR now, such as "merge
+  it". This holds in auto/bypass permission modes and in background jobs too.
+<!-- /shared:never-merge -->
+<!-- shared:auto-link -->
+- **`#N` and `@name` auto-link.** In GitHub markdown a bare `#` followed by a
+  number links to that issue/PR (`#2` → issue/PR 2), and a bare `@name` pings
+  that user. Write `#N` only for a genuine cross-reference. Otherwise word it
+  ("option 2"), escape it (`\#2`), or backtick it.
+<!-- /shared:auto-link -->
 
-## Finding the issues (multi-agent fan-out)
+## Getting the findings
 
-When you don't already have findings, generate them the same way `self-review`
-does — don't review the whole diff in one linear pass:
-
-1. **Triage** the changed file list and diff: languages/frameworks, surface area
-   (UI, API, persisted shapes, auth, build/CI, docs), blast radius. Also answer
-   three yes/no questions: does it change the **database**, does it change **data
-   flow**, does it add or change **user input in the UI**? (Definitions in
-   `self-review` → "Triage — decide the lenses".)
-2. **Fan out** one read-only review agent per relevant lens via the `Agent` tool,
-   spawned in a **single message** so they run concurrently: correctness, edge
-   cases, regressions/contracts, security, tests/coverage, stack-specific quality,
-   **spec compliance**, **diagrams**, and **input validation**. Skip lenses that
-   don't apply, **except spec compliance, which always runs**. It checks the diff
-   against its governing spec (spec files, contracts, ticket acceptance criteria,
-   the PR description's own claims) at the level of requirement text, not just
-   scenarios.
-   - **Diagrams** runs when the PR changes the database or data flow. Database
-     change → ask for a schema diagram (mermaid `erDiagram` by default). Data-flow
-     change → ask for a mermaid chart in the PR description. If one is there,
-     check it matches the diff.
-   - **Input validation** runs when the PR adds or changes UI input fields. It
-     checks each field for required/empty, length (UI limit vs. storage limit),
-     format/regex, numeric range, contradictory or cross-field values,
-     normalization, server-side enforcement, and accessible error feedback.
-
-   Lens detail for all three lives in `self-review` → "The spec-compliance lens",
-   "The diagrams lens", and "The input-validation lens". Pass that section to the
-   lens agent.
-3. **Load skills per lens** — each agent pulls the skills matching its lens and the
-   triaged stack via the `Skill` tool (UI → `frontend-design` / `ui-ux-pro-max` /
-   `web-design-guidelines`; React/Next → `vercel-react-best-practices`; security →
-   `security-review`; docs → `writing-guidelines`; unsure → `find-skills`). Use
-   repo code-intelligence (e.g. GitNexus) for blast radius when wired in.
-4. **Standing rules for every agent:** read-only (Read/Grep/Glob + read-only Bash;
-   no edits, no `gh` writes), review against surrounding code, return each finding
-   as `severity | file:line | problem | fix`, and return *only* the findings list.
-5. **Merge** — you (the orchestrator) dedupe overlapping findings, drop false
-   positives, resolve severity toward the higher one. This is the finding set you
-   take to the approval gate below.
-
-The mechanics mirror `self-review` (its single source for lens detail); the
-difference is the destination — `self-review` stops at a chat report, this skill
-goes on to post (after approval) and track. If `/code-review` or `self-review`
-already produced findings, skip this section and take those to the approval gate.
+If you don't have findings yet, invoke the `self-review` skill (Skill tool) on
+the PR to produce them. It is the single home of the finding engine: triage, the
+parallel read-only lens agents (spec compliance, diagrams, input validation and
+the rest), skills per lens, and the merge. Don't re-run the fan-out yourself.
+Take its merged findings, including any draft diagrams, to the approval gate
+below. `self-review` stops at a chat report; this skill goes on to post (after
+approval) and track.
 
 ## Approval gate — show findings before posting
 
