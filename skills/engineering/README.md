@@ -2,7 +2,6 @@
 
 Daily code-work skills.
 
-- [grill-me](./grill-me/SKILL.md) — interview the user relentlessly about a plan/design, one question at a time down the decision tree, until shared understanding. Adapted from Matt Pocock.
 - [open-pr](./open-pr/SKILL.md) — open a PR with `gh` as a draft by default (you mark it ready): push, write title/body/test-plan + attribution footer, add a mermaid diagram for database / data-flow / state-machine changes, and avoid bare `#N`/`@name` auto-link traps in the body.
 - [pre-mortem](./pre-mortem/SKILL.md) — pre-release risk review: imagine the release already failed, brainstorm scenarios, score each (cause / fix / worth-it), output a timestamped go/no-go report.
 - [second-opinion](./second-opinion/SKILL.md) — send a brief (summary + open decision points) to a separate model — Gemini (cloud) or Ollama (local) — for an independent second opinion, then relay its take. Triggers on `/second-opinion`, `/ask-gemini`, `/ask-ollama`.
