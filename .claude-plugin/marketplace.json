@@ -1,0 +1,15 @@
+{
+  "name": "tkrisztian95",
+  "description": "Krisztian Toth's Claude Code plugins",
+  "owner": {
+    "name": "Krisztian Toth",
+    "url": "https://github.com/tkrisztian95"
+  },
+  "plugins": [
+    {
+      "name": "tkrisztian95-skills",
+      "source": "./",
+      "description": "Agent skills for daily engineering and review work: opening and reviewing PRs, addressing review feedback, Sonar fixes, Jira, pre-mortems, second opinions, and server audits."
+    }
+  ]
+}

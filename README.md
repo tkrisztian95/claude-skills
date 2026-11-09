@@ -5,13 +5,20 @@ for Claude Code — small, composable slash commands and behaviors I use day to 
 
 ## Install
 
-This repo is a Claude Code plugin. Add it as a plugin marketplace, then install
-the skills you want:
+This repo is a Claude Code plugin and its own one-plugin marketplace
+(`tkrisztian95`). Add the marketplace, then install the plugin:
 
 ```bash
 # In Claude Code
 /plugin marketplace add tkrisztian95/claude-skills
-/plugin install tkrisztian95-skills
+/plugin install tkrisztian95-skills@tkrisztian95
+```
+
+On Claude Code 2.1.275 or later, one command adds the marketplace and installs
+the plugin:
+
+```bash
+/plugin install tkrisztian95-skills --marketplace tkrisztian95/claude-skills
 ```
 
 Then run `/setup-tkrisztian95-skills` once — it checks prerequisites (the CLIs
@@ -54,11 +61,13 @@ skill.
 | [address-review](./skills/productivity/address-review/SKILL.md) | Address review feedback on your PR with evidence: probe each claim (reproduce it and try to disprove it), fix with red→green plus an inverse check, move pre-existing issues to a follow-up unless the PR needs the fix. Keeps a per-PR ledger; an optional PreToolUse hook blocks thread replies/resolves until the ledger holds the evidence. |
 | [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: shows findings and draft comments for approval before posting anything, attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
+| [self-review](./skills/productivity/self-review/SKILL.md) | Review a PR you authored with a fan-out of parallel read-only review agents (each lens loading the relevant skills, including diagram and UI input-validation lenses) and report the merged findings in chat. Report-only sibling of `pr-review`: posts nothing. |
 
 ## Repo layout
 
 ```
 .claude-plugin/plugin.json   # plugin manifest — lists every shipped skill
+.claude-plugin/marketplace.json # one-plugin marketplace pointing at this repo
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
 scripts/link-skills.sh        # symlink skills into ~/.claude/skills (local dev)
 scripts/list-skills.sh        # list all skills in the repo
