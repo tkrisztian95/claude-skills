@@ -13,7 +13,9 @@ set -euo pipefail
 #       `name` matches the folder name (repo convention; Claude Code itself
 #       only defaults `name` to the folder), and description + when_to_use
 #       fits the 1536-character skill-listing cap;
-#   (e) every frontmatter key is one Claude Code documents.
+#   (e) every frontmatter key is one Claude Code documents;
+#   (f) every skill, shipped or not, is named in docs/usage.md (as a whole
+#       word or a `backticked` name), so the usage guide does not go stale.
 #
 # Reference for (d) and (e): https://code.claude.com/docs/en/skills
 #
@@ -26,6 +28,7 @@ SHIPPED_BUCKETS="engineering productivity"
 UNSHIPPED_BUCKETS="personal in-progress"
 MANIFEST=".claude-plugin/plugin.json"
 README="README.md"
+USAGE_DOC="docs/usage.md"
 LISTING_CAP=1536
 ALLOWED_KEYS="name description when_to_use argument-hint arguments
 disable-model-invocation user-invocable allowed-tools disallowed-tools model
@@ -148,6 +151,14 @@ while IFS= read -r skill_md; do
     grep -qF "$dir" "$README" && fail "$dir: unshipped ($bucket) skill must not be referenced in $README"
   else
     fail "$dir: unknown bucket '$bucket' (expected one of: $SHIPPED_BUCKETS $UNSHIPPED_BUCKETS)"
+  fi
+
+  # (f) usage guide: the name must stand alone. A hyphen counts as part of the
+  # word, so "pr-quiz" in "pr-quiz-gate" does not count as a mention.
+  if [ ! -f "$USAGE_DOC" ]; then
+    fail "$dir: $USAGE_DOC is missing"
+  elif ! grep -qE "(^|[^A-Za-z0-9_-])$folder([^A-Za-z0-9_-]|\$)" "$USAGE_DOC"; then
+    fail "$dir: skill not mentioned in $USAGE_DOC (add it to a diagram or the cheat sheet)"
   fi
 
   # (d) / (e) frontmatter
