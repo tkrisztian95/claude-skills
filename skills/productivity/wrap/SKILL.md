@@ -9,8 +9,8 @@ description: >-
   their remote, worktrees and branches whose PR merged or closed, uncommitted
   work, stashes), the current conversation (deferred "later" / "follow-up" /
   TODO items with no ticket, steps handed to you that never happened, promised
-  ticket moves), recently merged PRs whose test plan still has unticked items
-  with no follow-up issue, and, when a Linear or Jira tool is available,
+  ticket moves), recently merged PRs whose test plan still has unticked post-merge
+  items not tracked in any ticket, and, when a Linear or Jira tool is available,
   tickets from recently merged PRs that are not done. Outputs a numbered checklist (needs you
   now / can close / FYI) and applies only the items you pick. Use when the user
   says "/wrap", "wrap up", "let's wrap", "end of day", "before I log off", "what's
@@ -144,15 +144,33 @@ No tool found: one FYI line, "ticket drift not checked: no Linear/Jira tool".
 ## 4. Unverified checks on merged PRs
 
 A `merged_pr` record with the `test_items_no_followup` flag lists test-plan
-items that were never ticked and link no issue or ticket. An item that can
-only be verified after merge or deploy must have a follow-up issue, so it stays
-in the backlog even if the box is never ticked. Per item, propose one of:
+items that were never ticked and link no issue or ticket. Where such a check
+belongs:
+
+<!-- shared:post-merge-followup -->
+- **Track every post-merge check outside the PR.** A test-plan item that can
+  only be verified after merge or deploy must live in a ticket, so it stays in
+  the backlog even if its box is never ticked. Pick the place:
+  - **The work started from a ticket** (a GitHub issue, Jira, Linear): add the
+    check to that ticket as a checklist item or comment saying what to verify,
+    how and where. Make sure the merge does not close it before the check is
+    done: use `Refs #N` instead of `Fixes #N`, or reopen it.
+  - **A new issue** only when there is no originating ticket, or when the
+    verification is a bigger piece of work of its own that can start only after
+    this work is done. Link it to the PR and mark it blocked by (depends on) the
+    original ticket.
+  - Link the item to where it is tracked: `- [ ] Verify X in prod — tracked in
+    PROJ-123`. Show the ticket edit or the new issue as a draft first, and write
+    it only after the user's OK.
+<!-- /shared:post-merge-followup -->
+
+Per item, propose one of:
 
 - **tick it** (`gh pr edit` with the fetched body, only that box changed) when
   the user says it was verified;
-- **create a follow-up issue** in the repo's tracker (`gh issue create`, or the
-  ticket tool if one is configured), then add its link to the item. Show the
-  draft first; creating it is outward, so it needs the user to name it;
+- **track it** per the rule above: add it to the originating ticket, or create
+  a new issue when that rule calls for one; then add the link to the item. Show
+  the draft first; writing it is outward, so it needs the user to name it;
 - **drop it**, with the user's reason, when the check no longer applies.
 
 ## 5. Present the checklist
@@ -177,7 +195,7 @@ Needs you now
  1. [PR] owner/repo#41 "Add X" — conflicts with main → rebase onto main, resolve
  2. [session] "you'll need to force-push feat/y" — not done → run it, or I can
  3. [merged] owner/repo#38 "Add Y" — 1 unticked post-merge check, no issue →
-    draft a follow-up issue, or tick it if verified
+    add it to the PR's ticket, or tick it if verified
 Can close
  4. [worktree] ../repo-feat-z — PR merged, clean → remove worktree + branch -d
 FYI

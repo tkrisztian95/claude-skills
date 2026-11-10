@@ -91,8 +91,8 @@ gh pr view <url> --json state,isDraft,mergeable,updatedAt,title,body
 
 Flag PRs that are open and either draft, conflicting, or not updated for 3+
 days. From the body, also flag (rubric dimension 4): unticked test-plan items
-that can only be checked after merge or deploy and link no follow-up issue or
-ticket, and a missing or empty monitoring and alerts section on a PR that
+that can only be checked after merge or deploy and are not tracked in any ticket
+(the originating one or a new issue), and a missing or empty monitoring and alerts section on a PR that
 changes runtime behaviour. Also scan the corpus for "later", "follow-up", "next", "TODO" and
 "remind me" with no ticket or PR after them. Also flag tasks Claude handed back
 to the user ("you'll need to …", "run this yourself") that never came up again.

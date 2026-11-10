@@ -86,8 +86,8 @@ Is work checked where it leaves the user's hands, not only while coding?
 - **Signals:** approvals or merges without CI, Sonar or test evidence;
   "check if CI passed" polling; deploys verified only after release; broken
   `main` after a merge; regressions found by others. Also:
-  - a post-merge or post-deploy test-plan item with no follow-up issue or
-    ticket (from the PR bodies in step 4 of the skill). Once the PR merges,
+  - a post-merge or post-deploy test-plan item not tracked in any ticket: neither added to the
+    originating ticket nor given its own issue (from the PR bodies in step 4 of the skill). Once the PR merges,
     nobody runs that check;
   - a plan or PR that never says how a failure would be noticed or which alerts
     cover it. `n/a` with a reason is fine for docs, tests and tooling;
@@ -95,7 +95,7 @@ Is work checked where it leaves the user's hands, not only while coding?
     `stats.json`; read the examples, a merge the repo's own process asks for is
     fine).
 - **5:** CI, review and real-run checks come before approve, merge and release.
-  Post-deploy checks are planned, not reactive: each has a follow-up issue, and
+  Post-deploy checks are planned, not reactive: each is tracked in the originating ticket or its own issue, and
   each plan names its monitoring and alerts.
 - **3:** the dev loop is well verified. Merge and release checks are sometimes
   skipped or done after the fact. Some post-merge checks have no issue, or

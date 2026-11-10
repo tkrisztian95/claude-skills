@@ -287,7 +287,7 @@ explainer.
 > hold for a quick `gh pr create` or a branch update in the middle of other work.
 
 1. **Detect.** Check whether `~/.claude/CLAUDE.md` already carries them:
-   `grep -n -i -E "PR norms|force-with-lease|follow-up issue|never merge (main|the base)" ~/.claude/CLAUDE.md`.
+   `grep -n -i -E "PR norms|force-with-lease|follow-up issue|post-merge|never merge (main|the base)" ~/.claude/CLAUDE.md`.
    Also skim the file for rules that say the same things in other words. If all
    five bullets below are covered, say so and skip. If some are, offer only the
    missing ones.
@@ -303,9 +303,14 @@ explainer.
    - Give every PR an assignee (the author) and reviewers (from the repo's config
      or CODEOWNERS, else ask; never guess). On the user's own personal repo, skip
      both.
-   - A test-plan item that can only be verified after merge or deploy gets a
-     follow-up issue or ticket, linked from the item, so it stays in the backlog
-     even if the box is never ticked. Create it only after the user's OK.
+   - A test-plan item that can only be verified after merge or deploy is
+     tracked in a ticket, linked from the item, so it stays in the backlog even
+     if the box is never ticked. If the work started from a ticket (GitHub
+     issue, Jira, Linear), add the check there and keep that ticket open until
+     it is verified. Open a new issue only when there is no originating ticket,
+     or when the check is a bigger task of its own that can start only after
+     this work is done; mark it blocked by the original. Write either only
+     after the user's OK.
    - Plan for failure (Murphy's law). Every plan and PR says how a failure would
      be noticed (logs, metrics, errors, dashboards), which alerts exist or must
      be created, and the first move if it breaks. A change with no runtime

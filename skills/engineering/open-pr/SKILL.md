@@ -4,9 +4,9 @@ description: >-
   Open a pull request with `gh` — push the branch, write a clear title and body
   (summary, changes, diagram, monitoring and alerts, test plan, attribution
   footer), and open it as a draft by default. Assigns the author and requests
-  reviewers from config or CODEOWNERS (skipped on your own personal repo), drafts
-  a follow-up issue for every test-plan item that can only be checked after
-  merge or deploy, and rebases a branch that is behind its base instead of
+  reviewers from config or CODEOWNERS (skipped on your own personal repo), tracks
+  every test-plan item that can only be checked after merge or deploy in the
+  originating ticket (or a new issue when there is none), and rebases a branch that is behind its base instead of
   merging the base in. Use whenever the user wants to open, create, raise, submit,
   or "put up" a PR, or says "open a PR for this", "gh pr create", "make a pull
   request". Headline rule: never let a bare `#N` in the body auto-link to an
@@ -100,8 +100,8 @@ Structure:
 - **Monitoring and alerts** — required; see "Monitoring and alerts" below.
 - **Test plan** — how it was/should be verified. Use `- [ ]` checkboxes only for
   things genuinely meant to be tracked; otherwise plain bullets. An item that
-  can only be verified after merge or deploy links its follow-up issue; see
-  "Post-merge checks get a follow-up issue" below.
+  can only be verified after merge or deploy links the ticket that tracks it; see
+  "Post-merge checks get tracked" below.
 - **Footer** — the body ends with
   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Don't add
   the user's `@`-handle; the PR is already opened under their account.
@@ -123,8 +123,8 @@ short, two to five bullets:
 - **Noticed by** — which logs, metrics, error-tracker events or dashboards would
   show this change failing. Name them; "check the logs" is not an answer.
 - **Alerts** — which existing alerts cover it, and which must be created. An
-  alert that must exist but is not part of this PR is a post-merge item: it gets
-  a follow-up issue like any other (see below).
+  alert that must exist but is not part of this PR is a post-merge item: it is
+  tracked like any other (see below).
 - **First move** — rollback, revert, feature flag off, or a manual fix.
 
 A change with no runtime surface writes `n/a — <reason>`, for example
@@ -133,33 +133,47 @@ check`. Tooling, tests and docs PRs usually qualify. For a risky change (data
 migration, auth, payments, a new external dependency, a wide rollout), suggest
 running the `pre-mortem` skill (if installed) first and link its report.
 
-## Post-merge checks get a follow-up issue
+## Post-merge checks get tracked
 
 Some test-plan items can only be verified after the PR is merged or deployed:
 a check in staging or production, a metric after rollout, a scheduled job's
 next run, a live run of a tool on a real repo. An unticked box on a merged PR
-is forgotten. So each such item comes with a follow-up issue, and stays in the
-backlog even if the box is never ticked:
+is forgotten.
+
+<!-- shared:post-merge-followup -->
+- **Track every post-merge check outside the PR.** A test-plan item that can
+  only be verified after merge or deploy must live in a ticket, so it stays in
+  the backlog even if its box is never ticked. Pick the place:
+  - **The work started from a ticket** (a GitHub issue, Jira, Linear): add the
+    check to that ticket as a checklist item or comment saying what to verify,
+    how and where. Make sure the merge does not close it before the check is
+    done: use `Refs #N` instead of `Fixes #N`, or reopen it.
+  - **A new issue** only when there is no originating ticket, or when the
+    verification is a bigger piece of work of its own that can start only after
+    this work is done. Link it to the PR and mark it blocked by (depends on) the
+    original ticket.
+  - Link the item to where it is tracked: `- [ ] Verify X in prod — tracked in
+    PROJ-123`. Show the ticket edit or the new issue as a draft first, and write
+    it only after the user's OK.
+<!-- /shared:post-merge-followup -->
 
 1. **Spot them** while writing the test plan: anything that cannot be checked
    before merge.
-2. **Draft the issues.** One per item, or one for a few related items: a title,
-   what to verify, how, where, and what "done" looks like. Show the drafts
-   together with the PR draft.
-3. **Create them only after the user's OK.** Use the repo's tracker: GitHub
-   issues by default (`gh issue create --title … --body-file …`), or the tracker
-   the repo is configured for (a `.claude/` config such as `.claude/jira.md`, a
-   rule in `CONTRIBUTING.md` / `AGENTS.md`, ticket keys in branch names), through
-   its skill or CLI. Search for an existing issue first
-   (`gh issue list --state open --search "<words>"`).
-4. **Link both ways.** Create the PR first, then the issues with the PR URL in
-   their body, then add each issue to its test-plan item with the safe-edit flow
-   in "Updating an existing PR body":
-   `- [ ] Verify the nightly sync in production — follow-up #123`. That `#123`
-   is a real cross-reference, so it may auto-link. A tracker key or URL works the
-   same way.
-5. **If the user declines** an issue, keep the item and say in your report that
-   it has no follow-up.
+2. **Find the originating ticket**: an issue or key in the user's request, the
+   branch name, the commits, or the PR body (`Fixes #N`, `PROJ-123`). Use the
+   tracker the repo is configured for (a `.claude/` config such as
+   `.claude/jira.md`, a rule in `CONTRIBUTING.md` / `AGENTS.md`), through its
+   skill or CLI; GitHub issues by default. Before creating a new issue, search
+   for an existing one (`gh issue list --state open --search "<words>"`).
+3. **Draft the follow-up** per the rule above: the checklist item or comment for
+   the originating ticket, or a new issue (title, what to verify, how, where,
+   what "done" looks like, the PR URL). Show the drafts with the PR draft.
+4. **Write them only after the user's OK.** Create the PR first, then edit the
+   ticket or create the issue with the PR URL in it, then add the link to each
+   test-plan item with the safe-edit flow in "Updating an existing PR body".
+   A `#123` written there is a real cross-reference, so it may auto-link.
+5. **If the user declines**, keep the item and say in your report that it is
+   not tracked anywhere.
 
 ## Diagrams for structural changes
 
@@ -278,8 +292,8 @@ Or `--body "$(cat <<'EOF' … EOF)"`. Add `--web` to open it in the browser for
 final review.
 
 Return the PR URL and say it is a draft, with the command to mark it ready:
-`gh pr ready <n>`. Then create the approved follow-up issues and link them (see
-"Post-merge checks get a follow-up issue").
+`gh pr ready <n>`. Then write the approved ticket edits or issues and link them (see
+"Post-merge checks get tracked").
 
 ## Adding a screenshot through the browser
 
@@ -332,7 +346,7 @@ When editing, **preserve**:
   cannot be regenerated; keep them verbatim, including the surrounding `<img>` /
   `![]()` markup.
 - **Checkbox progress** — the `[x]`/`[ ]` state in `## Test plan`, and the
-  follow-up issue link on each post-merge item.
+  tracking link on each post-merge item.
 - **Footer references** — any auto-appended issue/tracker links.
 
 **Keep the diagram in sync.** When new commits change the schema, the data flow

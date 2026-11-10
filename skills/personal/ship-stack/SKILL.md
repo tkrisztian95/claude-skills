@@ -5,8 +5,8 @@ description: >-
   then from "merged" to "cleaned up". Rebases stacked branches in order (never
   merges the base in), waits for CI and reports failures with the log tail,
   fills a before/after screenshot table for UI changes (via open-pr), runs
-  self-review, creates follow-up issues for test-plan items that can only be
-  checked after merge, then marks ready and requests reviewers from a per-repo
+  self-review, tracks test-plan items that can only be checked after merge
+  (in the originating ticket, or a new issue when there is none), then marks ready and requests reviewers from a per-repo
   config or CODEOWNERS, refreshes an optional status page for the stack, and
   after merge pulls main, retargets or rebases the next PR, removes merged
   branches and worktrees, and moves linked tickets to done. Never merges; asks
@@ -55,6 +55,22 @@ These rules hold in every step, in auto and bypass permission modes too.
   push, name the branch and the commits it replaces, and wait for an explicit
   yes. A yes covers that one push only. Never use plain `--force`.
 <!-- /shared:rebase-not-merge -->
+<!-- shared:post-merge-followup -->
+- **Track every post-merge check outside the PR.** A test-plan item that can
+  only be verified after merge or deploy must live in a ticket, so it stays in
+  the backlog even if its box is never ticked. Pick the place:
+  - **The work started from a ticket** (a GitHub issue, Jira, Linear): add the
+    check to that ticket as a checklist item or comment saying what to verify,
+    how and where. Make sure the merge does not close it before the check is
+    done: use `Refs #N` instead of `Fixes #N`, or reopen it.
+  - **A new issue** only when there is no originating ticket, or when the
+    verification is a bigger piece of work of its own that can start only after
+    this work is done. Link it to the PR and mark it blocked by (depends on) the
+    original ticket.
+  - Link the item to where it is tracked: `- [ ] Verify X in prod — tracked in
+    PROJ-123`. Show the ticket edit or the new issue as a draft first, and write
+    it only after the user's OK.
+<!-- /shared:post-merge-followup -->
 - **Outward actions need an explicit verb.** Marking ready, requesting
   reviewers, retargeting a PR, deleting a remote branch, posting to a shared
   status page, and moving a ticket all change what other people see. Do each
@@ -235,16 +251,13 @@ Write temporary body files to the session scratchpad, not to the repo.
 1. **Self-review.** Run `self-review` on each PR, bottom first. Show the merged
    findings. If there are blocking findings, stop and ask whether to fix them
    first. Self-review never posts, and neither does this step.
-2. **Follow-up issues for post-merge checks.** Read each PR's `## Test plan`.
-   Every unticked item that can only be verified after merge or deploy needs a
-   follow-up issue or ticket, so it stays in the backlog even if the box is
-   never ticked. For each such item with no issue link (`#N`, a tracker key or
-   a URL on the line), draft the issue (title, what to verify, how, where, the
-   PR URL) and show the drafts. Create them only after the user says so, in the
-   repo's tracker (`gh issue create`, or the ticket tool from the config), then
-   add each link to its item with a fetch-edit-`gh pr edit --body-file` round
-   trip. Do this before marking ready. If the user declines an issue, say the
-   item has no follow-up in the report.
+2. **Track post-merge checks.** Read each PR's `## Test plan`. For every
+   unticked item that can only be verified after merge or deploy and has no
+   tracking link (`#N`, a tracker key or a URL on the line), place it per the
+   post-merge rule in Guardrails. Draft the ticket edits and new issues, and
+   show them. Write them only after the user says so, then add each link to its
+   item with a fetch-edit-`gh pr edit --body-file` round trip. Do this before marking
+   ready. If the user declines, say in the report which item is untracked.
 3. **Wait for the verb.** Ask: "Mark PR 123 ready and request reviewers?" For a
    stack, ask whether to mark only the bottom PR or all of them.
 4. **Mark ready** only when the user said "mark ready", "ready", or equivalent:
@@ -366,7 +379,7 @@ deleted, what is next in the stack.
 | Rebase locally, watch CI, read logs, run self-review | the skill being invoked |
 | Force-push a rebased branch | a yes to the push you just listed |
 | Edit the PR body (screenshot table) | the skill being invoked for a UI PR |
-| Create follow-up issues for post-merge test items | a yes to the drafts you just showed |
+| Add post-merge checks to the originating ticket, or create a new issue | a yes to the drafts you just showed |
 | Mark ready | "mark ready", "ready" |
 | Request reviewers | "add reviewers", "request review", or named reviewers |
 | Retarget a PR, delete a remote branch | a yes to that action |
