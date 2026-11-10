@@ -262,7 +262,7 @@ also start from its description, when what you say matches it.
 `self-review` also starts its own read-only agents, which are not skills and are
 not drawn here: a skip check, one agent per review lens, and one checker agent
 per file that re-checks each blocking and should-fix finding. The whole run
-stays under about 10 lens and checker agents. Its report counts what it dropped,
+uses at most 10 lens and checker agents. Its report counts what it dropped,
 filtered or could not re-check.
 
 **What the consent gate covers, when it is on.** It reads Bash commands and MCP
