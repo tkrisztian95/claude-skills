@@ -44,7 +44,10 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/extract.py" --days <N> --out-dir "$WORK"
 
 The script is read-only and uses only the standard library. It writes:
 
-- `stats.json`: the window-wide numbers. Read it in full.
+- `stats.json`: the window-wide numbers. Read it in full. `base_merges`
+  counts commands that merged the base into a feature branch (`git merge
+  [origin/]main`, `git pull <remote> main` without `--rebase` or `--ff-only`)
+  instead of rebasing onto it, with examples.
 - `corpus.jsonl`: one line per session. It holds each message the user typed,
   with `reply_s` (seconds after Claude's last message), `prev_words` (length of
   that message), `answered_ask`, and `outward_high` / `outward_low` (actions
@@ -83,11 +86,14 @@ Read `${CLAUDE_SKILL_DIR}/references/rubric.md` first.
 For each PR URL in the corpus (cap at 40, newest first), run:
 
 ```bash
-gh pr view <url> --json state,isDraft,mergeable,updatedAt,title
+gh pr view <url> --json state,isDraft,mergeable,updatedAt,title,body
 ```
 
 Flag PRs that are open and either draft, conflicting, or not updated for 3+
-days. Also scan the corpus for "later", "follow-up", "next", "TODO" and
+days. From the body, also flag (rubric dimension 4): unticked test-plan items
+that can only be checked after merge or deploy and link no follow-up issue or
+ticket, and a missing or empty monitoring and alerts section on a PR that
+changes runtime behaviour. Also scan the corpus for "later", "follow-up", "next", "TODO" and
 "remind me" with no ticket or PR after them. Also flag tasks Claude handed back
 to the user ("you'll need to …", "run this yourself") that never came up again.
 If `gh` is missing or not signed in, say so and skip the PR check.

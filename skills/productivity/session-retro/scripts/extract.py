@@ -8,7 +8,8 @@ Reads ~/.claude/projects/<project>/<session>.jsonl and writes, into --out-dir:
                  interrupts, compactions, PR links, skills used, and outward
                  actions Claude took right after each message. Messages that
                  ask "how could/should we ..." also list what Claude built or
-                 sent before the user approved a plan.
+                 sent before the user approved a plan. Commands that merged
+                 the base branch into a feature branch are listed too.
   stats.json     window-wide numbers the rubric scores against.
 
 Only the user's own messages are kept in full. Claude's replies are reduced to
@@ -79,6 +80,30 @@ CAUGHT = re.compile(
     r"don'?t (start|build|do|create|implement))\b",
     re.IGNORECASE,
 )
+# Merging the base into a feature branch instead of rebasing onto it:
+# `git merge [origin/]main` or `git pull <remote> main` without --rebase or
+# --ff-only. A bare `git pull` is left out: on a feature branch it usually
+# pulls the branch's own remote copy, not the base.
+BASE_NAMES = r"(?:main|master|develop|trunk)"
+BASE_MERGE = re.compile(
+    r"\bgit\s+(?:-C\s+\S+\s+)?(?:"
+    r"merge\s+(?:--no-ff\s+|--no-edit\s+|--ff\s+)*(?:[\w-]+/)?" + BASE_NAMES + r"\b"
+    r"|pull\s+(?![^\n;&|]*(?:--rebase|--ff-only|(?<!\S)-r\b))(?:[^\n;&|]*\s)?[\w-]+\s+" + BASE_NAMES + r"\b)"
+)
+# The command switched to the base first, so the merge updates the base itself.
+SWITCH_TO_BASE = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:switch|checkout)\s+" + BASE_NAMES + r"\b")
+# Session branch names that are not feature branches ("HEAD" is detached).
+NOT_FEATURE = {"", "HEAD", "main", "master", "develop", "trunk"}
+
+
+def base_merge(cmd, branch):
+    """Return the matched command when it merges the base into a feature branch, else None."""
+    if (branch or "") in NOT_FEATURE:
+        return None
+    m = BASE_MERGE.search(cmd or "")
+    if not m or SWITCH_TO_BASE.search(cmd[:m.start()]):
+        return None
+    return m.group(0)
 
 
 def text_of(content):
@@ -150,7 +175,7 @@ def scan(path, cutoff, tz):
         title=None, start=None, end=None,
         human=[], decisions=[], denials=[],
         interrupts=0, compactions=0, prs=set(), skills=set(),
-        assistant_turns=0, tool_calls=0,
+        assistant_turns=0, tool_calls=0, base_merges=[],
     )
     pending_auq = {}
     last_assistant_ts = None
@@ -195,6 +220,10 @@ def scan(path, cutoff, tz):
                     if not (isinstance(c, dict) and c.get("type") == "tool_use"):
                         continue
                     s["tool_calls"] += 1
+                    if c.get("name") == "Bash" and dt and dt >= cutoff:
+                        bm = base_merge(str((c.get("input") or {}).get("command", "")), o.get("gitBranch"))
+                        if bm:
+                            s["base_merges"].append(dict(ts=ts, branch=o.get("gitBranch"), cmd=bm[:80]))
                     if c.get("name") == "Skill":
                         s["skills"].add(str((c.get("input") or {}).get("skill")))
                     if c.get("name") == "AskUserQuestion":
@@ -396,6 +425,10 @@ def build_stats(sessions, cutoff, args):
         hours=dict(sorted(hours.items())),
         late_night_pct=pct(late, len(msgs)),
         prs_linked=sum(len(s["prs"]) for s in sessions),
+        base_merges=dict(
+            count=sum(len(s["base_merges"]) for s in sessions),
+            sessions=sum(1 for s in sessions if s["base_merges"]),
+            examples=[dict(title=s["title"], **b) for s in sessions for b in s["base_merges"]][:15]),
         skills_used=Counter(k for s in sessions for k in s["skills"]).most_common(25),
     )
 
