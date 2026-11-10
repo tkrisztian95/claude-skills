@@ -1,5 +1,5 @@
 This repo is a shareable Claude Code plugin: a collection of agent skills others
-can install with `/plugin install tkrisztian95-skills` or `link-skills.sh`. Keep
+can install with `/plugin install tkrisztian95-skills` or `link-skills.sh --all`. Keep
 that in mind — everything below follows from "a stranger will install this."
 
 ## Buckets
@@ -50,8 +50,11 @@ Add: create the folder under the right bucket, write `SKILL.md`, then register i
 in `.claude-plugin/plugin.json` and the README table (link the skill name to its
 `SKILL.md`) and the bucket `README.md`. Remove: reverse all three.
 
-After any change, `./scripts/link-skills.sh` re-symlinks every skill into
-`~/.claude/skills` for local testing; `./scripts/list-skills.sh` lists them.
+For local testing, load the plugin from the working copy
+(`CLAUDE_CODE_PLUGIN_DIRS=<repo>` or `claude --plugin-dir <repo>`) and run
+`/reload-plugins` after a change. `./scripts/link-skills.sh` links only the
+unshipped skills (`--all` links every skill); `./scripts/list-skills.sh` lists
+them.
 
 ## A how-question gets a plan first
 

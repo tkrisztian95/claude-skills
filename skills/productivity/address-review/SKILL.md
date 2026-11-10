@@ -287,7 +287,7 @@ first, then the newest plugin-cache copy, and exits 0 if neither exists:
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "f=\"$HOME/.claude/skills/address-review/scripts/review-reply-gate.py\"; [ -f \"$f\" ] || f=\"$(ls -td \"$HOME\"/.claude/plugins/cache/*/tkrisztian95-skills/*/skills/productivity/address-review/scripts/review-reply-gate.py 2>/dev/null | head -n 1)\"; [ -n \"$f\" ] && exec python3 \"$f\"; exit 0" }
+          { "type": "command", "command": "f=\"$HOME/.claude/skills/address-review/scripts/review-reply-gate.py\"; [ -f \"$f\" ] || f=\"${CLAUDE_CODE_PLUGIN_DIRS%%:*}/skills/productivity/address-review/scripts/review-reply-gate.py\"; [ -f \"$f\" ] || f=\"$(ls -td \"$HOME\"/.claude/plugins/cache/*/tkrisztian95-skills/*/skills/productivity/address-review/scripts/review-reply-gate.py 2>/dev/null | head -n 1)\"; [ -n \"$f\" ] && exec python3 \"$f\"; exit 0" }
         ]
       }
     ]

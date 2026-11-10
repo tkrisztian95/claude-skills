@@ -26,18 +26,31 @@ and env vars the skills need), wires up per-repo config (Jira site/routing,
 PR-review attribution), and offers optional plan-first and PR-norms rules for
 `~/.claude/CLAUDE.md`.
 
-Or, for local development, clone the repo and symlink every skill into
-`~/.claude/skills`:
+Or, for local development, clone the repo and load the plugin straight from the
+working copy:
 
 ```bash
 git clone https://github.com/tkrisztian95/claude-skills.git
 cd claude-skills
-./scripts/link-skills.sh
+export CLAUDE_CODE_PLUGIN_DIRS="$PWD"   # add to ~/.zshrc; or start with: claude --plugin-dir "$PWD"
+./scripts/link-skills.sh               # links only the unshipped skills (personal/, in-progress/)
 ```
 
-`link-skills.sh` symlinks each skill folder into `~/.claude/skills`, so edits in
-the repo take effect immediately. Run `./scripts/list-skills.sh` to see every
-skill.
+The plugin loads every shipped skill (as `/tkrisztian95-skills:<name>`) and the
+hooks from your working copy. After an edit, run `/reload-plugins` in the session.
+To test a worktree branch, start a session with `claude --plugin-dir <worktree>`;
+a `--plugin-dir` copy replaces any other copy of the same plugin.
+
+`link-skills.sh` symlinks skills into `~/.claude/skills`. By default it links only
+the unshipped buckets, because a shipped skill that is both linked and loaded from
+the plugin shows up twice. Options:
+
+- `--all` links every skill, for when you don't load the plugin.
+- `--unlink-shipped` removes the links to shipped skills.
+
+It warns when a settings file still runs a hook script through a link it removed,
+because a missing hook script can block tool calls. Run `./scripts/list-skills.sh`
+to see every skill.
 
 ## Skills
 
@@ -196,7 +209,7 @@ These pair well with this plugin, but are not bundled with it.
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
 hooks/hooks.json              # plugin hooks (the opt-in consent gate)
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
-scripts/link-skills.sh        # symlink skills into ~/.claude/skills (local dev)
+scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)
 scripts/list-skills.sh        # list all skills in the repo
 ```
 
