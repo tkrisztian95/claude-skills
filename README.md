@@ -3,6 +3,10 @@
 My collection of [agent skills](https://docs.claude.com/en/docs/claude-code/skills)
 for Claude Code — small, composable slash commands and behaviors I use day to day.
 
+**How to use these skills:** [docs/usage.md](./docs/usage.md) shows, in diagrams,
+which skill to start with, how a PR moves from idea to retro, what runs without
+you asking (skill-to-skill calls and hooks), and a one-row-per-skill cheat sheet.
+
 ## Install
 
 This repo is a Claude Code plugin and its own one-plugin marketplace
@@ -208,6 +212,7 @@ These pair well with this plugin, but are not bundled with it.
 .claude-plugin/marketplace.json # one-plugin marketplace pointing at this repo
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
 hooks/hooks.json              # plugin hooks (the opt-in consent gate)
+docs/usage.md                 # usage guide: entry points, PR lifecycle, hooks, cheat sheet
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
 scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)
 scripts/list-skills.sh        # list all skills in the repo
