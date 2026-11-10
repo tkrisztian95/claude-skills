@@ -15,13 +15,19 @@ Config (JSON), merged in this order, later overrides earlier key by key:
   2. user:    ~/.claude/pr-quiz.json
   3. project: <repo root>/.claude/pr-quiz.json   (repo root = nearest parent of --cwd with .git)
   4. env:     PR_QUIZ_MODE=off|soft|hard  (overrides the base "mode" only; rules still apply)
-"rules" is replaced as a whole by a later layer; "rounds" is merged one level deep.
+"rules" is appended across layers (user rules, then project rules); "rounds"
+is merged one level deep.
 
 Rules are evaluated in order and every matching rule applies, so the last match
 wins. All "when" keys of a rule must match (AND): min_changed_lines,
 max_changed_lines (additions + deletions), min_files, paths (fnmatch globs, any
 changed file matches; a leading "**/" also matches at the repo root), labels
 (any PR label, case-insensitive), base (base branch name or list of names).
+
+`status` takes the newest result for the same repo + pr + head_sha: a later
+fail cancels an earlier pass or skip, a later pass satisfies again, and the
+newest result must be within pass_valid_hours. Skips that cannot satisfy the
+gate (see below) are ignored.
 
 Log: $SESSION_RETRO_DIR/quiz.jsonl (default ~/.claude/retros/quiz.jsonl), one
 JSON object per line, appended with a single write.
@@ -139,9 +145,12 @@ def validate_layer(layer, where):
 
 
 def merge(base, layer):
+    """Override key by key; "rules" lists are appended, dicts merge one level deep."""
     merged = copy.deepcopy(base)
     for k, v in layer.items():
-        if isinstance(v, dict) and isinstance(merged.get(k), dict):
+        if k == "rules" and isinstance(merged.get(k), list) and isinstance(v, list):
+            merged[k] = merged[k] + copy.deepcopy(v)
+        elif isinstance(v, dict) and isinstance(merged.get(k), dict):
             merged[k] = {**merged[k], **v}
         else:
             merged[k] = copy.deepcopy(v)
@@ -307,45 +316,54 @@ def append_log(entry):
     return path
 
 
-def find_valid(entries, repo, pr, head_sha, hours, now=None, skip_policy=False):
-    """Return (latest valid pass, latest valid hard skip, why-not note).
+def skip_counts(e, skip_policy):
+    """True when a logged skip can satisfy a hard gate under the current policy."""
+    if skip_policy == "never" or e.get("mode") != "hard":
+        return False
+    return e.get("allow_skip_in_hard") is True or reason_problem(e.get("reason")) is None
 
-    A hard skip is valid when it has an accepted reason, or when
-    allow_skip_in_hard was true at the time it was logged. When the current
-    skip_policy is "never", no skip is valid.
+
+def find_valid(entries, repo, pr, head_sha, hours, now=None, skip_policy=False):
+    """Return (valid pass, valid hard skip, note) from the newest result for this head SHA.
+
+    The newest pass, fail or counting skip for the same repo + pr + head_sha
+    decides: a later fail cancels an earlier pass or skip. It must be within
+    `hours`. A skip counts when it was a hard-mode skip with an accepted reason,
+    or allow_skip_in_hard was true when it was logged; under a current "never"
+    policy no skip counts. Skips that do not count are ignored.
     """
     now = now or datetime.now(timezone.utc)
     oldest = now - timedelta(hours=hours)
     same_pr = [e for e in entries
                if str(e.get("repo", "")).lower() == repo.lower() and str(e.get("pr")) == str(pr)]
-    best_pass = best_skip = None  # (timestamp, entry)
-    stale_sha = expired = False
+    newest = None  # (timestamp, entry)
+    stale_sha = False
     for e in same_pr:
-        if e.get("result") not in ("pass", "skip"):
+        result = e.get("result")
+        if result not in ("pass", "fail", "skip"):
             continue
         if e.get("head_sha") != head_sha:
-            stale_sha = stale_sha or e.get("result") == "pass"
+            stale_sha = stale_sha or result == "pass"
+            continue
+        if result == "skip" and not skip_counts(e, skip_policy):
             continue
         dt = parse_ts(e.get("ts"))
-        if dt is None or dt < oldest or dt > now + timedelta(minutes=5):
-            expired = expired or e.get("result") == "pass"
+        if dt is None or dt > now + timedelta(minutes=5):
             continue
-        if e["result"] == "pass":
-            if best_pass is None or dt >= best_pass[0]:
-                best_pass = (dt, e)
-        elif skip_policy != "never" and e.get("mode") == "hard" and (
-                e.get("allow_skip_in_hard") is True or reason_problem(e.get("reason")) is None):
-            if best_skip is None or dt >= best_skip[0]:
-                best_skip = (dt, e)
-    if best_pass:
-        note = "valid pass for this head SHA"
-    elif expired:
-        note = f"the pass for this head SHA is older than {hours} h"
-    elif stale_sha:
-        note = "the last pass was for an older head SHA; a new push needs a new quiz"
-    else:
-        note = "no pass for this head SHA"
-    return (best_pass[1] if best_pass else None), (best_skip[1] if best_skip else None), note
+        if newest is None or dt >= newest[0]:
+            newest = (dt, e)
+    if newest is None:
+        note = ("the last pass was for an older head SHA; a new push needs a new quiz" if stale_sha
+                else "no pass for this head SHA")
+        return None, None, note
+    dt, e = newest
+    if dt < oldest:
+        return None, None, f"the newest {e['result']} for this head SHA is older than {hours} h"
+    if e["result"] == "fail":
+        return None, None, "the newest result for this head SHA is a fail"
+    if e["result"] == "pass":
+        return e, None, "valid pass for this head SHA"
+    return None, e, "hard-mode skip for this head SHA"
 
 
 # --- commands ---------------------------------------------------------------
@@ -365,7 +383,7 @@ def cmd_mode(a):
 def cmd_status(a):
     cfg, _, warnings = load_config(a.cwd)
     pr = pr_facts(a.repo, a.pr)
-    mode, _ = resolve_mode(cfg, pr)
+    mode, matched = resolve_mode(cfg, pr)
     head = pr["head_sha"]
     good_pass, good_skip, note = find_valid(read_log(), a.repo, a.pr, head, cfg["pass_valid_hours"],
                                             skip_policy=cfg["allow_skip_in_hard"])
@@ -373,11 +391,11 @@ def cmd_status(a):
         satisfied, via, reason = True, "pass", None
     elif mode == "hard" and good_skip is not None:
         satisfied, via, reason = True, "skip", good_skip.get("reason")
-        note = "hard-mode skip for this head SHA"
     else:
         satisfied, via, reason = mode in ("off", "soft"), None, None
     res = {"mode": mode, "passed": good_pass is not None, "pass": good_pass, "head_sha": head,
-           "satisfied": satisfied, "via": via, "reason": reason, "note": note}
+           "satisfied": satisfied, "via": via, "reason": reason, "note": note,
+           "allow_skip_in_hard": cfg["allow_skip_in_hard"], "matched_rules": matched, "pr": pr}
     if warnings:
         res["warnings"] = warnings
     return res

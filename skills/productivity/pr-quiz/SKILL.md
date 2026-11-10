@@ -108,6 +108,11 @@ It prints `mode`, the `matched_rules`, `rounds` for that mode and the PR facts.
 
 A skip is valid only for this head SHA, for `pass_valid_hours`.
 
+**The newest result counts.** `status` reads the newest pass, fail or skip for
+this repo, PR and head SHA. A later fail cancels an earlier pass or skip. A
+later pass opens the gate again. The newest result must be younger than
+`pass_valid_hours`.
+
 ## 4. Gather the evidence
 
 Collect only what is there. Do not change anything.
@@ -255,7 +260,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" log --repo <owner/name> --pr <n
   category missed most, and approvals with no quiz.
 
 After the log, tell the user what the gate allows now. For example: "Passed
-for head `abc1234`. Valid for 24 h or until the next push."
+for head `abc1234`. Valid for 24 h, or until the next push or a later fail."
 
 ## Changing the config
 
@@ -310,10 +315,13 @@ How the config works:
 - **`allow_skip_in_hard`** is `false` (skip with a reason), `true` (skip
   without a reason) or `"never"` (no skip). Any other value counts as `false`,
   and `config` reports it under `invalid`.
-- **Project replaces user, key by key.** A project `rules` list replaces the
-  user list. It does not add to it. Edits to rules,
-  `pass_valid_hours`, `rounds` or `allow_skip_in_hard` are JSON edits: show
-  the diff and write only on the user's OK.
+- **Rules add up across files.** The rules list is the user rules followed by
+  the project rules, in that order. When a user rule and a project rule both
+  match, the project rule is later, so it wins.
+- **Other keys: project overrides user, key by key.** `rounds` merges one
+  level deep. Edits to rules, `pass_valid_hours`, `rounds` or
+  `allow_skip_in_hard` are JSON edits: show the diff and write only on the
+  user's OK.
 
 ## Rules
 

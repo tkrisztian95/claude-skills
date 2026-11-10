@@ -190,6 +190,18 @@ class Cli(unittest.TestCase):
     def status(self, **env):
         return self.run_cli("status", "--repo", REPO, "--pr", "7", **env)
 
+    def write_log(self, *rows):
+        """Replace the log with (result, sha, hours ago) rows, in the given file order."""
+        now = datetime.now(timezone.utc)
+        lines = []
+        for result, sha, ago in rows:
+            ts = (now - timedelta(hours=ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            lines.append(json.dumps({"ts": ts, "repo": REPO, "pr": 7, "head_sha": sha, "mode": "hard",
+                                     "kind": "author", "result": result, "rounds": 1,
+                                     "missed": ["behaviour"] if result == "fail" else [],
+                                     "reason": None, "allow_skip_in_hard": True}))
+        self.write(self.log_file, "\n".join(lines) + "\n")
+
     def log_lines(self):
         with open(self.log_file) as fh:
             return [json.loads(x) for x in fh]
@@ -217,10 +229,18 @@ class Cli(unittest.TestCase):
         self.assertEqual(eff["rounds"], {"soft": 1, "hard": 4})  # merged one level deep
         self.assertEqual(self.mode(PR_QUIZ_MODE="hard")[1]["mode"], "hard")  # env beats project
 
-    def test_project_rules_replace_user_rules(self):
-        self.write(self.user_cfg, {"rules": [{"when": {}, "mode": "hard"}]})
-        self.write(self.project_cfg, {"rules": [{"when": {"labels": ["x"]}, "mode": "hard"}]})
-        self.assertEqual(self.mode()[1]["mode"], "soft")
+    def test_rules_append_user_then_project_and_the_last_match_wins(self):
+        self.write(self.user_cfg, {"rules": [{"when": {"min_changed_lines": 1}, "mode": "hard"},
+                                             {"when": {"labels": ["docs"]}, "mode": "off"}]})
+        self.write(self.project_cfg, {"rules": [{"when": {"paths": ["**/auth/**"]}, "mode": "soft"}]})
+        code, res = self.run_cli("config")
+        self.assertEqual([r["mode"] for r in res["effective"]["rules"]], ["hard", "off", "soft"])
+        self.assertEqual(self.mode()[1]["mode"], "hard")  # only the user rule matches
+        self.set_pr(files=["src/auth/x.py"])
+        code, res = self.mode()  # user and project rules match: the project rule is last
+        self.assertEqual((res["mode"], [m["index"] for m in res["matched_rules"]]), ("soft", [0, 2]))
+        self.set_pr(labels=["docs"])
+        self.assertEqual(self.mode()[1]["mode"], "off")  # a user rule still applies with project rules present
 
     def test_env_overrides_base_mode_only_and_rules_still_apply(self):
         self.write(self.project_cfg, {"rules": [{"when": {"max_changed_lines": 20}, "mode": "off"}]})
@@ -322,6 +342,50 @@ class Cli(unittest.TestCase):
             fh.write(json.dumps({"ts": recent, "repo": "Octo/Demo", "pr": 7, "head_sha": SHA1, "mode": "hard",
                                  "result": "pass"}) + "\n")
         self.assertEqual(self.status()[1]["passed"], True)
+
+    def test_a_later_fail_cancels_an_earlier_pass(self):
+        self.write(self.project_cfg, {"mode": "hard"})
+        self.write_log(("pass", SHA1, 2), ("fail", SHA1, 1))
+        code, res = self.status()
+        self.assertEqual((res["passed"], res["satisfied"], res["via"]), (False, False, None))
+        self.assertIn("newest result for this head SHA is a fail", res["note"])
+
+    def test_a_later_pass_after_a_fail_satisfies_again(self):
+        self.write(self.project_cfg, {"mode": "hard"})
+        self.write_log(("fail", SHA1, 2), ("pass", SHA1, 1))
+        code, res = self.status()
+        self.assertEqual((res["passed"], res["satisfied"], res["via"]), (True, True, "pass"))
+
+    def test_a_fail_on_another_sha_leaves_this_sha_alone(self):
+        self.write(self.project_cfg, {"mode": "hard"})
+        self.write_log(("pass", SHA1, 2), ("fail", SHA2, 1))
+        self.assertEqual(self.status()[1]["satisfied"], True)
+        self.set_pr(sha=SHA2)
+        self.assertEqual(self.status()[1]["satisfied"], False)
+
+    def test_a_later_fail_cancels_a_hard_skip(self):
+        self.write(self.project_cfg, {"mode": "hard", "allow_skip_in_hard": True})
+        self.write_log(("skip", SHA1, 2), ("fail", SHA1, 1))
+        self.assertEqual(self.status()[1]["satisfied"], False)
+
+    def test_expiry_applies_to_the_newest_result(self):
+        self.write(self.project_cfg, {"mode": "hard", "pass_valid_hours": 2})
+        self.write_log(("pass", SHA1, 1), ("pass", SHA1, 3))  # the file order is not the time order
+        self.assertEqual(self.status()[1]["passed"], True)
+        self.write_log(("fail", SHA1, 1.5), ("pass", SHA1, 3))
+        self.assertEqual(self.status()[1]["passed"], False)
+
+    def test_status_carries_the_flag_rules_and_pr_facts(self):
+        self.write(self.project_cfg, {"mode": "soft", "allow_skip_in_hard": "never",
+                                      "rules": [{"when": {"labels": ["risk:high"]}, "mode": "hard"}]})
+        self.set_pr(labels=["risk:high"])
+        code, res = self.status()
+        self.assertEqual((res["mode"], res["allow_skip_in_hard"]), ("hard", "never"))
+        self.assertEqual(res["matched_rules"], [{"index": 0, "when": {"labels": ["risk:high"]}, "mode": "hard"}])
+        self.assertEqual((res["pr"]["head_sha"], res["pr"]["labels"]), (SHA1, ["risk:high"]))
+        self.assertIs(res["satisfied"], False)
+        for key in ("passed", "pass", "head_sha", "via", "reason"):
+            self.assertIn(key, res)
 
     def test_a_fail_or_another_pr_does_not_pass(self):
         self.log(result="fail", mode="hard")
