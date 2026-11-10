@@ -8,9 +8,9 @@ description: >-
   the PR cannot work without the fix. Keeps a per-PR ledger of claim → probe →
   verdict → scope → fix/follow-up, and turns on a PreToolUse hook when invoked
   that blocks replying to or resolving a review thread until its ledger record
-  holds the evidence. Drafts every thread reply as one batch and posts or
-  resolves nothing until the user names the action ("post the replies"); a bare
-  "ok" is not enough. Use whenever someone else's feedback lands on a PR you are
+  holds the evidence. Drafts every reply as one batch; posts only when the
+  user names the action ("post"), and resolves only when they name that too.
+  A bare "ok" is not enough. Use whenever someone else's feedback lands on a PR you are
   working on — a human reviewer, Copilot, CodeRabbit, another agent — e.g.
   "address the review comments", "fix Copilot's feedback", "reply to the review
   threads", "resolve the PR feedback", "the reviewer says X is broken", "go
@@ -52,8 +52,8 @@ Guardrails that apply whenever you post on the user's behalf:
 
 - **Show before posting.** Never reply to or resolve a review thread until the
   user has seen the exact reply and explicitly named the action: "post",
-  "reply", "resolve", "post the replies", or a subset such as "post 1, 3".
-  A bare "ok", "yes", "do it" or "continue" is not approval to post. Neither is
+  "reply", "post the replies", or a subset such as "post 1, 3" for replies;
+  "resolve", "post and resolve" or "post all" to resolve as well. A bare "ok", "yes", "do it" or "continue" is not approval to post. Neither is
   the request that started this skill, an auto/bypass permission mode, or a
   background job. The review-reply gate checks evidence, not this approval.
 
@@ -243,36 +243,43 @@ thread:
 - whether it will be **resolved** or **left open**.
 
 End with one question that names the action, for example: "Post these 4
-replies and resolve 3 threads? You can also post a subset ('post 1, 3'), or
-reply without resolving." Then wait. In a background job, end the turn with
+replies and resolve 3 threads? 'post' posts the replies only; 'post all' also
+resolves; you can pick a subset ('post 1, 3')." Then wait. In a background job, end the turn with
 the batch and the question; do not post and report afterwards.
 
 **Read the answer.** Post only when the user's message explicitly names the
 action:
 
-- "post", "reply", "post the replies", "resolve", "post and resolve" —
-  everything in the batch as shown, including the resolves it listed.
-  Resolving is outward too; the batch showed which threads it resolves, so the
-  same approval covers them;
-- a subset — "post 1, 3", "post all but 2" — only those items;
-- replies but not resolves — "reply but don't resolve", "post, leave them
-  open" — reply only, and leave every thread open;
+- "post", "reply", "post the replies" — the **replies only**. Every thread
+  stays open, even the ones the batch marked "resolve". Resolving is a
+  separate outward action and needs its own word;
+- "post all", "post and resolve" — everything as shown in the batch: the
+  replies, and the resolves it listed;
+- "resolve", "resolve 2" — resolve those threads (all the ones the batch
+  marked "resolve", or the ones named). If their replies are not approved yet,
+  ask whether to post them too before resolving;
+- a subset — "post 1, 3" posts those replies only; "post and resolve 1, 3"
+  also resolves those threads; "post all but 2" is everything as shown except
+  item 2;
 - edits ("reword 2", "drop the second sentence in 3") — update the draft,
   re-show only the changed items, and wait again.
 
 A bare "ok", "yes", "do it", "go ahead" or "continue" does **not** name the
 action. Don't post. Ask once more and name it: "Post these 4 replies and
-resolve 3 threads?" A "yes" to that question counts, because the question
-named the action. Never post an item the user has not seen in its final words,
-and never add a reply at posting time without showing it first.
+resolve 3 threads?" A "yes" to that question counts for both the replies and
+the resolves, because the question named both. Never post an item the user
+has not seen in its final words, and never add a reply at posting time without
+showing it first.
 
 **Record the approval.** Right after an item posts, add a `Posted:` line to
-its ledger record with the time, what went out, and the user's exact words:
-`- Posted: 2026-11-10T14:03Z, reply + resolve, approved by "post 1, 3"`. For
-an item that does not go out (left out of the subset, held, the user said no,
-or the post failed), write `- Not posted: <reason>` instead. If the user
-approved the reply but not the resolve, say so: `- Posted: <time>, reply only
-(resolve not approved), approved by "reply, don't resolve"`.
+its ledger record with the time, what went out (`reply only` or
+`reply + resolve`), and the user's exact words:
+`- Posted: 2026-11-10T14:03Z, reply + resolve, approved by "post and resolve 1, 3"`,
+or `- Posted: 2026-11-10T14:03Z, reply only, approved by "post"`. For an item
+that does not go out (left out of the subset, held, the user said no, or the
+post failed), write `- Not posted: <reason>` instead. If the thread is
+resolved later on its own approval, update the line to `reply + resolve` and
+add those words too.
 
 **Post.** Use the GraphQL thread mutations:
 
@@ -394,6 +401,7 @@ commands above against each install layout.
 | "I'll fill the ledger after replying" | The gate exists because "after" doesn't happen. |
 | "The fixes are pushed and the replies are obvious, just post them" | Show the batch. Post only after the user names the action. |
 | "The user said 'ok', that's a go" | A bare "ok" doesn't name the action. Ask once: "Post these N replies and resolve M threads?" |
+| "They said 'post', and the batch marked these threads resolve" | "post" covers the replies only. Resolve only on "resolve", "post and resolve" or "post all". |
 | "The gate let it through, so I can post" | The gate checks evidence, not consent. |
 
 Credits: the validate-then-act ledger entry and evidence ordering are adapted

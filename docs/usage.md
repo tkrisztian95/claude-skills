@@ -170,7 +170,7 @@ The go-ahead points, and what holds each one:
 | Merge | you, always | the never-merge rule in every skill that touches a PR (`pr-quiz` never acts on the PR); `ship-stack` never merges, even when asked; the consent gate, if on |
 | Force-push | you, once per push | the rebase-not-merge rule: Claude names the branch and commits, then waits for a yes |
 | Review comments | you | `pr-review` shows the exact text and posts only what you approve; the consent gate, if on |
-| Thread replies and resolves | you: shown as a batch, posted after you name the action | `address-review` shows every draft reply in one batch, with the exact text and whether the thread will be resolved or left open. It posts only after your message names the action ("post the replies", "post 1, 3", "reply but don't resolve"). A bare "ok" or "continue" doesn't count: it asks once more, naming the action. The ledger records each approval as a `Posted:` line. The review-reply gate checks the evidence in the ledger, not your consent. With the consent gate on, a reply or resolve is also blocked unless your latest message names it. |
+| Thread replies and resolves | you: shown as a batch, posted after you name the action | `address-review` shows every draft reply in one batch, with the exact text and whether the thread will be resolved or left open. It posts only after your message names the action. "post", "reply" or "post the replies" posts the replies only, and every thread stays open. Resolving needs its own word: "resolve", "resolve 2", "post and resolve" or "post all". A bare "ok" or "continue" doesn't count: it asks once more, naming the action, and a "yes" to "Post these 4 replies and resolve 3 threads?" covers both. The ledger records each approval as a `Posted:` line. The review-reply gate checks the evidence in the ledger, not your consent. With the consent gate on, a reply or resolve is also blocked unless your latest message names it. |
 | Tickets and issues | you | the skills show the draft and write it after your OK; the consent gate, if on |
 
 Two transitions need more words:
@@ -178,7 +178,8 @@ Two transitions need more words:
 - **Feedback to Ready.** `address-review` probes each claim, fixes with
   red-before and green-after, and moves pre-existing issues to a follow-up. A
   rebase after that needs your yes for the force-push. Then it shows the
-  thread replies as one batch and posts or resolves only what you name.
+  thread replies as one batch, posts only the replies you name, and resolves
+  a thread only when you name that too.
 - **Cleanup to Verify.** A test-plan item that can only be checked after merge
   goes into the originating ticket, or a new issue when there is none. `open-pr`
   and `ship-stack` draft that before the merge. `wrap` flags merged PRs whose

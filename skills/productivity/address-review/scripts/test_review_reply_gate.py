@@ -35,8 +35,8 @@ INTRODUCED = BASE + """- Verdict: real
 - Inverse check: non-empty `items` test still PASS
 """
 
-POSTED = '- Posted: 2026-11-10T14:03:00Z, reply + resolve, approved by "post 1, 3"\n'
-NOT_POSTED = '- Not posted: user approved replies, not resolves ("reply, don\'t resolve")\n'
+POSTED = '- Posted: 2026-11-10T14:03:00Z, reply + resolve, approved by "post and resolve 1, 3"\n'
+NOT_POSTED = '- Not posted: not in the approved subset ("post 1, 3")\n'
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "ledger-template.md")
 
@@ -197,8 +197,8 @@ class ParseFieldsTest(unittest.TestCase):
 
     def test_consent_lines_parse_with_colons_in_the_time(self):
         fields = self.gate.parse_fields(INTRODUCED + POSTED + NOT_POSTED)
-        self.assertEqual(fields["posted"], '2026-11-10T14:03:00Z, reply + resolve, approved by "post 1, 3"')
-        self.assertEqual(fields["not posted"], 'user approved replies, not resolves ("reply, don\'t resolve")')
+        self.assertEqual(fields["posted"], '2026-11-10T14:03:00Z, reply + resolve, approved by "post and resolve 1, 3"')
+        self.assertEqual(fields["not posted"], 'not in the approved subset ("post 1, 3")')
         # Evidence fields are unchanged by the consent lines.
         self.assertEqual(fields["verdict"], "real")
         self.assertTrue(self.gate.filled(fields, "Inverse check"))
