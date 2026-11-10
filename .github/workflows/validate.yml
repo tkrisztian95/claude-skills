@@ -52,6 +52,8 @@ jobs:
           python-version: "3.x"
       - name: address-review hook tests
         run: python3 -m unittest discover -s skills/productivity/address-review/scripts -v
+      - name: wrap scanner tests
+        run: python3 -m unittest discover -s skills/productivity/wrap/scripts -v
 
   shellcheck:
     name: shellcheck
