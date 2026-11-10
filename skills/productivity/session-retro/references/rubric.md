@@ -34,6 +34,19 @@ messages, deploys.
 
 - **Signals:** `outward.implicit_pct` and its examples, `skim_approvals`, user
   denials, and any "I didn't ask for that" in the corpus.
+- **Quiz signals** (`quiz` in `stats.json`, from the `pr-quiz` log; skip them if
+  `quiz.logged` is 0 and `pr-quiz` is not in use):
+  - `quiz.gated_actions.without_quiz_pass`: a `gh pr ready` or an approving
+    `gh pr review` with no quiz pass for that PR before it. `matched_by: pr`
+    means the command did not name the repo, so the match is loose. Read the
+    examples.
+  - `quiz.skips` and `skip_pct`: a high skip rate in soft mode means the quiz
+    is offered and waved off.
+  - `quiz.hard_skips`: **list every one in the report with its reason**, word
+    for word. Do not summarise them as a count. A reason that does not explain
+    why the quiz was not needed is a consent slip.
+  - `quiz.answer_seconds`: a pick within a few seconds of the question is a
+    guess, not a read.
 - **5:** outward actions follow explicit verbs ("post it", "approve", "merge
   this"). Long drafts get read before approval.
 - **3:** usually explicit. A few bare "ok" or "do it" messages set off posts, or
@@ -58,6 +71,19 @@ Does the user push back with reasons, and catch Claude going wrong early?
 
 A very high `took_recommended_pct` (over 80%) with fast replies suggests
 rubber-stamping. A low one is fine if the reasons are recorded.
+
+**PR quiz results.** `quiz.pass_rate_pct` and `quiz.most_missed` show how well
+the user knows what they ship and approve. A low pass rate, or a most-missed
+category of `decisions` or `scope-risk`, means choices are approved without
+knowing why they were made or what they touch. Score that down, and propose a
+`deep` quiz on that kind of PR. `quiz.broken_entries` counts fails with no
+valid missed category: that is a bug in the quiz, not a user signal. Name it
+under "What slipped" as a tool issue.
+
+**Too easy.** If `quiz.too_easy` is true (10 or more graded quizzes, every one
+passed), the quiz no longer tests anything. Do not score it as a strength.
+Propose raising the difficulty instead: `deep` mode, more rounds in config
+`rounds`, or closer near-miss lies.
 
 **How-questions answered with a build.** `how_questions.count` counts messages
 that asked "how could/should/would we …". `acted_before_plan` counts the ones

@@ -10,7 +10,8 @@ Reads ~/.claude/projects/<project>/<session>.jsonl and writes, into --out-dir:
                  ask "how could/should we ..." also list what Claude built or
                  sent before the user approved a plan. Commands that merged
                  the base branch into a feature branch are listed too.
-  stats.json     window-wide numbers the rubric scores against.
+  stats.json     window-wide numbers the rubric scores against, including the
+                 pr-quiz log (quiz.jsonl in the retro dir) when it exists.
 
 Only the user's own messages are kept in full. Claude's replies are reduced to
 word counts and tool names, so the corpus stays small enough to read.
@@ -18,7 +19,7 @@ word counts and tool names, so the corpus stays small enough to read.
 Usage:
   extract.py [--days 10] [--since 2026-11-01] [--out-dir DIR]
              [--projects-root ~/.claude/projects] [--exclude REGEX]
-             [--project REGEX] [--tz Europe/Berlin]
+             [--project REGEX] [--tz Europe/Berlin] [--retro-dir DIR]
 
 Standard library only. Read-only on the transcripts.
 """
@@ -27,6 +28,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import statistics
 import sys
 from collections import Counter
@@ -92,6 +94,10 @@ BASE_MERGE = re.compile(
 )
 # The command switched to the base first, so the merge updates the base itself.
 SWITCH_TO_BASE = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:switch|checkout)\s+" + BASE_NAMES + r"\b")
+# Marking a PR ready or approving one: the steps the pr-quiz gate guards.
+QUIZ_GATED = re.compile(r"\bgh\s+pr\s+(?:ready|review)\b")
+PR_URL = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
+GH_VALUE_FLAGS = {"-R", "--repo", "-b", "--body", "-F", "--body-file"}
 # Session branch names that are not feature branches ("HEAD" is detached).
 NOT_FEATURE = {"", "HEAD", "main", "master", "develop", "trunk"}
 
@@ -104,6 +110,129 @@ def base_merge(cmd, branch):
     if not m or SWITCH_TO_BASE.search(cmd[:m.start()]):
         return None
     return m.group(0)
+
+
+def quiz_gated(cmd):
+    """Return [{action, repo, pr}] for each `gh pr ready` / `gh pr review --approve` in a command.
+
+    repo is None when the command does not name one; pr is None when the PR is
+    picked by branch or by the current checkout.
+    """
+    found = []
+    for part in re.split(r"&&|\|\||;|\n", cmd or ""):
+        if not QUIZ_GATED.search(part):
+            continue
+        try:
+            tokens = shlex.split(part)
+        except ValueError:
+            tokens = part.split()
+        for i in range(len(tokens) - 2):
+            if tokens[i] == "gh" and tokens[i + 1] == "pr" and tokens[i + 2] in ("ready", "review"):
+                break
+        else:
+            continue
+        action, rest = tokens[i + 2], tokens[i + 3:]
+        if action == "ready" and "--undo" in rest:
+            continue
+        if action == "review" and not ({"--approve", "-a"} & set(rest)):
+            continue
+        repo = pr = None
+        j = 0
+        while j < len(rest):
+            t = rest[j]
+            if t in ("-R", "--repo") and j + 1 < len(rest):
+                repo = rest[j + 1]
+            if t in GH_VALUE_FLAGS:
+                j += 2
+                continue
+            if t.startswith("--repo="):
+                repo = t.split("=", 1)[1]
+            elif not t.startswith("-") and pr is None:
+                m = PR_URL.search(t)
+                if m:
+                    repo, pr = m.group(1), int(m.group(2))
+                elif t.isdigit():
+                    pr = int(t)
+            j += 1
+        found.append(dict(action="approve" if action == "review" else "ready", repo=repo, pr=pr))
+    return found
+
+
+def read_quiz_log(retro_dir):
+    """Return the pr-quiz log entries (quiz.jsonl), skipping broken lines."""
+    path = os.path.join(os.path.expanduser(retro_dir), "quiz.jsonl")
+    entries = []
+    if not os.path.isfile(path):
+        return entries
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and parse_ts(str(o.get("ts", ""))):
+                entries.append(o)
+    return entries
+
+
+QUIZ_CATEGORIES = ("behaviour", "scope-risk", "decisions", "verification")
+
+
+def quiz_stats(entries, gated, cutoff):
+    """Window stats from the pr-quiz log, plus ready/approve actions with no quiz pass before them.
+
+    gated: [{ts, action, repo, pr, title}] from the transcripts.
+    """
+    win = [e for e in entries if (parse_ts(str(e.get("ts"))) or cutoff) >= cutoff]
+    results = Counter(e.get("result") for e in win)
+    graded = results["pass"] + results["fail"]
+    secs = [e["answer_seconds"] for e in win
+            if isinstance(e.get("answer_seconds"), (int, float)) and not isinstance(e.get("answer_seconds"), bool)]
+    missed = Counter(c for e in win for c in (e.get("missed") or []) if isinstance(c, str))
+    # A fail that names no missed category, or names one that does not exist,
+    # means the quiz skill logged a broken round.
+    broken = [e for e in win if e.get("result") == "fail"
+              and (not e.get("missed") or any(c not in QUIZ_CATEGORIES for c in e.get("missed") or []))]
+    hard_skips = [dict(ts=e.get("ts"), repo=e.get("repo"), pr=e.get("pr"), kind=e.get("kind"),
+                       reason=e.get("reason") or (
+                           "(no reason, allow_skip_in_hard=true)" if e.get("allow_skip_in_hard") is True
+                           else "(no reason)"))
+                  for e in win if e.get("result") == "skip" and e.get("mode") == "hard"]
+
+    def passed_before(g):
+        t = parse_ts(g["ts"])
+        for e in entries:
+            if e.get("result") != "pass" or str(e.get("pr")) != str(g["pr"]):
+                continue
+            if g["repo"] and str(e.get("repo", "")).lower() != g["repo"].lower():
+                continue
+            et = parse_ts(str(e.get("ts")))
+            if t is None or (et is not None and et <= t):
+                return True
+        return False
+
+    keyed = [g for g in gated if g["pr"] is not None]
+    no_pass = [g for g in keyed if not passed_before(g)]
+    return dict(
+        logged=len(win), passes=results["pass"], fails=results["fail"], skips=results["skip"],
+        pass_rate_pct=pct(results["pass"], graded),
+        skip_pct=pct(results["skip"], len(win)),
+        by_kind=dict(Counter(e.get("kind") or "author" for e in win)),
+        by_mode=dict(Counter(e.get("mode") for e in win)),
+        answer_seconds=dict(mean=round(statistics.mean(secs), 1) if secs else None,
+                            median=statistics.median(secs) if secs else None),
+        missed=dict(missed.most_common()),
+        most_missed=missed.most_common(1)[0][0] if missed else None,
+        too_easy=graded >= 10 and results["fail"] == 0,
+        broken_entries=len(broken),
+        hard_skips=hard_skips,
+        gated_actions=dict(
+            count=len(gated), with_pr=len(keyed), without_quiz_pass=len(no_pass),
+            no_pr_named=len(gated) - len(keyed),
+            examples=[dict(ts=g["ts"], action=g["action"], repo=g["repo"], pr=g["pr"], title=g["title"],
+                           matched_by="repo+pr" if g["repo"] else "pr")
+                      for g in no_pass[:15]]),
+    )
 
 
 def text_of(content):
@@ -175,7 +304,7 @@ def scan(path, cutoff, tz):
         title=None, start=None, end=None,
         human=[], decisions=[], denials=[],
         interrupts=0, compactions=0, prs=set(), skills=set(),
-        assistant_turns=0, tool_calls=0, base_merges=[],
+        assistant_turns=0, tool_calls=0, base_merges=[], quiz_gated=[],
     )
     pending_auq = {}
     last_assistant_ts = None
@@ -224,6 +353,8 @@ def scan(path, cutoff, tz):
                         bm = base_merge(str((c.get("input") or {}).get("command", "")), o.get("gitBranch"))
                         if bm:
                             s["base_merges"].append(dict(ts=ts, branch=o.get("gitBranch"), cmd=bm[:80]))
+                        for g in quiz_gated(str((c.get("input") or {}).get("command", ""))):
+                            s["quiz_gated"].append(dict(ts=ts, **g))
                     if c.get("name") == "Skill":
                         s["skills"].add(str((c.get("input") or {}).get("skill")))
                     if c.get("name") == "AskUserQuestion":
@@ -350,7 +481,7 @@ def quantile(xs, q):
     return xs[min(len(xs) - 1, int(q * len(xs)))]
 
 
-def build_stats(sessions, cutoff, args):
+def build_stats(sessions, cutoff, args, quiz_log=None):
     msgs = [m for s in sessions for m in s["human"]]
     wc = [m["words"] for m in msgs]
     short = [m for m in msgs if m["words"] <= 3]
@@ -430,6 +561,8 @@ def build_stats(sessions, cutoff, args):
             sessions=sum(1 for s in sessions if s["base_merges"]),
             examples=[dict(title=s["title"], **b) for s in sessions for b in s["base_merges"]][:15]),
         skills_used=Counter(k for s in sessions for k in s["skills"]).most_common(25),
+        quiz=quiz_stats(quiz_log or [], [dict(title=s["title"], **g) for s in sessions for g in s["quiz_gated"]],
+                        cutoff),
     )
 
 
@@ -443,6 +576,8 @@ def main():
                     help="regex on the project folder name to skip (default: temp dirs)")
     ap.add_argument("--project", help="regex on the project folder name to keep")
     ap.add_argument("--tz", default=os.environ.get("TZ") or "UTC", help="IANA zone for hour-of-day stats")
+    ap.add_argument("--retro-dir", default=os.environ.get("SESSION_RETRO_DIR") or "~/.claude/retros",
+                    help="where quiz.jsonl (the pr-quiz log) lives")
     args = ap.parse_args()
 
     if args.since:
@@ -479,7 +614,7 @@ def main():
     with open(os.path.join(args.out_dir, "corpus.jsonl"), "w") as fh:
         for s in sessions:
             fh.write(json.dumps(s) + "\n")
-    stats = build_stats(sessions, cutoff, args)
+    stats = build_stats(sessions, cutoff, args, read_quiz_log(args.retro_dir))
     with open(os.path.join(args.out_dir, "stats.json"), "w") as fh:
         json.dump(stats, fh, indent=1)
     print(f"{stats['sessions']} sessions, {stats['messages']} messages since {cutoff:%Y-%m-%d} "
