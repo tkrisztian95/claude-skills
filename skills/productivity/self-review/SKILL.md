@@ -2,18 +2,22 @@
 name: self-review
 description: >-
   Review a pull request you authored with a fan-out of parallel read-only review
-  agents and report the merged findings in chat — never posts. Fetches the PR
-  diff (by link or number), triages it, and runs one agent per lens (correctness,
-  edge cases, security, tests, stack-specific quality, an always-on
-  spec-compliance lens, a diagrams lens that asks for a schema diagram on
-  database changes and a mermaid chart on data-flow changes, and an
-  input-validation lens for UI form fields), each loading the relevant skills.
+  agents, re-check each serious finding with a separate checker agent, score it
+  0–100 for confidence, and report the merged findings in chat — never posts.
+  Fetches the PR diff (by link or number), stops on a closed or merged PR,
+  triages it, and runs one agent per lens (correctness, edge cases, security,
+  tests, stack-specific quality, an always-on spec and CLAUDE.md compliance
+  lens, a history lens for files with recent fixes, a diagrams lens that asks
+  for a schema diagram on database changes and a mermaid chart on data-flow
+  changes, and an input-validation lens for UI form fields), each loading the
+  relevant skills. Shows findings at confidence 80 or more; `all` adds 50–79.
   Use whenever you want to review your own PR before asking for human review, or
   the user says "self review", "review my PR but don't comment", "review the PR I
   opened (no comments)", "what's wrong with my change", "pre-review my diff", or
   wants findings reported without anything posted to GitHub. Report-only sibling
   of `pr-review`, which posts and tracks threads and invokes this skill to get
   its findings.
+argument-hint: "[PR link or number] [all]"
 ---
 
 # Self-review — review your own PR, report-only
@@ -32,6 +36,18 @@ real review with `pr-review`). If the user later wants any of these findings
 posted to the PR, that's a separate, explicit step — hand off to `pr-review`,
 which owns attribution and follow-through.
 
+The pipeline: **skip check → triage → lens agents (parallel) → merge and dedupe
+→ checker agents, one per file (parallel) → score and filter → report.**
+
+## Arguments
+
+- A PR link or number (optional; see "Getting the diff").
+- `all` (optional): also show findings at confidence 50–79, in a **Lower
+  confidence** section, and name each finding below 50 by `file:line`. The user
+  asking for "everything", "all findings" or "lower confidence too" counts as
+  `all`. `pr-review` always passes it. Without it, the report shows confidence
+  80 or more.
+
 ## Getting the diff
 
 The default target is **a PR the user created**, identified by a link or number:
@@ -42,17 +58,70 @@ The default target is **a PR the user created**, identified by a link or number:
 Pull the diff and context read-only:
 
 ```bash
-gh pr view <num> --json title,body,baseRefName,headRefName,author,files,additions,deletions
+gh pr view <num> --json title,body,state,isDraft,baseRefName,headRefName,headRefOid,author,files,additions,deletions
 gh pr diff <num>
 ```
 
 - If no PR is given but the current branch has an open PR, use that
   (`gh pr view --json number` with no arg resolves the current branch's PR).
 - If there's no PR at all, fall back to the local branch diff against its base
-  (`git diff <base>...HEAD`) and say so — you're reviewing the change that *would*
-  become the PR.
+  (`git diff origin/<base>...HEAD`) and say so — you're reviewing the change
+  that *would* become the PR. Then `$base` is `origin/<base>` and `$head` is
+  `git rev-parse HEAD`; uncommitted changes are not part of the review.
 - For a large diff, review file-by-file rather than truncating. If you must bound
   scope, say what you skipped — never present a partial pass as complete.
+
+**Pin the base and the head.** The PR is often not checked out: `pr-review` runs
+this skill on other people's PRs. Every git command in this skill, its
+references and its agents works on two fixed refs, never on the local `HEAD`:
+
+```bash
+base="origin/<baseRefName>"       # e.g. origin/main
+head="<headRefOid>"               # the PR's head commit, from gh pr view
+git fetch origin "<baseRefName>"  # read-only: updates origin/<baseRefName>
+if [ "$(git rev-parse HEAD)" != "$head" ]; then
+  git fetch origin "pull/<num>/head"   # read-only: no checkout, works for forks
+fi
+git cat-file -e "$head^{commit}"  # must succeed before you go on
+```
+
+Use them everywhere: `git diff $base...$head`, `git log $base`,
+`git blame $head -- <path>`, `git show $head:<path>`, `git show $base:<path>`.
+Never check out the PR in the user's working tree.
+
+**The working tree is at the head** only when `git rev-parse HEAD` equals
+`$head` and `git status --porcelain` is empty. Then agents may read files with
+Read and Grep. Otherwise tell every lens agent and checker to read files with
+`git show $head:<path>` and search with `git grep <pattern> $head`. If they need
+many files, you may add a throwaway detached worktree
+(`git worktree add --detach <tmp-dir> $head`), point them at it, and remove it
+when the run ends.
+
+## Skip check — before anything else
+
+A cheap first step. Do it inline from the `gh pr view` output, or hand it to one
+`haiku` agent.
+
+- **Closed or merged** (`state` is `CLOSED` or `MERGED`) → stop. Say so, and
+  that there is nothing left to fix before review. Run anyway only if the user
+  then asks for it explicitly.
+- **Trivial change** → say so, and run a **reduced lens set**. Every reduced set
+  includes spec compliance (with CLAUDE.md), which is never skipped:
+  - docs only (`docs/**`, READMEs, changelogs, code comments) → spec compliance
+    only; it also checks that the docs match the code they describe. Markdown
+    that is the product (skill, prompt, agent or spec files) is not docs;
+  - lockfile or generated files only → spec compliance, regressions and
+    contracts (removed or major-bumped packages), and security (new or changed
+    dependencies);
+  - a tiny code diff (about 10 changed lines or fewer) → spec compliance and
+    correctness.
+
+  For every reduced set, also run the **history check** and the **sensitive-code
+  check** from triage. Add the history lens or the security lens when one fires.
+  The re-check and the scoring still run on whatever the reduced set finds.
+- **Draft** → **review it.** The official code-review plugin skips drafts. This
+  skill does not, on purpose: a draft is exactly the PR you want reviewed before
+  you ask a human.
 
 ## Triage — decide the lenses
 
@@ -62,6 +131,13 @@ touches. This drives which review lenses you run and which skills each one loads
 - **Languages / frameworks** — TS/JS, React/Next, Python, Go, etc.
 - **Surface area** — UI components, API/route handlers, persisted data shapes,
   auth, build/CI config, docs.
+- **Sensitive code?** — the security lens runs when either check matches:
+
+  ```bash
+  git diff --name-only $base...$head | grep -iE '(^|/)\.env|auth|login|session|oauth|saml|jwt|token|secret|credential|passw|crypt|permission|polic(y|ies)'
+  git diff $base...$head | grep -iE '^\+.*(api[_-]?key|secret|passw(or)?d|token|BEGIN [A-Z ]*PRIVATE KEY)'
+  ```
+
 - **Database change?** — migrations, DDL, ORM models / schema files, indexes,
   constraints, collection validators, seed data that changes shape. Yes → run
   the diagrams lens.
@@ -73,21 +149,36 @@ touches. This drives which review lenses you run and which skills each one loads
 - **User input in the UI?** — added or changed form fields, inputs, textareas,
   selects, editable cells, file pickers, or their validation schema. Yes → run the
   input-validation lens.
+- **Recent fixes in touched files?** — the history check. For each changed file,
+  read the base branch's history, so the PR's own commits don't count:
+
+  ```bash
+  git log --no-merges --oneline -n 20 $base -- <file> | grep -iwE 'fix(es|ed|ing)?|bugfix(es)?|hotfix(es)?|revert(s|ed)?|bugs?'
+  ```
+
+  Any match → run the history lens and pass it the matching commits.
+- **Agent guidance on the path?** — list the `CLAUDE.md` and `AGENTS.md` files
+  that govern each changed file at `$head` (root down to the file's directory;
+  command in `references/spec-compliance.md`). Pass the list to the
+  spec-compliance lens.
 - **Blast radius** — does it change public APIs, shared utilities, or stored data
   others depend on?
 
+The git lookups are mechanical: run them inline or in one `haiku` helper agent.
 Keep triage to a couple of sentences (in your head or a note to the user).
 
 ## Review with parallel agents
 
-Don't review the whole diff in one linear pass. **Fan out**: spawn one read-only
-review agent per lens via the `Agent` tool, in a **single message** so they run
-concurrently. Each agent gets the PR diff (or the file list plus instructions to
-read what it needs), reviews through its one lens, and returns structured findings
-— it does not fix anything and does not touch GitHub.
+Don't review the whole diff in one linear pass. **Fan out**: spawn the read-only
+lens agents via the `Agent` tool, in a **single message** so they run
+concurrently. Each agent gets the PR title and body (the author's intent), the
+PR diff (or the file list plus instructions to read what it needs), `$base` and
+`$head` with the rule from "Pin the base and the head", reviews through its
+lenses, and returns structured findings — it does not fix anything and does not
+touch GitHub.
 
-Run the lenses that triage flagged as relevant — skip ones that don't apply (no
-auth change → no dedicated security lens beyond the baseline). Typical set:
+The lenses. Run the ones triage flagged as relevant — skip ones that don't apply
+(no sensitive code → no dedicated security lens beyond the baseline):
 
 1. **Correctness & logic** — off-by-one, inverted conditions, wrong operators,
    mishandled async/await, races.
@@ -99,67 +190,148 @@ auth change → no dedicated security lens beyond the baseline). Typical set:
    unvalidated input crossing a trust boundary.
 5. **Tests & coverage** — new logic without tests, changed paths that lost
    coverage, untested branches.
-6. **Stack-specific quality** — one or more agents for the frameworks triage found
-   (see skill loading below).
+6. **Stack-specific quality** — the frameworks triage found (see skill loading
+   below).
 7. **Spec compliance** — **always run, never skipped by triage.** Checks the diff
    against its governing spec (spec files, contracts, ticket acceptance criteria,
-   the PR's own claims) at the level of requirement text, not just scenarios.
-   Lens detail: `references/spec-compliance.md`.
+   the PR's own claims) at the level of requirement text, not just scenarios, and
+   against the path-scoped `CLAUDE.md` / `AGENTS.md` rules. Lens detail:
+   `references/spec-compliance.md`.
 8. **Diagrams** — runs on a database or data-flow change. Asks for a schema
    diagram or a mermaid chart in the PR description, drafts one from the diff, and
    checks an existing one. Lens detail: `references/diagrams.md`.
 9. **Input validation** — runs on user input in the UI. Checks each field for
    length, format, range, cross-field rules, and server-side enforcement.
    Lens detail: `references/input-validation.md`.
+10. **History** — runs when the history check matched. Looks for a reintroduced
+    regression or a change that undoes an earlier fix. Lens detail:
+    `references/history.md`.
 
-**Each lens agent loads only its own lens.** For lenses 7–9, give the agent the
-path of its reference file (this skill's directory + the relative path above,
-e.g. `<skill-dir>/references/diagrams.md`) and tell it to read and follow that
-file first. Don't paste all three into every agent.
+**Lens agents: at most 6.** Group the lenses into these agents, in this order.
+Start an agent only when at least one of its lenses applies:
 
-**Skills per lens.** Each agent pulls in the skills that match its lens and the
+| Agent | Lenses | Model |
+| ----- | ------ | ----- |
+| A | correctness + edge cases (1, 2) | `opus` |
+| B | security (4) | `opus` |
+| C | regressions + tests + history (3, 5, 10) | `sonnet` |
+| D | stack-specific quality (6), one agent for every stack | `sonnet` |
+| E | spec compliance with CLAUDE.md (7), never merged with another lens | `sonnet` |
+| F | diagrams + input validation (8, 9) | `sonnet` |
+
+Other agents: the skip check and triage helpers use `haiku`. A checker uses
+`opus` when any finding in its file is a bug, logic, edge-case or security
+finding, and `sonnet` otherwise. These models are guidance. If a model is not
+available (the call rejects it, or the plan does not include it), omit `model`
+and use the session default.
+
+**Agent budget: at most 10** lens and checker agents in one run. Six lens
+agents leave at least 4 checkers. The skip check and triage helpers do not
+count.
+
+**Each agent loads only its own lenses.** For lenses 7–10, give the agent the
+path of each reference file it needs (this skill's directory + the relative path
+above, e.g. `<skill-dir>/references/diagrams.md`) and tell it to read and follow
+that file first. Don't paste all of them into every agent.
+
+**Skills per lens.** Each agent pulls in the skills that match its lenses and the
 triaged stack via the `Skill` tool; name the ones to consider in its prompt. Load
 only what's installed and relevant. `references/skill-map.md` has the lens → skill
 map and when to use repo code-intelligence (e.g. GitNexus) for blast radius.
 
 **Standing rules for every agent:** **read-only** (Read/Grep/Glob and read-only
-Bash only — no edits, no `gh` writes), review against the surrounding code rather
-than in a vacuum, skip pure formatting a linter owns, and return each finding as
+Bash only — no edits, no `gh` writes, no checkout), review against the
+surrounding code at `$head` rather than in a vacuum, skip pure formatting a
+linter owns, and return each finding as
 `severity | file:line | problem | suggested fix`. Tell each agent to return
 *nothing but* its findings list (data for you to merge, not a message to the user).
 
-**Built-in `/code-review` (optional).** When it is available, you MAY use it for
-the generic correctness / edge-case / security pass (lenses 1, 2, 4) and keep your
-own agents for the unique lenses: spec compliance, diagrams, input validation, and
-stack-specific quality. Merge its output like any lens's findings. It stays
-report-only: **never pass `--comment`, `--fix` or `--post`**, and don't pick the
-`max` or `ultra` level unless the user asked for it.
+**Built-in `/code-review` (optional).** When it is available, you MAY use it in
+place of agents A and B (the generic correctness / edge-case / security pass)
+and keep your own agents for the rest. Run it on the PR: pass the PR number as
+its target. It stays report-only: **never pass `--comment`, `--fix` or
+`--post`**, and don't pick the `max` or `ultra` level unless the user asked for
+it. It may start its own subagents, which this skill's cap does not control, so
+prefer your own agents A and B when the budget is tight. Normalize its output
+before the merge: map each finding to a
+`severity | file:line | problem | suggested fix` row, keep its severity when it
+gives one, and make a correctness finding with no severity **Should fix**. Its
+findings then go through the checkers like any lens's.
 
-## Aggregating the findings
+## Merge, then re-check each finding
 
-When the agents return, **you** (the orchestrator) merge their outputs — the
+When the lens agents return, **you** (the orchestrator) merge their outputs — the
 sub-agents never report to the user directly. Dedupe overlapping findings (two
-lenses often flag the same line), drop anything that's clearly wrong on a second
-look, and resolve severity conflicts toward the higher one. Note in passing if a
-lens came back empty — silence is a signal, not a gap to hide.
+lenses often flag the same line) and resolve severity conflicts toward the higher
+one. Note in passing if a lens came back empty — silence is a signal, not a gap
+to hide.
 
-Then output in chat. Group by severity, most serious first. One finding per line
-where you can, each anchored to `file:line` so it's clickable:
+Then **re-check**. Don't trust a finding because a lens agent wrote it, and
+don't drop one on your own second look either. Give every **Blocking** and
+**Should fix** finding to a separate read-only **checker** agent:
+
+- **One checker per file**, all in a single message so they run in parallel.
+- The checker gets the PR title and body, `$base` and `$head`, the file and its
+  diff hunk, and each finding's claim and `file:line`. It does **not** get the
+  lens agent's reasoning or the severity.
+- It returns, per finding: `CONFIRMED`, `REFUTED` or `UNSURE`; `INTRODUCED`,
+  `PRE-EXISTING` or `UNKNOWN` (checked with `git diff $base...$head`,
+  `git blame $head`, and `git show $base:<path>`); a 0–100 confidence; and
+  `file:line` evidence.
+- Nits and open questions get no checker. They stay `UNCHECKED`, and you score
+  them yourself.
+- More findings than the budget allows → check the files with the most severe
+  findings first. The rest stay `UNCHECKED`; name them in the report.
+
+Then apply the results:
+
+- `REFUTED` → drop it, and list it in one "Dropped after re-checking" line.
+- `PRE-EXISTING` → move it to **Pre-existing (propose a follow-up)**. It is not a
+  finding of this PR.
+- `UNKNOWN` scope counts as `INTRODUCED`.
+- the rest → keep it with the checker's confidence, verdict and evidence.
+
+Every finding is now a seven-field row:
+`severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
+
+The checker prompt, the confidence scale, the grouping rules and the filter
+table are in `references/verification.md`. Read it before you start the
+checkers.
+
+## The report
+
+Output in chat. Start with one line of counts, then group by severity, most
+serious first. Each finding is one line holding its seven-field row, anchored to
+`file:line` so it's clickable:
 
 ```
+Re-checked 8 of 10 blocking and should-fix findings with 4 checkers. Showing confidence 80 or more.
 ### Blocking
-- src/lib/session.ts:142 — resume() divides by `total` without guarding 0. Guard it.
+- Blocking | src/lib/session.ts:142 | resume() divides by `total` without guarding 0 | return early when total is 0 | 95 | CONFIRMED | src/lib/session.ts:138: no zero check before the division
 ### Should fix
-- src/components/Timer.tsx:88 — interval isn't cleared on unmount; leaks a timer.
+- Should fix | src/components/Timer.tsx:88 | interval isn't cleared on unmount; leaks a timer | clear it in the effect cleanup | 85 | CONFIRMED | src/components/Timer.tsx:80: the useEffect returns no cleanup
+- Should fix | src/lib/c.ts:9 | the retry loop has no upper bound | cap it at 3 attempts | 80 | UNCHECKED | src/lib/c.ts:9: while (true) with no counter
 ### Nits
-- src/lib/storage.ts:30 — `cfg` reads clearer as `config`.
+- Nit | src/lib/storage.ts:30 | `cfg` reads clearer as `config` | rename | 90 | UNCHECKED | src/lib/storage.ts:30
 ### Open questions / coverage
-- No test covers the partial-failure path in importSession(). Intentional?
+- Open question | src/lib/import.ts:40 | no test covers the partial-failure path in importSession(). Intentional? | add a test | 80 | UNCHECKED | src/lib/import.test.ts: no partial-failure case
+### Pre-existing (propose a follow-up)
+- Should fix | src/lib/api.ts:55 | retry ignores 429 | honour Retry-After | 85 | CONFIRMED | src/lib/api.ts:55 is the same on main (blame 3f2a1c0)
+Dropped after re-checking (2): src/a.ts:12 — guarded at src/a.ts:8; src/b.ts:40 — the rule is in docs/CLAUDE.md, not on this path.
+Not shown: 3 at 50–79 (run with `all`), including Blocking src/e.ts:20; 1 below 50.
+Not re-checked (over the agent budget): src/lib/c.ts:9, src/d.ts:77.
 ```
 
 Severity buckets: **Blocking** (correctness/security/regression — would break prod
 or callers), **Should fix** (real but not release-stopping), **Nits** (cosmetic),
-**Open questions / coverage** (things to confirm, missing tests). Drop empty ones.
+**Open questions / coverage** (things to confirm, missing tests). With `all`, add
+**Lower confidence (50–79)** after them, with the same line format, and name
+every finding below 50 by `file:line` in the "Not shown" line. Drop empty
+sections, but always print the counts line, and the "Dropped", "Not shown" and
+"Not re-checked" lines when their count is not zero. The "Not shown" line names
+**every hidden Blocking finding** by `file:line`, so a Blocking claim that
+scored under 80 never disappears from the decision to mark the PR ready.
+Pre-existing findings don't count toward Blocking or toward "is this PR ready".
 
 Then a one-paragraph **Overall**: is the change sound, what (if anything) blocks it,
 what you'd want before it's ready for human review. Be honest — if it's clean, say
@@ -168,10 +340,13 @@ so plainly; don't manufacture findings to look thorough.
 ## Guardrails
 
 - **Never post or mutate — orchestrator or sub-agent.** This skill ends at the chat
-  report. Every review agent is read-only too. If you (or any agent) catch yourself
-  reaching for `gh pr review`, `gh pr comment`, `gh api ... -X POST`, an `Edit`, or
-  any other write — stop. That's `pr-review`'s job, and only on explicit instruction.
-  Saying a PR looks good is not an approval; this skill never submits one.
+  report. Every review agent and every checker is read-only too. If you (or any
+  agent) catch yourself reaching for `gh pr review`, `gh pr comment`, `gh api ...
+  -X POST`, an `Edit`, or any other write — stop. That's `pr-review`'s job, and
+  only on explicit instruction. Saying a PR looks good is not an approval; this
+  skill never submits one.
+- **Nothing hidden.** A dropped, filtered or unchecked finding is counted in the
+  report, so the user can ask for it.
 <!-- shared:never-merge -->
 - **Never merge without explicit approval.** Merging is always a manual,
   user-approved action. Opening, reviewing, or fixing a PR never implies

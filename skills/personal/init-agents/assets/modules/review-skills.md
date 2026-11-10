@@ -8,7 +8,8 @@ skills relevant to its lens) and merge the results into one report.
 
 - **Before requesting human review — self-review (report-only).** Run the
   `self-review` skill on your own PR. It fans out the review agents, dedupes their
-  findings, and reports them **in chat only** — it never posts, edits, or merges.
+  findings, re-checks each serious one with a separate checker agent, scores its
+  confidence, and reports them **in chat only** — it never posts, edits, or merges.
   Fix what it surfaces before you hand the PR to a human. Treat a clean self-review
   as the bar for "ready for review", not a formality.
 - **When posting a review — pr-review.** Use the `pr-review` skill to post. It runs

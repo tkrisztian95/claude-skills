@@ -93,7 +93,9 @@ Notes on the branches:
   `/tkrisztian95-skills-setup` offers for `~/.claude/CLAUDE.md`. It is a rule,
   not a skill. Without it, ask for a plan yourself.
 - **Reviewing someone else's PR.** `pr-review` gets findings (through
-  `self-review`), shows them, and posts only what you approve. Before an
+  `self-review`, which re-checks each one and scores its confidence), drafts
+  comments only from re-checked findings at confidence 80 or more, shows them,
+  and posts only what you approve. Before an
   approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
   hard mode. You can also run the quiz first to read the PR.
 - **Start of day.** `wrap` is an end-of-session sweep. Run in a fresh session,
@@ -158,7 +160,7 @@ stateDiagram-v2
   end note
 ```
 
-`sonar-gate` works the same way on a PR that is already ready for review. `ship-stack` also drives the Draft to Self-review step.
+`sonar-gate` works the same way on a PR that is already ready for review. `ship-stack` also drives the Draft to Self-review step. `self-review` reviews drafts on purpose; it stops only on a closed or merged PR.
 
 The go-ahead points, and what holds each one:
 
@@ -257,6 +259,12 @@ reach `pr-quiz` through the same shared rule. `ship-stack` runs it after
 `disable-model-invocation`, so only you can start it. Every other skill can
 also start from its description, when what you say matches it.
 
+`self-review` also starts its own read-only agents, which are not skills and are
+not drawn here: a skip check, one agent per review lens, and one checker agent
+per file that re-checks each blocking and should-fix finding. The whole run
+uses at most 10 lens and checker agents. Its report counts what it dropped,
+filtered or could not re-check.
+
 **What the consent gate covers, when it is on.** It reads Bash commands and MCP
 tool names, not skills, so it covers any skill that runs these:
 
@@ -280,6 +288,7 @@ The calls, with their source:
 | `ship-stack` | tracker | before merge: post-merge checks into the ticket, on your yes; after merge: ticket moves, on your yes | ship-stack step 3 and step 5 |
 | `pr-review` | `self-review` | when there are no findings yet | `pr-review` "Getting the findings" |
 | `self-review` | `pr-review` | only when you want findings posted | `self-review` guardrails |
+| `self-review` | built-in `/code-review` (external) | optional, for the generic correctness, edge-case and security pass; report-only, and its findings are re-checked like any lens's | `self-review` "Built-in `/code-review`" |
 | `open-pr` | `pre-mortem` | suggested for a risky change | `open-pr` "Monitoring and alerts" |
 | `open-pr` | tracker | post-merge checks go to the configured tracker, GitHub issues by default | `open-pr` "Post-merge checks get tracked" |
 | `pre-mortem` | `jira` | reads the release epic, if there is one | `pre-mortem` step 1 |
@@ -315,8 +324,8 @@ review-reply gate is part of the skill, so it works for both installs.
 | "address the review comments" | `address-review` | fixes on a hunch, pre-existing bugs folded in, replies without evidence, replies posted without your OK | ledger in `~/.claude/review-ledger/`, or `CLAUDE_REVIEW_LEDGER_DIR` |
 | "create a Jira bug for X", "move PROJ-12 to Done" | `jira` | Markdown in Jira fields, writes to read-only projects, a guessed project | `JIRA_SITE`, `JIRA_USER_EMAIL`, `JIRA_API_TOKEN`; `.claude/jira.md` |
 | "quiz me on this PR" | `pr-quiz` | marking ready or approving without understanding the change | `~/.claude/pr-quiz.json`, `<repo>/.claude/pr-quiz.json`, `PR_QUIZ_MODE`; `SESSION_RETRO_DIR` moves the log |
-| "review this PR" | `pr-review` | posting before you see it, comments without attribution, threads nobody follows | none; needs `gh` |
-| "self review", "review my PR but don't comment" | `self-review` | asking humans to review an unreviewed PR | none; needs `gh` |
+| "review this PR" | `pr-review` | posting before you see it, comments without attribution, comments drafted from unchecked findings, threads nobody follows | none; needs `gh` |
+| "self review", "review my PR but don't comment", "/self-review 123 all" | `self-review` | asking humans to review an unreviewed PR, false positives that a second agent would refute | none; needs `gh`. `all` adds findings at confidence 50–79 |
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks | none |
 | "ship it", "it's merged, clean up" | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
