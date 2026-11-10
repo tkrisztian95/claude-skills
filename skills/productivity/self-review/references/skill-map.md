@@ -17,9 +17,10 @@ Load only what's installed and relevant; don't force-load everything. Common map
 - **History lens** → none needed; it reads `git log` and `git show`. Use repo
   code-intelligence, if present, to find other callers of the code a fix
   guarded.
-- **Checkers** → load the same skill as the lens the finding came from, if the
-  claim depends on it (e.g. `security-review` for an authz claim). Do not tell
-  the checker which lens that was.
+- **Checkers** → load skills by the topic of the claim, not by the lens that
+  found it: `security-review` for an authz or injection claim, a framework skill
+  for a framework-specific claim, a schema skill for a migration claim. Do not
+  tell the checker which lens found it.
 - **Tests lens** → any project testing skill; otherwise review coverage directly.
 - **Unsure what exists** → use `find-skills` to discover an installed skill for the
   lens before falling back to a from-scratch review.

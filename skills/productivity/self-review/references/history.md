@@ -2,10 +2,12 @@
 
 A bug that was fixed once can come back. This lens reads the recent history of
 the files the PR touches and checks that the change does not undo an earlier
-fix. Triage runs it only when a touched file has a recent fix or revert:
+fix. Triage runs it only when a touched file has a recent fix or revert on the
+base branch. `$base` and `$head` are the pinned refs from SKILL.md ("Pin the
+base and the head"); reading `$base` keeps the PR's own commits out:
 
 ```bash
-git log --oneline -n 20 -- <file> | grep -iwE 'fix(es|ed)?|hotfix|revert(s|ed)?|bug'
+git log --no-merges --oneline -n 20 "$base" -- <file> | grep -iwE 'fix(es|ed|ing)?|bugfix(es)?|hotfix(es)?|revert(s|ed)?|bugs?'
 ```
 
 Give the agent the matching commits per file. Have it:
@@ -13,7 +15,8 @@ Give the agent the matching commits per file. Have it:
 1. **Read each fix.** `git show <sha> -- <file>` for the matching commits. Note
    what the fix changed: a guard, an ordering, a timeout, a default, a removed
    call, a test it added.
-2. **Compare with the diff.** Flag a change that:
+2. **Compare with the diff** (`git diff $base...$head -- <file>`; read the PR's
+   version with `git show $head:<file>`). Flag a change that:
    - removes or weakens that guard, or restores the code the fix replaced;
    - reorders what the fix ordered, or changes a value it chose on purpose;
    - deletes or loosens the test that the fix added;

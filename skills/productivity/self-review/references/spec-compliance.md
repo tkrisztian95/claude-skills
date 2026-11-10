@@ -30,6 +30,16 @@ reviews the diff against its **governing spec**, not against itself. Have the ag
 5. **Flag undocumented behaviour.** A behaviour change with no requirement backing
    it (a new side effect, a widened scope, a changed default) is a finding even if
    the code is correct. The spec should record it.
+6. **Check that docs match the code.** For each changed doc (README, `docs/**`,
+   changelog, code comment), check every concrete claim it makes against the code
+   at `$head`: command names, flags, options, defaults, file paths, config keys,
+   output and examples. A claim the code contradicts is a finding. Cite the
+   `doc-file:line` and the `code-file:line`. On a docs-only PR this is the main
+   check.
+
+Read every file at the PR head. When the working tree is not at `$head` (see
+SKILL.md, "Pin the base and the head"), use `git show $head:<path>` and
+`git grep <pattern> $head`, not the files on disk.
 
 ## CLAUDE.md and AGENTS.md compliance
 
@@ -39,15 +49,21 @@ The repo's agent guidance files are rules too. Check them in the same lens:
    root down to that file's directory and collect every `CLAUDE.md` and
    `AGENTS.md` on the way. A file in `src/api/` is governed by `./CLAUDE.md`,
    `./src/CLAUDE.md` and `./src/api/CLAUDE.md` (and the `AGENTS.md` siblings),
-   not by `./docs/CLAUDE.md`. Read them at the PR head. Triage may hand you the
-   list already. Only files in the repo count: a reviewer's personal
+   not by `./docs/CLAUDE.md`. Read them at the PR head
+   (`git show $head:<path>`). Triage may hand you the list already. Only files in the repo count: a reviewer's personal
    `~/.claude/CLAUDE.md` is not a rule of this repo.
 
+   It checks the files in the `$head` commit, not on disk, so it works when the
+   PR is not checked out:
+
    ```bash
-   git diff --name-only <base>...HEAD | while IFS= read -r f; do
+   git diff --name-only "$base...$head" | while IFS= read -r f; do
      d=$(dirname "$f")
      while :; do
-       for g in CLAUDE.md AGENTS.md; do [ -f "$d/$g" ] && echo "$f <- $d/$g"; done
+       for g in CLAUDE.md AGENTS.md; do
+         p="$d/$g"; [ "$d" = . ] && p="$g"
+         git cat-file -e "$head:$p" 2>/dev/null && echo "$f <- $p"
+       done
        [ "$d" = . ] && break
        d=$(dirname "$d")
      done
