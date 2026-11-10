@@ -2,8 +2,12 @@
 name: open-pr
 description: >-
   Open a pull request with `gh` — push the branch, write a clear title and body
-  (summary, changes, diagram, test plan, attribution footer), and open it as a
-  draft by default. Use whenever the user wants to open, create, raise, submit,
+  (summary, changes, diagram, monitoring and alerts, test plan, attribution
+  footer), and open it as a draft by default. Assigns the author and requests
+  reviewers from config or CODEOWNERS (skipped on your own personal repo), drafts
+  a follow-up issue for every test-plan item that can only be checked after
+  merge or deploy, and rebases a branch that is behind its base instead of
+  merging the base in. Use whenever the user wants to open, create, raise, submit,
   or "put up" a PR, or says "open a PR for this", "gh pr create", "make a pull
   request". Headline rule: never let a bare `#N` in the body auto-link to an
   unrelated PR/issue — use `#N` only for a genuine cross-reference, otherwise
@@ -52,9 +56,28 @@ it when you mean it.
 1. **Branch.** Don't open a PR from the default branch. If on `main`/`master`,
    create a branch first. Confirm what's committed: `git status`, `git log
    <base>..HEAD --oneline`.
-2. **Push.** `git push -u origin HEAD` so the branch exists on the remote.
-3. **Base.** Default base is the repo's default branch (usually `main`). Confirm
+2. **Base.** Default base is the repo's default branch (usually `main`). Confirm
    if the repo uses a different integration branch.
+3. **Up to date with the base.** `git fetch origin`, then
+   `git rev-list --count HEAD..origin/<base>`. If the branch is behind, rebase
+   it onto the base before you open the PR (rule below). If the rebase
+   conflicts, stop, run `git rebase --abort` unless the user wants to resolve it
+   now, and report the files in conflict.
+4. **Push.** `git push -u origin HEAD` so the branch exists on the remote. A
+   branch that was pushed before and then rebased needs the confirmed
+   `--force-with-lease` push below.
+
+Every branch update follows one rule:
+
+<!-- shared:rebase-not-merge -->
+- **Rebase onto the base, never merge it in.** When a branch is behind its
+  base, update it with `git fetch origin` and `git rebase origin/<base>`.
+  Never run `git merge <base>`, `git merge origin/<base>` or a plain
+  `git pull` of the base into a feature branch. A rebased branch that is
+  already on the remote needs `git push --force-with-lease`. Before each such
+  push, name the branch and the commits it replaces, and wait for an explicit
+  yes. A yes covers that one push only. Never use plain `--force`.
+<!-- /shared:rebase-not-merge -->
 
 ## Writing the PR
 
@@ -74,8 +97,11 @@ Structure:
   the browser" below. Otherwise leave the slot for the author to fill. Never
   invent an image URL. If the change has no UI surface (refactor, build/CI,
   docs-only), write `N/A — <reason>`.
+- **Monitoring and alerts** — required; see "Monitoring and alerts" below.
 - **Test plan** — how it was/should be verified. Use `- [ ]` checkboxes only for
-  things genuinely meant to be tracked; otherwise plain bullets.
+  things genuinely meant to be tracked; otherwise plain bullets. An item that
+  can only be verified after merge or deploy links its follow-up issue; see
+  "Post-merge checks get a follow-up issue" below.
 - **Footer** — the body ends with
   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Don't add
   the user's `@`-handle; the PR is already opened under their account.
@@ -87,6 +113,53 @@ in `CONTRIBUTING.md` / `AGENTS.md` / `CLAUDE.md`), that template wins: keep its
 headings in its order. Put the diagram under the template's closest section
 (usually Summary or Changes) as a `### Diagram` subsection instead of adding a
 new top-level heading.
+
+## Monitoring and alerts
+
+Plan for the change to fail somewhere (Murphy's law). The reviewer should see
+how that failure would be noticed, not find out from a user. Keep the section
+short, two to five bullets:
+
+- **Noticed by** — which logs, metrics, error-tracker events or dashboards would
+  show this change failing. Name them; "check the logs" is not an answer.
+- **Alerts** — which existing alerts cover it, and which must be created. An
+  alert that must exist but is not part of this PR is a post-merge item: it gets
+  a follow-up issue like any other (see below).
+- **First move** — rollback, revert, feature flag off, or a manual fix.
+
+A change with no runtime surface writes `n/a — <reason>`, for example
+`n/a — docs only, nothing runs` or `n/a — CI config; a failure shows as a red
+check`. Tooling, tests and docs PRs usually qualify. For a risky change (data
+migration, auth, payments, a new external dependency, a wide rollout), suggest
+running the `pre-mortem` skill (if installed) first and link its report.
+
+## Post-merge checks get a follow-up issue
+
+Some test-plan items can only be verified after the PR is merged or deployed:
+a check in staging or production, a metric after rollout, a scheduled job's
+next run, a live run of a tool on a real repo. An unticked box on a merged PR
+is forgotten. So each such item comes with a follow-up issue, and stays in the
+backlog even if the box is never ticked:
+
+1. **Spot them** while writing the test plan: anything that cannot be checked
+   before merge.
+2. **Draft the issues.** One per item, or one for a few related items: a title,
+   what to verify, how, where, and what "done" looks like. Show the drafts
+   together with the PR draft.
+3. **Create them only after the user's OK.** Use the repo's tracker: GitHub
+   issues by default (`gh issue create --title … --body-file …`), or the tracker
+   the repo is configured for (a `.claude/` config such as `.claude/jira.md`, a
+   rule in `CONTRIBUTING.md` / `AGENTS.md`, ticket keys in branch names), through
+   its skill or CLI. Search for an existing issue first
+   (`gh issue list --state open --search "<words>"`).
+4. **Link both ways.** Create the PR first, then the issues with the PR URL in
+   their body, then add each issue to its test-plan item with the safe-edit flow
+   in "Updating an existing PR body":
+   `- [ ] Verify the nightly sync in production — follow-up #123`. That `#123`
+   is a real cross-reference, so it may auto-link. A tracker key or URL works the
+   same way.
+5. **If the user declines** an issue, keep the item and say in your report that
+   it has no follow-up.
 
 ## Diagrams for structural changes
 
@@ -172,18 +245,41 @@ this request ("open it ready for review", "not a draft"). Never run `gh pr ready
 (or flip the draft state any other way) unless the user explicitly asks; a green
 CI run or "looks good" is not that ask.
 
+### Assignee and reviewers
+
+A PR with no owner and no reviewer sits. Set both, unless the repo is the
+user's own:
+
+1. **Own repo: skip both.** Compare `gh repo view --json owner --jq .owner.login`
+   with `gh api user --jq .login`. If they match, the user is the only owner and
+   reviewer: set no assignee, request no reviewers, and say so in one line.
+2. **Assignee.** The PR author: `--assignee @me`.
+3. **Reviewers.** Take them from, in this order: the repo's config (a `.claude/`
+   file, or a `CONTRIBUTING.md` / `AGENTS.md` rule that names default
+   reviewers), then `CODEOWNERS` (`.github/CODEOWNERS`, `CODEOWNERS` or
+   `docs/CODEOWNERS`) for the changed files, else ask the user. Drop the author.
+   **Never guess a reviewer** from `git log`, names in the code, or chat.
+   A review request notifies people, so show the list with the PR draft and
+   wait for the user's OK when they did not name the reviewers themselves.
+   GitHub requests code owners by itself when a PR leaves draft; list them, but
+   do not request them twice.
+
+### Create
+
 Pass the body via a file or heredoc (avoids shell-escaping the markdown):
 
 ```bash
 gh pr create --draft --base main --head "$(git branch --show-current)" \
-  --title "feat(x): …" --body-file /tmp/pr-body.md
+  --title "feat(x): …" --body-file /tmp/pr-body.md \
+  --assignee @me --reviewer <login>,<org/team-slug>   # omit both on your own repo
 ```
 
 Or `--body "$(cat <<'EOF' … EOF)"`. Add `--web` to open it in the browser for
 final review.
 
 Return the PR URL and say it is a draft, with the command to mark it ready:
-`gh pr ready <n>`.
+`gh pr ready <n>`. Then create the approved follow-up issues and link them (see
+"Post-merge checks get a follow-up issue").
 
 ## Adding a screenshot through the browser
 
@@ -235,7 +331,8 @@ When editing, **preserve**:
   URL under `## Screenshot` (or anywhere). These were uploaded by the author and
   cannot be regenerated; keep them verbatim, including the surrounding `<img>` /
   `![]()` markup.
-- **Checkbox progress** — the `[x]`/`[ ]` state in `## Test plan`.
+- **Checkbox progress** — the `[x]`/`[ ]` state in `## Test plan`, and the
+  follow-up issue link on each post-merge item.
 - **Footer references** — any auto-appended issue/tracker links.
 
 **Keep the diagram in sync.** When new commits change the schema, the data flow
@@ -255,5 +352,8 @@ is author-added, leave it.
   good". Merge only on a clear instruction to merge this PR now, such as "merge
   it". This holds in auto/bypass permission modes and in background jobs too.
 <!-- /shared:never-merge -->
+- **Branch falls behind the base** while the PR is open: rebase it, as in
+  "Before opening". Never merge the base into it, and push only with a
+  confirmed `--force-with-lease`.
 - For reviewing the PR and following up on comments, that's the `pr-review`
   skill's job.
