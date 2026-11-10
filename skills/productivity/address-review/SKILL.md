@@ -8,7 +8,9 @@ description: >-
   the PR cannot work without the fix. Keeps a per-PR ledger of claim → probe →
   verdict → scope → fix/follow-up, and turns on a PreToolUse hook when invoked
   that blocks replying to or resolving a review thread until its ledger record
-  holds the evidence. Use whenever someone else's feedback lands on a PR you are
+  holds the evidence. Drafts every thread reply as one batch and posts or
+  resolves nothing until the user names the action ("post the replies"); a bare
+  "ok" is not enough. Use whenever someone else's feedback lands on a PR you are
   working on — a human reviewer, Copilot, CodeRabbit, another agent — e.g.
   "address the review comments", "fix Copilot's feedback", "reply to the review
   threads", "resolve the PR feedback", "the reviewer says X is broken", "go
@@ -42,8 +44,18 @@ added them. So:
   without it.
 - **Write it down.** Every thread gets a ledger record. The record is what you
   report from, reply from, and what the gate checks.
+- **Draft, then post on the user's word.** Replies and resolves go out under
+  the user's name. Show them as one batch and post only after the user names
+  the action (step 7).
 
 Guardrails that apply whenever you post on the user's behalf:
+
+- **Show before posting.** Never reply to or resolve a review thread until the
+  user has seen the exact reply and explicitly named the action: "post",
+  "reply", "resolve", "post the replies", or a subset such as "post 1, 3".
+  A bare "ok", "yes", "do it" or "continue" is not approval to post. Neither is
+  the request that started this skill, an auto/bypass permission mode, or a
+  background job. The review-reply gate checks evidence, not this approval.
 
 <!-- shared:attribution -->
 - **Attribution.** Every comment posted under the user's account says it was
@@ -179,7 +191,8 @@ Before changing any code, show the user the full table:
 
 Then proceed with `introduced` fixes, and **wait for the user** on:
 `needs-discussion` items, every `pre-existing-*` decision, and before creating
-any ticket or follow-up PR (that is outward-facing).
+any ticket or follow-up PR (that is outward-facing). Thread replies and
+resolves wait too: they go out only through the approval in step 7.
 
 ## 5. Fix with red → green, plus the inverse
 
@@ -209,9 +222,59 @@ ticket, or a separate PR on its own branch), check for an existing one first,
 and put its link in `Follow-up`. Include the probe so the next person starts
 from evidence.
 
-## 7. Reply and resolve
+## 7. Draft the replies, get approval, then post
 
-Build every reply from the ledger record — it quotes the probe and result.
+Replies and resolves go out under the user's name, so they wait for the
+user's explicit word. Pushing fixes to the PR branch (step 5) does not wait;
+posting does.
+
+**Draft.** After the fixes are pushed, build every reply from its ledger
+record — it quotes the probe and result. Pick the wording and the
+resolve-or-leave-open call from the outcome list below.
+
+**Show one batch.** Show all the drafts together, numbered, then stop. Per
+thread:
+
+- the thread link, or `path:line`;
+- the reviewer;
+- the verdict (and scope, for `real`);
+- the **exact reply body** you would post, with or without the footer per the
+  rules below, so the user approves the words, not a paraphrase;
+- whether it will be **resolved** or **left open**.
+
+End with one question that names the action, for example: "Post these 4
+replies and resolve 3 threads? You can also post a subset ('post 1, 3'), or
+reply without resolving." Then wait. In a background job, end the turn with
+the batch and the question; do not post and report afterwards.
+
+**Read the answer.** Post only when the user's message explicitly names the
+action:
+
+- "post", "reply", "post the replies", "resolve", "post and resolve" —
+  everything in the batch as shown, including the resolves it listed.
+  Resolving is outward too; the batch showed which threads it resolves, so the
+  same approval covers them;
+- a subset — "post 1, 3", "post all but 2" — only those items;
+- replies but not resolves — "reply but don't resolve", "post, leave them
+  open" — reply only, and leave every thread open;
+- edits ("reword 2", "drop the second sentence in 3") — update the draft,
+  re-show only the changed items, and wait again.
+
+A bare "ok", "yes", "do it", "go ahead" or "continue" does **not** name the
+action. Don't post. Ask once more and name it: "Post these 4 replies and
+resolve 3 threads?" A "yes" to that question counts, because the question
+named the action. Never post an item the user has not seen in its final words,
+and never add a reply at posting time without showing it first.
+
+**Record the approval.** Right after an item posts, add a `Posted:` line to
+its ledger record with the time, what went out, and the user's exact words:
+`- Posted: 2026-11-10T14:03Z, reply + resolve, approved by "post 1, 3"`. For
+an item that does not go out (left out of the subset, held, the user said no,
+or the post failed), write `- Not posted: <reason>` instead. If the user
+approved the reply but not the resolve, say so: `- Posted: <time>, reply only
+(resolve not approved), approved by "reply, don't resolve"`.
+
+**Post.** Use the GraphQL thread mutations:
 
 ```bash
 # Reply — keep the PRRT_ id literally in the command so the gate can check it
@@ -224,8 +287,11 @@ gh api graphql -f threadId=PRRT_xxx -f query='
 mutation($threadId:ID!){ resolveReviewThread(input:{threadId:$threadId}){ thread{ isResolved } } }'
 ```
 
-Use the GraphQL thread mutations (the REST `/replies` route 404s in some setups
-and has no thread id for the gate). What to say, by outcome:
+The REST `/replies` route 404s in some setups and has no thread id for the
+gate, so don't use it.
+
+What to draft, by outcome (the resolve calls below are what you propose in the
+batch; the user's approval decides what is posted):
 
 - **Fixed** (`introduced` / `pre-existing-required`): `Fixed in commit <full
   40-char sha>.` plus one line of evidence (`<test>` failed before, passes
@@ -241,8 +307,10 @@ and has no thread id for the gate). What to say, by outcome:
 ## 8. Report
 
 Tell the user, from the ledger: per thread the verdict, scope, the probe and
-its before/after result, the fix SHA or follow-up link, and what was posted.
-Never report "fixed" or "not an issue" without the probe behind it.
+its before/after result, the fix SHA or follow-up link, and what was posted
+with the approval it was posted on (`Posted:`), or why it wasn't
+(`Not posted:`). Never report "fixed" or "not an issue" without the probe
+behind it.
 
 ## The review-reply gate (on while the skill runs)
 
@@ -264,6 +332,10 @@ It also blocks the REST `/replies` route and `addPullRequestReviewComment(inRepl
 which bypass thread ids. Empty values and placeholders (`TODO`, `TBD`, `?`,
 `n/a`, `<...>`) count as missing. It does not see GitHub MCP tools or top-level
 PR comments. Every other Bash command passes through untouched.
+
+The gate checks **evidence, not consent**. It does not read the `Posted:` /
+`Not posted:` lines, and a record that passes the gate is not approval to
+post. The approval in step 7 is what lets a reply or resolve go out.
 
 **On by default.** This skill's frontmatter registers the gate as a skill
 hook. Claude Code turns it on when the skill is invoked and keeps it on for
@@ -320,6 +392,9 @@ commands above against each install layout.
 | "While I'm here, I'll fix this old bug too" | Base-check it. Pre-existing → follow-up unless strictly required. |
 | "It's pre-existing, so not my problem" | It still gets a follow-up link. Nothing is dropped silently. |
 | "I'll fill the ledger after replying" | The gate exists because "after" doesn't happen. |
+| "The fixes are pushed and the replies are obvious, just post them" | Show the batch. Post only after the user names the action. |
+| "The user said 'ok', that's a go" | A bare "ok" doesn't name the action. Ask once: "Post these N replies and resolve M threads?" |
+| "The gate let it through, so I can post" | The gate checks evidence, not consent. |
 
 Credits: the validate-then-act ledger entry and evidence ordering are adapted
 from [`pr-review-address-feedback`](https://github.com/notque/vexjoy-agent)
