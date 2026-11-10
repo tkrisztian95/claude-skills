@@ -1,0 +1,168 @@
+---
+name: wrap
+description: >-
+  End-of-session / end-of-day finish-line sweep that reports every loose end and
+  proposes one fix for each, changing nothing until you approve. Checks your
+  open PRs across repos (stale drafts, merge conflicts, failing checks,
+  unresolved review threads, approved but unmerged), local git in the current
+  repo and its worktrees (unpushed or never-pushed branches, branches behind
+  their remote, worktrees and branches whose PR merged or closed, uncommitted
+  work, stashes), the current conversation (deferred "later" / "follow-up" /
+  TODO items with no ticket, steps handed to you that never happened, promised
+  ticket moves), and, when a Linear or Jira tool is available, tickets from
+  recently merged PRs that are not done. Outputs a numbered checklist (needs you
+  now / can close / FYI) and applies only the items you pick. Use when the user
+  says "/wrap", "wrap up", "let's wrap", "end of day", "before I log off", "what's
+  left open", "loose ends", "finish line", "what did I forget", "close the
+  loops", or "clean up before I stop" — even without the word "wrap". Not a
+  handoff note: `nightowl:roost` saves a summary to resume tomorrow, `wrap`
+  closes loops.
+allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py *)
+---
+
+# Wrap — close the loops before you log off
+
+Work gets started and not closed: drafts that sit for weeks, branches that
+conflict with main, worktrees nobody removes, "I'll do that later" with no
+ticket, a force-push handed to the user that never happened. `wrap` finds those
+and proposes one action per item. **It changes nothing on its own.**
+
+`nightowl:roost` (if installed) writes a handoff so tomorrow can resume.
+`wrap` closes loops so there is less to hand off. Run `wrap` first.
+
+## Ground rules
+
+- **Report first.** The scan is read-only. Every change (local or remote)
+  waits for the user to pick it from the list.
+- **Outward actions need their name.** Posting a comment, re-requesting review,
+  marking ready, closing a PR, pushing, or moving a ticket happens only when the
+  user names it ("close 4", "move ABC-12 to Done"). A blanket "yes" or "do all"
+  covers the **local** items only; ask again for the outward ones.
+- **No destructive shortcuts.** Use `git worktree remove` (no `--force`) and
+  `git branch -d` (not `-D`). Never `git stash drop`, `git branch -D`,
+  `--force` remove, or force-push unless the user names that exact command.
+  If `-d` refuses (common after a squash merge), report it and ask.
+- **Re-check before acting.** State moves between scan and action (another
+  session may be using a worktree). Re-run `git -C <path> status --porcelain`
+  and the unpushed check right before removing anything.
+<!-- shared:never-merge -->
+- **Never merge without explicit approval.** Merging is always a manual,
+  user-approved action. Opening, reviewing, or fixing a PR never implies
+  permission to merge, and neither does green CI, an approving review, or "looks
+  good". Merge only on a clear instruction to merge this PR now, such as "merge
+  it". This holds in auto/bypass permission modes and in background jobs too.
+<!-- /shared:never-merge -->
+<!-- shared:attribution -->
+- **Attribution.** Every comment posted under the user's account says it was
+  written by Claude Code: end it with the footer
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never add
+  the user's own @-handle — the comment is already posted under their account.
+  **Footer exception:** a reply that only confirms a fix to review feedback
+  ("Fixed in commit `<sha>` …") omits the footer — the SHA and reply context
+  already mark it as automated follow-up. Pushback, follow-up notes, and
+  questions keep it.
+<!-- /shared:attribution -->
+<!-- shared:auto-link -->
+- **`#N` and `@name` auto-link.** In GitHub markdown a bare `#` followed by a
+  number links to that issue/PR (`#2` → issue/PR 2), and a bare `@name` pings
+  that user. Write `#N` only for a genuine cross-reference. Otherwise word it
+  ("option 2"), escape it (`\#2`), or backtick it.
+<!-- /shared:auto-link -->
+
+## 1. Run the scanner
+
+From the repo the user is working in:
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py all
+```
+
+Keep this exact form, with a subcommand (`all`, `prs` or `local`): it matches
+the skill's `allowed-tools` rule, so it runs without a permission prompt.
+
+It prints JSON Lines, one record per finding, and takes 10–30 s with many PRs.
+Records: `status` (what ran, what was skipped and why), `pr` (your open PRs
+with flags), `merged_pr` (merged in the last 7 days, with ticket keys found in
+title/branch/body), `worktree`, `branch`, `stash`, `summary`. Items without
+flags are counted, not printed. Don't paste the raw JSON at the user.
+
+Options: `prs --here` (or `--repo OWNER/NAME`) limits PRs to one repo;
+`--draft-days N` (default 3), `--stale-days N` (default 14), `--merged-days N`
+(default 7); `--path DIR` scans another repo; `--fetch` runs `git fetch --all`
+first (updates remote-tracking refs, nothing else). If `last_fetch_hours` is
+over 12, say ahead/behind may be stale and offer a `--fetch` re-run.
+
+**Degrades, never fails:** no `gh` or not logged in gives a `status` record
+with `ok: false`; the local scan still runs, without PR state. Not in a git
+repo: the PR scan still runs. Report each skipped check in FYI with its reason.
+
+## 2. Scan this conversation for loose ends
+
+No script can see the transcript; you can, because you run inside the session.
+Read back over it (what is still in context) and list:
+
+- **Deferrals** — "later", "follow-up", "TODO", "next", "out of scope",
+  "separate PR", "remind me" — with no ticket, issue or PR created afterwards.
+- **Handoffs** — "you'll need to …", "run this yourself", "once you've pushed",
+  "after you approve" — where nothing later shows it happened (a command
+  output, the user saying "done", the scan showing the result).
+- **Promised ticket moves** — "I'll move X to In Review", "close the ticket once
+  merged" — not done.
+
+Only list items with no evidence of completion. Quote a few words so the user
+recognises it. If the context was compacted or `/wrap` opened the session, say
+the session scan is partial.
+
+## 3. Ticket drift (optional)
+
+Only when `merged_pr` records exist **and** a tracker tool is available. Detect;
+don't assume:
+
+- an MCP server whose tools read issues (names containing `linear`, `jira` or
+  `atlassian`; use ToolSearch if tools are deferred), or
+- a CLI on `PATH`: `acli` (Atlassian), `jira` (jira-cli), `linear`.
+
+Use whatever site/workspace that tool is already configured for. Never guess
+or hardcode one. Look up each key read-only (cap about 20). Flag tickets not
+in a done state (Jira status category "Done"; Linear state type `completed` or
+`canceled`). Keys the tracker doesn't know are regex noise; drop them silently.
+No tool found: one FYI line, "ticket drift not checked: no Linear/Jira tool".
+
+## 4. Present the checklist
+
+Group, number continuously, one proposed action per line. Collapse repeats
+("9 branches with merged PRs, all safe to delete: a, b, c …"). Aim for one
+screen.
+
+| Group | What goes there |
+|---|---|
+| **Needs you now** | PR `conflicting`, `checks_failing`, `changes_requested`, `unresolved_threads`, `approved_unmerged` (action: "ready for you to merge"; never merge). Branch `unpushed` with an open PR. `uncommitted` / `operation_in_progress` in a worktree. Session handoffs and deferrals. Ticket drift. |
+| **Can close** | Worktree with `removal.safe: true` (`git worktree remove <path>`, then `git branch -d <branch>`). `prunable` worktree (`git worktree prune`). Branch `pr_merged`/`pr_closed` with `deletion_safe: true`. `draft_stale` / `stale` PR (close, or mark ready and ping a reviewer). Old stashes (show `git stash show -p <ref>` first). |
+| **FYI** | `removal.safe: false` with its reasons. `behind_remote`, `behind_base`, `detached`, `no_commits_no_pr`, `never_pushed` with no PR. Skipped checks. |
+
+A worktree with `index_age_hours` under 1 is probably in use by another
+session: list it under FYI as "active", never as removable.
+
+```
+Wrap — <scope>, <date>
+
+Needs you now
+ 1. [PR] owner/repo#41 "Add X" — conflicts with main → rebase onto main, resolve
+ 2. [session] "you'll need to force-push feat/y" — not done → run it, or I can
+Can close
+ 3. [worktree] ../repo-feat-z — PR merged, clean → remove worktree + branch -d
+FYI
+ - ../repo-spike — 2 uncommitted files, PR closed; not removable as is
+ - ticket drift not checked: no Linear/Jira tool
+
+Which should I do? Numbers ("1, 3"), "all local", or "none".
+```
+
+## 5. Apply only what was picked
+
+Do the picked items one at a time, re-checking each first (ground rules). For
+fixes that are real work (resolving conflicts, addressing review), start the
+work or hand off to a matching skill if one is installed (for example
+`address-review`, `open-pr`). Finish with one line per item: done, refused
+(with git's message), or skipped. Then list what is still open, so a handoff
+can carry it.
