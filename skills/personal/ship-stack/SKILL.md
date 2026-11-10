@@ -269,7 +269,9 @@ Write temporary body files to the session scratchpad, not to the repo.
 
 1. **Self-review.** Run `self-review` on each PR, bottom first. Show the merged
    findings. If there are blocking findings, stop and ask whether to fix them
-   first. Self-review never posts, and neither does this step.
+   first. That includes a Blocking finding named in the report's "Not shown"
+   line: a low confidence score does not clear it. Self-review never posts,
+   and neither does this step.
 2. **Track post-merge checks.** Read each PR's `## Test plan`. For every
    unticked item that can only be verified after merge or deploy and has no
    tracking link (`#N`, a tracker key or a URL on the line), place it per the

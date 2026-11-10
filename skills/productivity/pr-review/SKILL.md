@@ -57,22 +57,28 @@ Four guardrails apply whenever you post on a PR:
 ## Getting the findings
 
 If you don't have findings yet, invoke the `self-review` skill (Skill tool) on
-the PR to produce them. It is the single home of the finding engine: triage, the
+the PR to produce them, **always with the `all` argument** (`<pr> all`), so you
+get every finding at 50 or more and apply the threshold yourself. It is the single home of the finding engine: triage, the
 parallel read-only lens agents (spec compliance, diagrams, input validation and
 the rest), skills per lens, the merge, and the re-check by a separate checker
 agent. Don't re-run the fan-out yourself. Take its findings, including any draft
 diagrams, to the approval gate below. `self-review` stops at a chat report; this
 skill goes on to post (after approval) and track.
 
-Each `self-review` finding is a six-field row:
-`severity | file:line | problem | suggested fix | confidence | verdict`.
-`confidence` is 0–100 and `verdict` is `CONFIRMED`, `UNSURE` or `UNCHECKED`
-(refuted findings are already dropped). Decide what to draft from those fields:
+Each `self-review` finding is one report line holding a seven-field row:
+`severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
+`confidence` is an integer 0–100, `verdict` is `CONFIRMED`, `UNSURE` or
+`UNCHECKED` (refuted findings are already dropped), and `evidence` cites
+`file:line`. Decide what to draft from those fields:
 
 - **Draft a comment** only for a finding with confidence **80 or more** (or the
   threshold the user chose, such as "include 50 and up") and verdict
-  `CONFIRMED` or `UNSURE`. Pass `all` to `self-review` when the user wants the
-  lower-confidence findings too.
+  `CONFIRMED` or `UNSURE`. A threshold below 50 is not available: `self-review`
+  names those findings only by `file:line`, in its "Not shown" line. If the
+  user wants one of them, re-check it first.
+- **Hidden Blocking findings.** The "Not shown" line names every Blocking
+  finding under the threshold. Show each one at the gate, so the user can
+  decide.
 - **Don't draft** a comment for an `UNCHECKED` finding (nits, open questions,
   findings over the agent budget) or for one below the threshold. List each in
   the "left out" line at the gate; draft it only if the user picks it.
@@ -100,8 +106,8 @@ Show, for each finding:
 
 - severity (blocker / should-fix / nit) and `file:line`;
 - confidence and verdict, from the finding row;
-- the problem and the evidence (the checker's `file:line` evidence, or the
-  trace, test or probe that confirmed it);
+- the problem and the evidence (the row's `evidence` field, or the trace,
+  test or probe that confirmed it);
 - the **exact comment text** you would post, including any `suggestion` block
   and the attribution footer, so the user approves the words, not a paraphrase.
 
