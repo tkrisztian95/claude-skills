@@ -56,7 +56,7 @@ class QuizGated(unittest.TestCase):
         self.assertEqual(extract.quiz_gated("gh pr view 7"), [])
 
 
-def entry(ts, result, pr=7, repo="octo/demo", mode="soft", missed=(), secs=30, **kw):
+def entry(ts, result, pr=7, repo="octo/demo", mode="soft", missed=(), secs: "int | None" = 30, **kw):
     return dict(ts=ts, repo=repo, pr=pr, head_sha="a" * 40, mode=mode, kind="author", result=result,
                 rounds=1, missed=list(missed), answer_seconds=secs, **kw)
 

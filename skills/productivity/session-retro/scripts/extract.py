@@ -33,6 +33,7 @@ import statistics
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 try:
     from zoneinfo import ZoneInfo
@@ -178,7 +179,7 @@ def read_quiz_log(retro_dir):
 QUIZ_CATEGORIES = ("behaviour", "scope-risk", "decisions", "verification")
 
 
-def quiz_stats(entries, gated, cutoff):
+def quiz_stats(entries, gated, cutoff) -> "dict[str, Any]":
     """Window stats from the pr-quiz log, plus ready/approve actions with no quiz pass before them.
 
     gated: [{ts, action, repo, pr, title}] from the transcripts.
