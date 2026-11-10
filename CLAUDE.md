@@ -52,3 +52,11 @@ in `.claude-plugin/plugin.json` and the README table (link the skill name to its
 
 After any change, `./scripts/link-skills.sh` re-symlinks every skill into
 `~/.claude/skills` for local testing; `./scripts/list-skills.sh` lists them.
+
+## A how-question gets a plan first
+
+When asked how something could, should or would be done, answer with a plan
+(what changes, where, in what order) and a question about what to build, then
+stop. Create no branches, files, PRs or other outward actions until approved,
+even if the same message also asks to build. A direct "do it" / "build X" is
+not a how-question.
