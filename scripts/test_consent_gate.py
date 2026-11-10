@@ -355,12 +355,12 @@ class HookWiringTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_hook(self, command, payload, enabled):
+    def run_hook(self, command, payload, enabled, root=ROOT):
         env = {k: v for k, v in os.environ.items() if k != "TKRISZTIAN95_CONSENT_GATE"}
-        env["CLAUDE_PLUGIN_ROOT"] = ROOT
+        env["CLAUDE_PLUGIN_ROOT"] = root
         if enabled:
             env["TKRISZTIAN95_CONSENT_GATE"] = "1"
-        command = command.replace("${CLAUDE_PLUGIN_ROOT}", ROOT)
+        command = command.replace("${CLAUDE_PLUGIN_ROOT}", root)
         payload = dict(payload, transcript_path=self.transcript)
         return subprocess.run(["sh", "-c", command], input=json.dumps(payload), capture_output=True, text=True,
                               env=env, timeout=30)
@@ -376,6 +376,21 @@ class HookWiringTest(unittest.TestCase):
                     payload = payloads[group["matcher"]]
                     self.assertEqual(self.run_hook(hook["command"], payload, enabled=False).returncode, 0)
                     self.assertEqual(self.run_hook(hook["command"], payload, enabled=True).returncode, 2)
+
+    def test_missing_script_fails_open_and_says_so(self):
+        # Exit 2 would block every call; a missing script must be a non-blocking
+        # error (exit 1) whose first stderr line tells the user the gate is off.
+        missing = os.path.join(self.tmp.name, "no-such-plugin")
+        payloads = {"Bash": bash("gh pr merge 3"), "mcp__.*": mcp("mcp__linear__save_comment")}
+        for group in self.groups:
+            for hook in group["hooks"]:
+                with self.subTest(matcher=group["matcher"]):
+                    proc = self.run_hook(hook["command"], payloads[group["matcher"]], enabled=True, root=missing)
+                    self.assertEqual(proc.returncode, 1)
+                    self.assertTrue(proc.stderr.startswith("consent gate: script not found at "), proc.stderr)
+                    self.assertIn("gate is OFF", proc.stderr.splitlines()[0])
+                    proc = self.run_hook(hook["command"], payloads[group["matcher"]], enabled=False, root=missing)
+                    self.assertEqual(proc.returncode, 0)
 
 
 if __name__ == "__main__":
