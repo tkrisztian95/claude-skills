@@ -342,9 +342,7 @@ class GateTest(unittest.TestCase):
         self.assertIn("hard: base mode is hard (PR_QUIZ_MODE=hard)", proc.stderr)
 
     def test_block_survives_a_failing_mode_lookup(self):
-        self.e.answer(status=NO_ENTRY, mode={"error": "gh_failed", "message": "x"}, exit=0)
-        spec = {"status": NO_ENTRY, "mode": "not json"}
-        self.e.answer(**spec)
+        self.e.answer(status=NO_ENTRY, mode="not json")
         proc = self.e.run(bash("gh pr ready 12 -R o/r"))
         self.assertBlocked(proc)
         self.assertIn("matched rules unavailable", proc.stderr)
@@ -396,6 +394,50 @@ class GateTest(unittest.TestCase):
     def test_unreadable_skip_setting_still_blocks(self):
         self.e.answer(status=NO_ENTRY, mode=MODE_612, config="{broken")
         self.assertBlocked(self.e.run(bash("gh pr ready 12 -R o/r")))
+
+    # --- status fields: newer resolvers report everything in `status` ---------------------
+
+    NEW_STATUS = dict(NO_ENTRY, allow_skip_in_hard=False, matched_rules=MODE_612["matched_rules"],
+                      pr=MODE_612["pr"])
+
+    def test_new_status_fields_skip_the_mode_and_config_calls(self):
+        # No `mode` or `config` answer: a call to either would print null and lose the details.
+        self.e.answer(status=self.NEW_STATUS)
+        proc = self.e.run(bash("gh pr ready 12 -R o/r"))
+        self.assertBlocked(proc)
+        self.assertIn("hard: 612 changed lines \u2265 400", proc.stderr)
+        self.assertIn("/pr-quiz logs the skip", proc.stderr)
+        self.assertEqual([c["argv"][0] for c in self.e.recorded("pr_quiz.py")], ["status"])
+
+    def test_new_status_never_skips_the_config_call(self):
+        self.e.answer(status=dict(self.NEW_STATUS, allow_skip_in_hard="never"))
+        proc = self.e.run(bash("gh pr ready 12 -R o/r"))
+        self.assertBlocked(proc)
+        self.assertIn('Skipping is disabled (allow_skip_in_hard is "never")', proc.stderr)
+        self.assertEqual([c["argv"][0] for c in self.e.recorded("pr_quiz.py")], ["status"])
+
+    def test_old_status_falls_back_to_mode_and_config(self):
+        self.e.answer(status=NO_ENTRY, mode=MODE_612, config={"effective": {"allow_skip_in_hard": "never"}})
+        proc = self.e.run(bash("gh pr ready 12 -R o/r"))
+        self.assertBlocked(proc)
+        self.assertIn("hard: 612 changed lines \u2265 400", proc.stderr)
+        self.assertIn("Skipping is disabled", proc.stderr)
+        calls = [c["argv"] for c in self.e.recorded("pr_quiz.py")]
+        self.assertEqual([c[0] for c in calls], ["status", "config", "mode"])
+        self.assertEqual(calls[2], ["mode", "--repo", "o/r", "--pr", "12", "--cwd", self.e.repo])
+
+    def test_partial_status_fields_fall_back(self):
+        # matched_rules without pr cannot describe "612 changed lines", so the gate asks `mode`.
+        partial = dict(NO_ENTRY, allow_skip_in_hard=False, matched_rules=MODE_612["matched_rules"])
+        self.e.answer(status=partial, mode=MODE_612)
+        proc = self.e.run(bash("gh pr ready 12 -R o/r"))
+        self.assertIn("hard: 612 changed lines \u2265 400", proc.stderr)
+        self.assertEqual([c["argv"][0] for c in self.e.recorded("pr_quiz.py")], ["status", "mode"])
+
+    def test_new_status_fields_do_not_change_an_allow(self):
+        self.e.answer(status=dict(self.NEW_STATUS, satisfied=True, via="pass", passed=True))
+        self.assertAllowed(self.e.run(bash("gh pr ready 12 -R o/r")))
+        self.assertEqual([c["argv"][0] for c in self.e.recorded("pr_quiz.py")], ["status"])
 
     # --- fail open: exit 1 with a visible first line, never 2 ----------------------------
 

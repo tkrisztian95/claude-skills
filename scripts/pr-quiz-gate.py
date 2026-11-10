@@ -386,8 +386,9 @@ def describe_rule(rule, pr):
 
 
 def why_hard(status, t):
+    # Newer resolvers put matched_rules and pr in `status`; older ones need a `mode` call.
     rules, pr = status.get("matched_rules"), status.get("pr")
-    if rules is None:
+    if not isinstance(rules, list) or not isinstance(pr, dict):
         try:
             info = resolver("mode", "--repo", t.repo, "--pr", str(t.pr), "--cwd", t.cwd, cwd=t.cwd)
             rules, pr = info.get("matched_rules"), info.get("pr")
@@ -402,7 +403,9 @@ def why_hard(status, t):
 
 
 def skip_setting(status, t):
-    """The effective allow_skip_in_hard (true, false or "never"), or None when it cannot be read."""
+    """The effective allow_skip_in_hard (true, false or "never"), or None when it cannot be read.
+
+    Newer resolvers report it in `status`; older ones need a `config` call."""
     if "allow_skip_in_hard" in status:
         return status["allow_skip_in_hard"]
     try:
