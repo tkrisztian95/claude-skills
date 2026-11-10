@@ -123,6 +123,57 @@ commands and tools listed above, and a call that reaches an API another way is
 not gated. If the gate cannot read its input or the transcript, it allows the
 call, so a broken gate never blocks your session.
 
+### pr-quiz hard gate
+
+The enforcement side of the `pr-quiz` skill. When a PR's effective quiz mode is
+`hard`, this `PreToolUse` hook blocks marking the PR ready for review and
+approving it until the quiz is passed for the PR's current head commit. A new
+push needs a new pass. In `soft` and `off` mode it never blocks.
+
+**Gated:** `gh pr ready` (not `--undo`), `gh pr review --approve` / `-a`,
+`gh api graphql` with `markPullRequestReadyForReview` or an `APPROVE`
+`addPullRequestReview` / `submitPullRequestReview`, `gh api
+repos/O/R/pulls/N/reviews` with `event=APPROVE`, and these GitHub MCP server
+tools under any server name: `pull_request_review_write` (create or
+submit_pending with `APPROVE`), `create_pull_request_review`,
+`create_and_submit_pull_request_review`, `submit_pending_pull_request_review`
+(`APPROVE`), and `update_pull_request` with `draft: false`. Other MCP servers
+and the GitHub web UI are not gated.
+
+On a block, Claude is told to run `/pr-quiz` for that PR first, with the mode
+and the rules that made it hard, for example
+`hard: 612 changed lines ≥ 400`.
+
+**When it runs.** The mode comes from the pr-quiz config: `~/.claude/pr-quiz.json`,
+then `<repo>/.claude/pr-quiz.json`, then `PR_QUIZ_MODE=off|soft|hard`, with
+size, path, label and base-branch rules on top. The skill's resolver,
+`skills/productivity/pr-quiz/scripts/pr_quiz.py`, owns those rules; the hook
+only asks it for `status`. Until some config can make the mode hard
+(`PR_QUIZ_MODE=hard`, or a config file that mentions `hard`), the hook does
+nothing and makes no `gh` call. Start from the shipped example in
+`skills/productivity/pr-quiz/assets/pr-quiz.example.json`: soft by default,
+hard for large or risky PRs. `/tkrisztian95-skills-setup` offers to create it.
+
+**Skipping in hard mode** is set by `allow_skip_in_hard` in the same config:
+`false` (default) allows a skip only with a reason in your own words, `true`
+allows it without one, and `"never"` turns skipping off, so only a pass
+unblocks. A skip is never silent: `/pr-quiz` writes it to the quiz log
+(`~/.claude/retros/quiz.jsonl`) with the reason, and `session-retro` lists every
+hard-mode skip.
+
+**Failure.** If the resolver is missing, `gh` fails, there is no network or an
+answer cannot be parsed, the hook allows the call. Claude Code then shows a
+hook-error notice whose first line is
+`pr-quiz gate: <reason>, gate is OFF for this call`. The hook never blocks on
+its own error. It needs `python3`.
+
+The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
+[`scripts/pr-quiz-gate.py`](./scripts/pr-quiz-gate.py). As with the consent
+gate, a `link-skills.sh` symlink install must copy the two pr-quiz entries
+from `hooks/hooks.json` into its own `settings.json`. To check that it is
+live, look for it in `/hooks`. Then, in a repo with `PR_QUIZ_MODE=hard`, ask
+Claude to run `gh pr ready` on an unquizzed draft PR: it must be blocked.
+
 ## Recommended companions
 
 These pair well with this plugin, but are not bundled with it.

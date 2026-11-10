@@ -317,6 +317,47 @@ explainer.
      surface says `n/a` and why.
    ```
 
+**L — pr-quiz gate** (optional, user-wide; skip if the `pr-quiz` skill isn't installed)
+
+> The `pr-quiz` skill asks "3 truths and 1 lie" about a PR before you mark it
+> ready or approve it. Its mode is `off`, `soft` (ask, never block) or `hard`
+> (the plugin's pr-quiz hook blocks `gh pr ready` and approvals until the quiz
+> is passed for the PR's current head commit). Rules switch a PR to hard by
+> size, paths, labels or base branch. With no config file it is soft.
+
+1. **Detect the current state.** Look, don't assume:
+   - `~/.claude/pr-quiz.json` and this repo's `.claude/pr-quiz.json`: whether
+     each exists, and its `mode`, `rules` and `allow_skip_in_hard`;
+   - the running session: `printenv PR_QUIZ_MODE` (it overrides the base mode);
+   - the effective config: `python3 <pr-quiz skill dir>/scripts/pr_quiz.py config`;
+   - `command -v python3`: the hook and the resolver are Python scripts;
+   - how the skills are installed: the hook loads only with the plugin install.
+     For a `link-skills.sh` install, point the user at the README "Hooks"
+     section ("pr-quiz hard gate") to add it to their own settings.
+
+   Report the base mode, which rules can make a PR hard, and which file sets
+   them. If the file exists, offer changes only; never replace it.
+2. **Offer it.** Show the example config from the skill's
+   `assets/pr-quiz.example.json` and explain it in a few lines: soft by
+   default, off for tiny PRs (20 changed lines or fewer), hard for 400+ changed
+   lines, migrations or auth paths, or a `risk:high` label. Ask which rules to
+   keep and whether to change the thresholds. Then ask how a skip works in
+   hard mode, `allow_skip_in_hard`:
+   - `false` (default): a skip needs a reason in the user's own words;
+   - `true`: a skip needs no reason;
+   - `"never"`: no skip at all, only a pass unblocks.
+
+   Every skip is logged and listed by `session-retro`. Then ask an explicit
+   question, for example: "Create `~/.claude/pr-quiz.json` from the example,
+   soft by default with these hard rules and `allow_skip_in_hard: false`?"
+   Offer the repo's `.claude/pr-quiz.json` instead for one repo only. To switch
+   everything to hard later, the user sets `"mode": "hard"`, or runs
+   `pr_quiz.py config --scope user --set-mode hard`.
+3. **Confirm before writing.** Show the exact file content first. Write only
+   after the user explicitly says yes. If the file exists, change only the
+   keys the user asked for and keep the rest. No restart is needed: the hook
+   and the skill read the config on every call.
+
 ### 3. Confirm, then write
 
 Show a draft of anything you're about to write — the `.claude/jira.md` and
