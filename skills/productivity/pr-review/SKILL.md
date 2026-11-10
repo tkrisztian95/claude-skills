@@ -10,7 +10,9 @@ description: >-
   PR", or wants to leave / follow up on PR feedback. If you don't already have
   findings, it invokes `self-review` to generate them (parallel read-only lens
   agents, including spec compliance, diagrams for database and data-flow
-  changes, and UI input validation), shows the findings and the exact draft
+  changes, and UI input validation, then a checker agent that re-checks each
+  finding and scores its confidence). It drafts comments only from re-checked
+  findings at confidence 80 or more, shows the findings and the exact draft
   comments, and posts nothing until the user explicitly approves.
 ---
 
@@ -57,10 +59,30 @@ Four guardrails apply whenever you post on a PR:
 If you don't have findings yet, invoke the `self-review` skill (Skill tool) on
 the PR to produce them. It is the single home of the finding engine: triage, the
 parallel read-only lens agents (spec compliance, diagrams, input validation and
-the rest), skills per lens, and the merge. Don't re-run the fan-out yourself.
-Take its merged findings, including any draft diagrams, to the approval gate
-below. `self-review` stops at a chat report; this skill goes on to post (after
-approval) and track.
+the rest), skills per lens, the merge, and the re-check by a separate checker
+agent. Don't re-run the fan-out yourself. Take its findings, including any draft
+diagrams, to the approval gate below. `self-review` stops at a chat report; this
+skill goes on to post (after approval) and track.
+
+Each `self-review` finding is a six-field row:
+`severity | file:line | problem | suggested fix | confidence | verdict`.
+`confidence` is 0–100 and `verdict` is `CONFIRMED`, `UNSURE` or `UNCHECKED`
+(refuted findings are already dropped). Decide what to draft from those fields:
+
+- **Draft a comment** only for a finding with confidence **80 or more** (or the
+  threshold the user chose, such as "include 50 and up") and verdict
+  `CONFIRMED` or `UNSURE`. Pass `all` to `self-review` when the user wants the
+  lower-confidence findings too.
+- **Don't draft** a comment for an `UNCHECKED` finding (nits, open questions,
+  findings over the agent budget) or for one below the threshold. List each in
+  the "left out" line at the gate; draft it only if the user picks it.
+- **Pre-existing findings** (the report's "Pre-existing (propose a follow-up)"
+  section) are not this PR's findings. List them as follow-ups at the gate;
+  never draft them as review comments on this PR.
+
+Findings from another source (your own read, `/code-review`, another reviewer)
+have no `self-review` re-check. Treat them as `UNCHECKED`: show them, and draft
+a comment only for those the user picks. Or hand them to `self-review` first.
 
 ## Approval gate — show findings before posting
 
@@ -77,7 +99,9 @@ mandatory and is never skipped:
 Show, for each finding:
 
 - severity (blocker / should-fix / nit) and `file:line`;
-- the problem and the evidence (the trace, test or probe that confirmed it);
+- confidence and verdict, from the finding row;
+- the problem and the evidence (the checker's `file:line` evidence, or the
+  trace, test or probe that confirmed it);
 - the **exact comment text** you would post, including any `suggestion` block
   and the attribution footer, so the user approves the words, not a paraphrase.
 
@@ -87,9 +111,10 @@ Then show:
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
   why. Never approve or request changes on your own; propose it and let the user
   choose;
-- anything you deliberately left out (false positives, pre-existing issues you
-  would raise as follow-ups instead), in one line each, so the user can bring
-  them back.
+- anything you deliberately left out, in one line each, so the user can bring
+  them back: findings below the threshold, `UNCHECKED` findings, findings the
+  checker refuted, and pre-existing issues you would raise as follow-ups
+  instead.
 
 Ask which findings to post, with what edits, and with which event. Post only what
 the user approves, with their edits applied. If they approve only some findings,
