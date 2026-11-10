@@ -32,11 +32,12 @@ write `/wrap` for `/tkrisztian95-skills:wrap`, and so on.
 
 Start at the question and follow the branch to the first skill to invoke.
 
+### Work entry points
+
 ```mermaid
 flowchart LR
   Q{"What are you about to do?"}
 
-  Q -->|"start of day"| wrap["/wrap<br/>open loops from yesterday"]
   Q -->|"new ticket or work item"| jira["jira<br/>'create a story for X'"]
   jira --> plan["plan first<br/>you approve it"]
   plan --> work["build it"]
@@ -44,44 +45,61 @@ flowchart LR
 
   Q -->|"my PR is done"| ship["/ship-stack<br/>personal, not shipped"]
   ship --> selfrev["self-review<br/>report only"]
-  selfrev --> quiz["/pr-quiz"]
+  selfrev -->|"quiz gate"| quiz["/pr-quiz"]
   quiz --> ready["you mark ready"]
 
   Q -->|"review feedback landed"| addr["/address-review"]
+
   Q -->|"reviewing someone else's PR"| prrev["/pr-review<br/>shows findings first"]
-  prrev -->|"before an approve"| quizrev["/pr-quiz N review"]
+  prrev -->|"quiz gate, before an approve"| quizrev["/pr-quiz N review"]
+  quizrev --> approve["you approve"]
 
   Q -->|"risky change"| pm["/pre-mortem"]
-  Q -->|"unsure about an approach"| so["/second-opinion<br/>'ask gemini'"]
   Q -->|"Sonar gate failing"| sonar["/sonar-gate"]
+  Q -->|"unsure about an approach"| so["/second-opinion<br/>'ask gemini'"]
   Q -->|"server or host check"| audit["/server-audit"]
   Q -->|"'take a note'"| memo["/memo<br/>personal, not shipped"]
-  Q -->|"new repo agent guidance"| init["/init-agents<br/>personal, not shipped"]
-
-  Q -->|"end of day"| wrap
-  wrap -.->|"optional handoff"| roost["nightowl:roost<br/>external plugin"]
-  Q -->|"weekly"| retro["/session-retro"]
-  Q -->|"first-time setup"| setup["/tkrisztian95-skills-setup"]
+  Q -->|"new repo agent guidance"| initagents["/init-agents<br/>personal, not shipped"]
 
   classDef personal stroke-dasharray: 5 5
-  classDef external stroke-dasharray: 2 2,color:#888
   classDef human stroke-width:3px
-  class ship,memo,init personal
+  class ship,memo,initagents personal
+  class plan,ready,approve human
+```
+
+### Daily and weekly rhythm
+
+```mermaid
+flowchart TB
+  R{"When is it?"}
+
+  R -->|"start of day"| wrapam["/wrap<br/>open PRs and local git only"]
+  R -->|"end of day"| wrappm["/wrap<br/>full sweep"]
+  wrappm -.->|"optional handoff"| roost["nightowl:roost<br/>external plugin"]
+  R -->|"weekly"| retro["/session-retro"]
+  R -->|"first-time setup"| setup["/tkrisztian95-skills-setup"]
+
+  classDef external stroke-dasharray: 2 2,color:#888
   class roost external
-  class plan,ready human
 ```
 
 Notes on the branches:
 
+- **Quiz gate.** `ship-stack`, `open-pr` and `pr-review` share one rule. Before
+  a PR is marked ready or approved, they ask the pr-quiz config for the PR's
+  mode: **off** does nothing, **soft** offers `/pr-quiz`, and **hard** requires
+  a pass on the current head commit.
 - **New ticket.** The "plan first" step is the optional plan-first rule that
   `/tkrisztian95-skills-setup` offers for `~/.claude/CLAUDE.md`. It is a rule,
   not a skill. Without it, ask for a plan yourself.
 - **Reviewing someone else's PR.** `pr-review` gets findings (through
-  `self-review`), shows them, and posts only what you approve. Before an approve,
-  it runs `/pr-quiz <n> review` when the quiz gate is soft or hard. You can also
-  run the quiz first to read the PR.
-- **Start and end of day.** `wrap` is one loose-end sweep. Run it in the morning
-  for what yesterday left open, and in the evening before you stop.
+  `self-review`), shows them, and posts only what you approve. Before an
+  approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
+  hard mode. You can also run the quiz first to read the PR.
+- **Start of day.** `wrap` is an end-of-session sweep. Run in a fresh session,
+  it still scans your open PRs and local git, but it has no conversation to
+  read, so it finds no deferred "later" items or handoffs from yesterday.
+- **End of day.** `wrap` scans PRs, local git and this session's conversation.
   `nightowl:roost` (another plugin, if installed) saves a handoff note; `wrap`
   says to run `wrap` first.
 - **Without `ship-stack`.** Run `self-review` and `/pr-quiz` yourself, then mark
@@ -89,7 +107,7 @@ Notes on the branches:
 
 ## 2. The PR lifecycle
 
-One PR from idea to retro. Each arrow names the skill that drives it.
+One PR of yours from idea to retro. Each arrow names the skill that drives it.
 **YOU** marks a point where only you can give the go-ahead.
 
 ```mermaid
@@ -97,9 +115,10 @@ stateDiagram-v2
   state "Idea or ticket" as Idea
   state "Plan" as Plan
   state "Branch" as Branch
+  state "Pre-mortem" as PreMortem
   state "Draft PR" as Draft
   state "Self-review" as SelfReview
-  state "Quiz" as Quiz
+  state "Quiz gate" as Quiz
   state "Ready for review" as Ready
   state "Review feedback" as Feedback
   state "Approved" as Approved
@@ -112,19 +131,34 @@ stateDiagram-v2
   Idea --> Plan : jira, plan-first rule
   Plan --> Branch : YOU approve the plan
   Branch --> Draft : open-pr
-  Draft --> SelfReview : self-review, or ship-stack
-  SelfReview --> Draft : fix the findings
+  Branch --> PreMortem : risky change, suggested by open-pr
+  PreMortem --> Draft : open-pr links the report
+  Draft --> SelfReview : self-review
+  SelfReview --> Draft : fix
   SelfReview --> Quiz : pr-quiz
   Quiz --> Ready : YOU mark ready
   Ready --> Feedback : reviewers comment
   Feedback --> Ready : address-review
-  Ready --> Approved : YOU approve as reviewer, pr-review
+  Ready --> Approved : reviewers approve
   Approved --> Merged : YOU merge, never a skill
   Merged --> Cleanup : ship-stack after merge, or wrap
   Cleanup --> Verify : check tracked in the ticket
   Verify --> Retro : session-retro
   Retro --> [*]
+
+  note left of Draft
+    sonar-gate, when the
+    Sonar gate is red
+  end note
+
+  note right of Approved
+    Reviewer side, on someone else's PR:
+    pr-review, then pr-quiz N review
+    before the reviewer approves
+  end note
 ```
+
+`sonar-gate` works the same way on a PR that is already ready for review. `ship-stack` also drives the Draft to Self-review step.
 
 The go-ahead points, and what holds each one:
 
@@ -132,10 +166,12 @@ The go-ahead points, and what holds each one:
 | -------- | --- | ------- |
 | Plan approval | you | the plan-first rule (offered by `/tkrisztian95-skills-setup`) |
 | Mark ready | you | `open-pr` opens drafts and never runs `gh pr ready` unasked; `ship-stack` waits for "mark ready"; the pr-quiz gate in hard mode; the consent gate, if on |
-| Approve | you, as the reviewer | `pr-review` proposes the review event and you choose; the pr-quiz gate in hard mode; the consent gate, if on |
-| Merge | you, always | the never-merge rule in every PR skill; `ship-stack` never merges, even when asked; the consent gate, if on |
+| Approve | the reviewer (you, on someone else's PR) | `pr-review` proposes the review event and you choose; the pr-quiz gate in hard mode; the consent gate, if on. GitHub does not let you approve your own PR. |
+| Merge | you, always | the never-merge rule in every skill that touches a PR (`pr-quiz` never acts on the PR); `ship-stack` never merges, even when asked; the consent gate, if on |
 | Force-push | you, once per push | the rebase-not-merge rule: Claude names the branch and commits, then waits for a yes |
-| Outward posts (comments, replies, tickets, issues) | you | `pr-review` shows the exact text first; `address-review` replies only from ledger evidence (review-reply gate); the consent gate, if on |
+| Review comments | you | `pr-review` shows the exact text and posts only what you approve; the consent gate, if on |
+| Thread replies and resolves | **not asked** | `address-review` replies to and resolves review threads without asking you first. It waits for you only on `needs-discussion` items, pre-existing-scope decisions, and before creating a ticket or follow-up PR. The review-reply gate checks the evidence in the ledger, not your consent. With the consent gate on, a reply or resolve is blocked unless your latest message names it ("reply to the threads"). |
+| Tickets and issues | you | the skills show the draft and write it after your OK; the consent gate, if on |
 
 Two transitions need more words:
 
@@ -170,9 +206,11 @@ flowchart LR
     prrev["pr-review"]
     selfrev["self-review"]
     addr["address-review"]
+    qrule(["shared quiz rule<br/>before ready or approve"])
     quiz["pr-quiz"]
-    jira["jira"]
+    tracker["tracker<br/>gh issue by default,<br/>jira if configured"]
     qlog[("quiz.jsonl log")]
+    qcfg[("pr-quiz.json")]
   end
 
   subgraph HOOKS["Hooks enforce"]
@@ -184,35 +222,51 @@ flowchart LR
 
   ship --> openpr
   ship --> selfrev
-  ship --> quiz
-  ship -.->|"ticket moves"| jira
+  ship -.-> qrule
+  ship -.->|"post-merge checks, ticket moves"| tracker
   wrap -.->|"hands off"| openpr
   wrap -.->|"hands off"| addr
   retro -->|"reads"| qlog
+  setup -.->|"writes, on your yes"| qcfg
   setup -.->|"env var, on your yes"| consent
 
   openpr -.->|"risky change"| pm
-  openpr -.->|"offers before ready"| quiz
-  openpr -.->|"post-merge checks"| jira
-  pm -.->|"reads the epic"| jira
+  openpr -.-> qrule
+  openpr -.->|"post-merge checks"| tracker
+  pm -.->|"reads the jira epic"| tracker
   prrev -->|"no findings yet"| selfrev
-  prrev -->|"before an approve"| quiz
+  prrev -.-> qrule
+  qrule -.->|"offers (soft) / requires pass (hard) / nothing (off)"| quiz
   quiz -->|"writes"| qlog
 
   addr ==>|"registers on invoke"| replygate
-  qlog -.->|"pass or skip checked"| quizgate
-  prrev -.->|"posts checked"| consent
+  addr -.->|"replies, resolves"| consent
+  qlog -.->|"pass or skip read"| quizgate
+  qcfg -.->|"mode read"| quizgate
 
   classDef personal stroke-dasharray: 5 5
   class ship personal
 ```
 
-Solid arrows are calls the skill makes. Dashed arrows are offers, hand-offs or
-config. Calls that point back (`self-review` handing findings to `pr-review`,
-`sonar-gate` offering the setup skill) and the other config the setup skill
-writes are in the tables below. `/tkrisztian95-skills-setup` sets `disable-model-invocation`, so only
-you can start it. Every other skill can also start from its description, when
-what you say matches it.
+Solid arrows are calls the skill makes. Dashed arrows are offers, hand-offs,
+config, or a hook that sees the call. `ship-stack`, `open-pr` and `pr-review`
+reach `pr-quiz` through the same shared rule. `ship-stack` runs it after
+`self-review`, before it asks to mark the PR ready. `/tkrisztian95-skills-setup` sets
+`disable-model-invocation`, so only you can start it. Every other skill can
+also start from its description, when what you say matches it.
+
+**What the consent gate covers, when it is on.** It reads Bash commands and MCP
+tool names, not skills, so it covers any skill that runs these:
+
+- `address-review` thread replies and resolves (`gh api graphql` mutations);
+- `open-pr`'s `gh pr create`, `ship-stack`'s `gh pr ready`, and `pr-review`'s
+  reviews and comments;
+- `jira` writes through `acli` (create, edit, transition, comment);
+- `wrap`'s outward items: comments, marking ready, closing a PR, ticket moves.
+
+It never covers `gh pr edit` or `git push`. So `ship-stack`'s reviewer requests
+and retargets, every PR-body edit, and pushes are held only by the skills' own
+rules, not by a hook.
 
 The calls, with their source:
 
@@ -220,28 +274,26 @@ The calls, with their source:
 | ---- | -- | ---- | ------ |
 | `ship-stack` | `open-pr` | screenshot upload and safe PR body edits | `skills/personal/ship-stack/SKILL.md`, "This skill reuses other skills" and step 2 |
 | `ship-stack` | `self-review` | before asking to mark ready | ship-stack step 3 |
-| `ship-stack` | `pr-quiz` | quiz gate before ready | ship-stack guardrails and step 3 |
-| `ship-stack` | `jira` | ticket moves after merge, on your yes | ship-stack step 5 |
+| `ship-stack`, `open-pr`, `pr-review` | `pr-quiz` | the shared quiz rule: offers in soft mode, requires a pass in hard mode, nothing when off | the `shared:pr-quiz-gate` block in each SKILL.md |
+| `ship-stack` | tracker | before merge: post-merge checks into the ticket, on your yes; after merge: ticket moves, on your yes | ship-stack step 3 and step 5 |
 | `pr-review` | `self-review` | when there are no findings yet | `pr-review` "Getting the findings" |
-| `pr-review` | `pr-quiz` | before posting an approve | `pr-review` "Approval gate" |
 | `self-review` | `pr-review` | only when you want findings posted | `self-review` guardrails |
-| `open-pr` | `pr-quiz` | offered before you mark the PR ready | `open-pr` "Creating it" and "After opening" |
 | `open-pr` | `pre-mortem` | suggested for a risky change | `open-pr` "Monitoring and alerts" |
-| `open-pr` | `jira` or another tracker | post-merge checks go to the ticket | `open-pr` "Post-merge checks get tracked" |
+| `open-pr` | tracker | post-merge checks go to the configured tracker, GitHub issues by default | `open-pr` "Post-merge checks get tracked" |
 | `pre-mortem` | `jira` | reads the release epic, if there is one | `pre-mortem` step 1 |
 | `pr-quiz` | `jira` or Linear | when the target is a ticket key | `pr-quiz` section 2 |
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
 | `session-retro` | quiz log | pass rate, skips, ready or approve with no quiz | `session-retro` section 1 |
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
-| `sonar-gate` | `tkrisztian95-skills-setup` | offers to seed `.claude/sonar.md` | `sonar-gate` "Configuration" |
+| `sonar-gate` | none | not a skill call: it offers to write `.claude/sonar.md`, or tells you to run `/tkrisztian95-skills-setup` | `sonar-gate` "Configuration" |
 
 ### The hooks
 
 | Hook | Blocks | Turned on by | When it breaks |
 | ---- | ------ | ------------ | -------------- |
-| **Consent gate** (`scripts/consent-gate.py`) | outward actions under your name (merge, review, comment, PR or issue create, ticket writes, deploys, publishes, API writes, write-type MCP tools) unless your latest message names the action or says yes to a question that named it | `TKRISZTIAN95_CONSENT_GATE=1` in `settings.json` `env`; off otherwise | Fails open. A missing script shows the notice `consent gate: script not found at <path>, gate is OFF`. An error inside the script allows the call without a notice. |
-| **pr-quiz gate** (`scripts/pr-quiz-gate.py`) | `gh pr ready`, approving reviews (CLI, GraphQL, REST, GitHub MCP tools) while the PR's quiz mode is hard and the quiz is not passed for the current head commit | a pr-quiz config that can make the mode hard: `PR_QUIZ_MODE=hard`, or `~/.claude/pr-quiz.json` / `<repo>/.claude/pr-quiz.json` with a hard rule | Fails open with the notice `pr-quiz gate: <reason>, gate is OFF for this call`. Never blocks on its own error. |
-| **Review-reply gate** (`address-review/scripts/review-reply-gate.py`) | replying to or resolving a review thread until its ledger record holds the evidence; also the REST `/replies` route | invoking `address-review` (a skill hook, on for the rest of the session); optionally always-on through `~/.claude/settings.json` | Fails open without a notice: a missing script or unreadable input allows the call. Run `/hooks` to see whether it is registered. |
+| **Consent gate** (`scripts/consent-gate.py`) | outward actions under your name (merge, review, comment, PR or issue create, ready, close, GraphQL mutations and other API writes, `acli` writes, deploys, publishes, write-type MCP tools) unless your latest message names the action or says yes to a question that named it | `TKRISZTIAN95_CONSENT_GATE=1`: in `env` of `~/.claude/settings.json`, in a project's `.claude/settings.local.json` for one repo, or `export` before `claude` for that shell only. Off otherwise. | Fails open. A missing script shows the notice `consent gate: script not found at <path>, gate is OFF`. An error inside the script allows the call without a notice. |
+| **pr-quiz gate** (`scripts/pr-quiz-gate.py`) | `gh pr ready` and approving reviews (CLI, GraphQL, REST, GitHub MCP tools), when the resolver says the PR's mode is hard and the quiz is not satisfied: no pass on the current head commit, and no logged skip where skips are allowed | always registered with the plugin. It does real work only when `PR_QUIZ_MODE=hard`, or when `~/.claude/pr-quiz.json` or `<repo>/.claude/pr-quiz.json` contains the text "hard" (the key name `allow_skip_in_hard` counts). Otherwise it exits without a `gh` call. | Fails open with the notice `pr-quiz gate: <reason>, gate is OFF for this call`. Never blocks on its own error. |
+| **Review-reply gate** (`address-review/scripts/review-reply-gate.py`) | replying to or resolving a review thread until its ledger record holds the evidence; also the REST `/replies` route and `addPullRequestReviewComment(inReplyTo)`. It does not see GitHub MCP tools or top-level PR comments. | invoking `address-review` (a skill hook, on for the rest of the session); optionally always-on through `~/.claude/settings.json` | Fails open without a notice: a missing script or unreadable input allows the call. Run `/hooks` to see whether it is registered. |
 
 The consent and pr-quiz gates ship in `hooks/hooks.json` and load only with the
 plugin. A `link-skills.sh --all` install must copy them into its own
@@ -252,15 +304,15 @@ review-reply gate is part of the skill, so it works for both installs.
 
 | What you'd say | Skill | Guards against | Config or env var |
 | -------------- | ----- | -------------- | ----------------- |
-| "open a PR for this" | `open-pr` | stray `#N` links, a merged-in base, a PR that is not a draft, untracked post-merge checks | reviewers from a `.claude/` file or CODEOWNERS; tracker from `.claude/jira.md` |
+| "open a PR for this" | `open-pr` | stray `#N` links, a merged-in base, a PR that is not a draft, untracked post-merge checks | reviewers from a `.claude/` file or CODEOWNERS; tracker from `.claude/jira.md`, else GitHub issues |
 | "what could go wrong", "pre-mortem" | `pre-mortem` | shipping without naming how it fails | none; asks each run |
-| "ask gemini", "/second-opinion ollama" | `second-opinion` | one model's blind spots; secrets sent to a cloud model | `gemini` or `ollama` CLI; `OLLAMA_MODEL`, `GEMINI_API_KEY` |
+| "ask gemini", "/second-opinion ollama" | `second-opinion` | one model's blind spots; secrets sent to a cloud model | the `gemini` CLI (with its own sign-in) or the `ollama` CLI; `OLLAMA_MODEL` |
 | "is my server secure", "/server-audit" | `server-audit` | silent host changes, printed secrets, SSH lockout | none; asks host and report path |
 | "make sonar pass on this PR" | `sonar-gate` | fixing more than the gate asks for | `.claude/sonar.md`; `SONARQUBE_CLI_TOKEN`, `SONARQUBE_CLI_ORG`, `SONARQUBE_CLI_SERVER` |
-| "/tkrisztian95-skills-setup" (you only) | `tkrisztian95-skills-setup` | skills that run without their config | writes `.claude/jira.md`, `.claude/sonar.md`, `~/.claude/pr-quiz.json`, `TKRISZTIAN95_CONSENT_GATE`, on your yes |
+| "/tkrisztian95-skills-setup" (you only) | `tkrisztian95-skills-setup` | skills that run without their config | writes, each on your yes: `.claude/jira.md`, `.claude/sonar.md`; the plan-first and PR-norms blocks in `~/.claude/CLAUDE.md`; `~/.claude/pr-quiz.json` or the repo's `.claude/pr-quiz.json`; `TKRISZTIAN95_CONSENT_GATE` in `~/.claude/settings.json` or `.claude/settings.local.json`; the always-on review-reply hook in `~/.claude/settings.json` |
 | "address the review comments" | `address-review` | fixes on a hunch, pre-existing bugs folded in, replies without evidence | ledger in `~/.claude/review-ledger/`, or `CLAUDE_REVIEW_LEDGER_DIR` |
 | "create a Jira bug for X", "move PROJ-12 to Done" | `jira` | Markdown in Jira fields, writes to read-only projects, a guessed project | `JIRA_SITE`, `JIRA_USER_EMAIL`, `JIRA_API_TOKEN`; `.claude/jira.md` |
-| "quiz me on this PR" | `pr-quiz` | marking ready or approving without understanding the change | `~/.claude/pr-quiz.json`, `<repo>/.claude/pr-quiz.json`, `PR_QUIZ_MODE` |
+| "quiz me on this PR" | `pr-quiz` | marking ready or approving without understanding the change | `~/.claude/pr-quiz.json`, `<repo>/.claude/pr-quiz.json`, `PR_QUIZ_MODE`; `SESSION_RETRO_DIR` moves the log |
 | "review this PR" | `pr-review` | posting before you see it, comments without attribution, threads nobody follows | none; needs `gh` |
 | "self review", "review my PR but don't comment" | `self-review` | asking humans to review an unreviewed PR | none; needs `gh` |
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
