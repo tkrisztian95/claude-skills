@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_CONSENT_GATE\" = 1 ] || exit 0; exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/consent-gate.py\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_CONSENT_GATE\" = 1 ] || exit 0; exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/consent-gate.py\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -229,6 +229,48 @@ explainer.
    - A direct imperative ("do it", "build X") is not a how-question. Act on it.
    ```
 
+**J — Consent gate** (optional, plugin-wide)
+
+> An opt-in `PreToolUse` hook that ships with the plugin (`hooks/hooks.json`).
+> When on, it blocks high-impact outward actions under the user's name — merging,
+> approving, posting comments or reviews, creating PRs and issues, cancelling or
+> transitioning tickets, deploying, publishing, API writes, write-type MCP tools —
+> unless the user's latest message names the action with an explicit verb, or
+> says yes to a question of Claude's that named it. A bare "ok" or "do it" is not
+> enough. Local work, `git push` and `gh pr edit` are never gated. It is off
+> unless `TKRISZTIAN95_CONSENT_GATE=1`.
+
+1. **Detect the current state.** Look, don't assume:
+   - the running session: `printenv TKRISZTIAN95_CONSENT_GATE` (empty means unset);
+   - user settings: `jq -r '.env.TKRISZTIAN95_CONSENT_GATE // "unset"' ~/.claude/settings.json`;
+   - this repo: the same `jq` on `.claude/settings.json` and `.claude/settings.local.json`
+     if they exist;
+   - `command -v python3`: the gate is a Python script, and without python3 it
+     does nothing;
+   - how the skills are installed: the hook loads only with the plugin install
+     (`/plugin install`). A `link-skills.sh` symlink install doesn't load plugin
+     hooks. In that case point the user at the README "Hooks" section, which
+     shows how to add the hook to their own settings.
+
+   Report on or off, and which file sets it. Only the value `1` turns it on.
+2. **Offer it.** Explain it in one or two lines, then ask an explicit question,
+   for example: "Turn on the consent gate for all projects by adding
+   `TKRISZTIAN95_CONSENT_GATE=1` to `env` in `~/.claude/settings.json`?" Offer
+   `.claude/settings.local.json` instead if the user wants it for this repo only.
+   If it is already on, offer to turn it off (remove the key) the same way.
+3. **Confirm before writing.** Show the exact change first. Write only after the
+   user explicitly says yes. Merge the key into the existing `env` object and
+   keep every other key, for example:
+   ```sh
+   jq '.env.TKRISZTIAN95_CONSENT_GATE = "1"' ~/.claude/settings.json > ~/.claude/settings.json.tmp \
+     && mv ~/.claude/settings.json.tmp ~/.claude/settings.json
+   ```
+   If the file doesn't exist, create it as `{"env": {"TKRISZTIAN95_CONSENT_GATE": "1"}}`.
+   To turn it off, use `del(.env.TKRISZTIAN95_CONSENT_GATE)` instead. Tell the
+   user to start a new session so the hook sees the change. Besides the
+   address-review hook, this is the only settings change this skill may make,
+   and only after that explicit yes.
+
 ### 3. Confirm, then write
 
 Show a draft of anything you're about to write — the `.claude/jira.md` and

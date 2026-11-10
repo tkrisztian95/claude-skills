@@ -63,6 +63,65 @@ skill.
 | [session-retro](./skills/productivity/session-retro/SKILL.md) | Run a retrospective on your last N days of Claude Code sessions from the local transcripts: scores your interactions 1–5 on an 8-dimension rubric with evidence (consent on outward actions, steering, verification, loop closure, and more), finds what slipped, lists learnings, proposes fixes (memory, rules, hooks, skills), and tracks the trend across retros. Report stays local. |
 | [wrap](./skills/productivity/wrap/SKILL.md) | End-of-day finish-line sweep: a read-only scanner reports your open PRs (stale drafts, conflicts, failing checks, unresolved threads, approved but unmerged), unpushed/behind branches, worktrees whose PR merged or closed, uncommitted work and stashes; Claude adds the session's untracked "later"/handoff items and, if a Linear/Jira tool is present, merged-PR tickets not done. Proposes one action each and applies only the ones you pick. |
 
+## Hooks
+
+### Consent gate (opt-in)
+
+A `PreToolUse` hook that stops Claude from taking a high-impact outward action
+under your name on implicit consent. A bare "ok", "do it", "retry" or "do as
+suggested" is not enough to merge, approve, post, cancel or deploy.
+
+It blocks the tool call unless one of these is true:
+
+- your latest typed message names the action with an explicit verb ("merge it",
+  "post the review", "open a PR", "move PROJ-1 to Done");
+- your latest message says yes to a question in Claude's previous message that
+  named the action (Claude: "Post this review?", you: "yes").
+
+On a block, Claude is told to show you the exact draft and ask with an explicit
+verb.
+
+**Gated:** `gh pr merge|review|comment|create|ready|close`,
+`gh issue create|comment|close`, `gh release create`, `gh api` writes
+(`-X POST|PATCH|PUT|DELETE`, `-f`/`-F` fields, which make `gh api` send a POST,
+and GraphQL mutations), `acli … create|edit|transition|comment`, `vercel`
+deploys, `npm publish`, `npm run deploy*`, `curl` writes to a non-local host,
+and MCP tools whose names contain save, create, update, delete, send, post,
+merge, submit, resolve, publish, share or mark. **Never gated:** `git push`,
+`gh pr edit`, reads, and local files.
+
+It is off by default. It needs `python3`.
+
+**Enable** it by setting the env var in `~/.claude/settings.json` (or in a
+project's `.claude/settings.local.json` for one repo only), then start a new
+session:
+
+```json
+{
+  "env": {
+    "TKRISZTIAN95_CONSENT_GATE": "1"
+  }
+}
+```
+
+`/tkrisztian95-skills-setup` offers to do this for you and asks before it
+writes. `export TKRISZTIAN95_CONSENT_GATE=1` before `claude` turns it on for
+that shell only.
+
+**Disable** it by removing the key, or setting it to any value other than `1`,
+and start a new session.
+
+The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
+[`scripts/consent-gate.py`](./scripts/consent-gate.py). Claude Code loads it
+only for a plugin install. With a `link-skills.sh` symlink install, copy the
+two `PreToolUse` entries from `hooks/hooks.json` into the `hooks` of your own
+`settings.json`, with `${CLAUDE_PLUGIN_ROOT}` replaced by the path of your clone.
+
+It is a guard against implicit consent, not a sandbox. It reads only the
+commands and tools listed above, and a call that reaches an API another way is
+not gated. If the gate cannot read its input or the transcript, it allows the
+call, so a broken gate never blocks your session.
+
 ## Recommended companions
 
 These pair well with this plugin, but are not bundled with it.
@@ -83,6 +142,8 @@ These pair well with this plugin, but are not bundled with it.
 .claude-plugin/plugin.json   # plugin manifest — lists every shipped skill
 .claude-plugin/marketplace.json # one-plugin marketplace pointing at this repo
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
+hooks/hooks.json              # plugin hooks (the opt-in consent gate)
+scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
 scripts/link-skills.sh        # symlink skills into ~/.claude/skills (local dev)
 scripts/list-skills.sh        # list all skills in the repo
 ```

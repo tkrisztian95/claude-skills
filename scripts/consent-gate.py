@@ -1,0 +1,574 @@
+#!/usr/bin/env python3
+"""PreToolUse consent gate for high-impact outward actions.
+
+Blocks a tool call that acts under the user's name outside this machine —
+merging or approving a PR, posting a comment, cancelling a ticket, deploying,
+publishing, a write call to an API — unless the user explicitly asked for it:
+
+  (a) the user's latest typed message names the action with an explicit verb
+      ("merge it", "post the review", "open a PR", "move PROJ-1 to Done"), or
+  (b) that message is a yes to a question in Claude's previous text message
+      that named the action (Claude: "Post this review?" — user: "yes").
+
+A bare "ok", "do it", "retry" or "do as suggested" is not consent for an
+outward action. Local work (files, git commit, git push, gh pr edit, reads) is
+never gated.
+
+Opt-in: does nothing unless TKRISZTIAN95_CONSENT_GATE=1. Wired as a plugin
+hook in hooks/hooks.json for the Bash tool and every MCP tool.
+
+Reads the hook payload as JSON on stdin. Exit 0 = allow; exit 2 = block, with
+the reason on stderr (Claude Code shows it to the model). Fails open: any error
+reading the payload or the transcript exits 0, so a broken gate never bricks a
+session.
+"""
+
+import json
+import os
+import re
+import shlex
+import sys
+
+ENV_VAR = "TKRISZTIAN95_CONSENT_GATE"
+WRITE_METHODS = ("POST", "PATCH", "PUT", "DELETE")
+LOCAL_HOST_RE = re.compile(r"^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[?::1\]?|[\w.-]+\.localhost)$", re.I)
+
+
+# --- verbs -------------------------------------------------------------------
+
+
+def verb(word):
+    """Regex for one verb with its common inflections: post/posts/posted/posting."""
+    w = re.escape(word)
+    if word.endswith("e"):
+        return w[:-1] + r"(?:e|es|ed|ing)"
+    if re.search(r"[^aeiou]y$", word):
+        return w[:-1] + r"(?:y|ies|ied|ying)"
+    return w + r"(?:" + re.escape(word[-1]) + r")?(?:s|es|ed|ing)?"
+
+
+def verbs(*words):
+    return [verb(w) for w in words]
+
+
+DET = r"(?:\s+(?:a|an|the|this|that|it|my|our|your|new|draft|its|one))*"
+
+
+def create_noun(nouns):
+    """'open a PR', 'create the draft pull request', 'file an issue', '/open-pr'."""
+    return (
+        r"(?:" + "|".join(verbs("create", "open", "raise", "submit", "file", "make", "send", "log", "report"))
+        + r"|put\s+up|push\s+up)" + DET + r"(?:\s+[\w-]+){0,2}?\s+(?:" + nouns + r")"
+    )
+
+
+PR_NOUNS = r"prs?|pull\s+requests?|merge\s+requests?|mrs?"
+ISSUE_NOUNS = r"issues?|bugs?|tickets?|tasks?|stor(?:y|ies)|work\s*items?"
+
+COMMENT = verbs("comment", "reply", "respond", "post", "send") + [
+    r"leave" + DET + r"(?:\s+\w+)?\s+(?:comment|note|reply|review)s?"
+]
+REVIEW = verbs("approve", "submit", "post", "send", "publish", "comment", "reply") + [
+    r"request(?:ed|ing)?\s+changes",
+    r"leave" + DET + r"(?:\s+\w+)?\s+(?:review|approval|comment)s?",
+]
+MERGE = verbs("merge")
+READY = verbs("ready", "undraft", "publish") + [r"out\s+of\s+draft"]
+CLOSE = verbs("close", "cancel", "abandon", "reject", "withdraw")
+RELEASE = verbs("release", "publish", "tag", "ship") + [r"cut" + DET + r"\s+release"]
+DEPLOY = verbs("deploy", "redeploy", "publish", "release", "ship", "promote", "rollback") + [
+    r"roll\s+back",
+    r"go\s+live",
+]
+
+# What a user may say to authorize a tool verb (from an MCP tool name, an acli
+# subcommand, or a GraphQL mutation name).
+SYNONYMS = {
+    "save": ("save", "create", "update", "edit", "post", "log"),
+    "create": ("create", "file", "raise", "log"),
+    "add": ("add", "post", "reply", "comment", "attach"),
+    "update": ("update", "edit", "change", "modify", "rename", "move", "assign", "mark"),
+    "edit": ("edit", "update", "change", "modify", "rename"),
+    "delete": ("delete", "remove", "drop", "cancel", "archive"),
+    "remove": ("remove", "delete", "drop"),
+    "send": ("send", "post", "message", "dm", "ping", "notify", "reply", "share", "email"),
+    "post": ("post", "send", "comment", "reply", "publish", "share"),
+    "reply": ("reply", "respond", "answer", "comment", "post", "send"),
+    "comment": ("comment", "reply", "post"),
+    "merge": ("merge",),
+    "submit": ("submit", "post", "send", "approve", "publish"),
+    "approve": ("approve",),
+    "resolve": ("resolve", "close", "mark"),
+    "publish": ("publish", "release", "deploy", "ship", "share", "post"),
+    "share": ("share", "send", "post", "publish", "invite"),
+    "mark": ("mark", "flag", "resolve", "close"),
+    "close": ("close", "cancel", "resolve"),
+    "transition": ("transition", "move", "close", "resolve", "reopen", "start", "cancel", "mark"),
+    "assign": ("assign", "reassign"),
+    "cancel": ("cancel", "abort"),
+}
+MCP_VERBS = ("save", "create", "update", "delete", "send", "post", "merge", "submit", "resolve", "publish", "share", "mark")
+READ_VERBS = ("get", "list", "search", "read", "find", "fetch", "view", "query", "show", "describe", "count")
+
+METHOD_FAMILY = {
+    "POST": verbs("post", "send", "create", "comment", "reply", "submit", "publish", "approve", "resolve",
+                  "merge", "trigger", "dispatch"),
+    "PATCH": verbs("update", "edit", "change", "patch", "rename", "close", "reopen", "mark", "merge", "resolve",
+                   "assign", "move"),
+    "DELETE": verbs("delete", "remove", "drop", "cancel", "unpublish", "revoke"),
+}
+METHOD_FAMILY["PUT"] = METHOD_FAMILY["PATCH"] + verbs("put", "merge")
+
+
+def family_for_words(words, fallback):
+    """Verbs a user may use to authorize the tool verbs in words."""
+    fam = []
+    for w in words:
+        for syn in SYNONYMS.get(w, ()):
+            fam.append(verb(syn))
+    return fam or fallback
+
+
+NEGATION_RE = re.compile(
+    r"\b(?:don'?t|do\s+not|never|not|no|without|stop|shouldn'?t|won'?t|can'?t|cannot|hold\s+off\s+on)\b[\w\s']{0,12}$",
+    re.I,
+)
+
+
+def names_action(text, family):
+    """True when text contains a verb from family that isn't negated just before it."""
+    for pattern in family:
+        for m in re.finditer(r"(?<![\w-])(?:" + pattern + r")(?![\w])", text, re.I):
+            if not NEGATION_RE.search(text[max(0, m.start() - 40): m.start()]):
+                return True
+    return False
+
+
+AFFIRM_RE = re.compile(
+    r"^\W*(?:(?:yes|yep|yeah|yup|ya|y|sure|ok(?:ay)?|k|go(?:\s+ahead|\s+for\s+it)?|do\s+it|please(?:\s+do)?|"
+    r"proceed|confirm(?:ed)?|approved?|absolutely|definitely|correct|right|sounds\s+good|ship\s+it)\b|\U0001F44D|✅)",
+    re.I,
+)
+DENY_RE = re.compile(r"\b(?:no|nope|not|don'?t|do\s+not|never|wait|hold|stop|later|instead)\b", re.I)
+
+
+def answers_question(user_text, claude_text, family):
+    """User said yes to a question of Claude's that named the action."""
+    if not claude_text or not AFFIRM_RE.search(user_text) or DENY_RE.search(user_text):
+        return False
+    questions = [q for q in re.split(r"(?<=[.!?:\n])\s+", claude_text) if re.search(r"\?[\s*_`)\]]*$", q)]
+    return any(names_action(q, family) for q in questions)
+
+
+# --- detecting outward actions ------------------------------------------------
+
+HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][\w-]*)\1")
+WRAPPERS = {"sudo", "env", "command", "exec", "builtin", "time", "nohup", "nice", "npx", "bunx", "noglob", "xargs"}
+SEPARATORS = set(";&|()<>\n")
+
+
+def strip_heredocs(command):
+    out, pending = [], []
+    for line in command.split("\n"):
+        if pending:
+            if line.strip() == pending[0]:
+                pending.pop(0)
+            continue
+        out.append(line)
+        pending.extend(m.group(2) for m in HEREDOC_RE.finditer(line))
+    return "\n".join(out)
+
+
+def tokenize(command):
+    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>\n")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    return list(lex)
+
+
+def simple_commands(command, depth=0):
+    """Yield the argv of every simple command in a shell string, including $(...) and bash -c."""
+    if depth > 3:
+        return
+    command = strip_heredocs(command)
+    try:
+        tokens = tokenize(command)
+    except ValueError:
+        # Unbalanced quotes: fall back to a quote-unaware split.
+        tokens = [t for t in re.split(r"([;&|()<>\n])|\s+", command) if t]
+    argv = []
+    for tok in tokens + [";"]:
+        if tok and set(tok) <= SEPARATORS:
+            if argv:
+                yield from expand(argv, depth)
+            argv = []
+            continue
+        argv.append(tok)
+        for inner in re.findall(r"\$\((.*)", tok, re.S) + re.findall(r"`([^`]*)`", tok):
+            yield from simple_commands(inner, depth + 1)
+
+
+def expand(argv, depth):
+    i = 0
+    while i < len(argv) and (re.match(r"^[A-Za-z_]\w*=", argv[i]) or argv[i] in WRAPPERS or argv[i].startswith("-")):
+        i += 1
+    if i < len(argv) and argv[i] == "timeout":
+        i += 2
+    argv = argv[i:]
+    if not argv:
+        return
+    prog = os.path.basename(argv[0])
+    if prog in ("bash", "sh", "zsh", "dash"):
+        idx = next((i for i, a in enumerate(argv[1:], 1) if re.match(r"^-[a-z]*c[a-z]*$", a)), None)
+        if idx is not None and idx + 1 < len(argv):
+            yield from simple_commands(argv[idx + 1], depth + 1)
+            return
+    if prog == "eval":
+        yield from simple_commands(" ".join(argv[1:]), depth + 1)
+        return
+    if prog in ("pnpm", "yarn") and len(argv) > 1 and argv[1] in ("dlx", "exec"):
+        argv = argv[2:]
+        if not argv:
+            return
+    yield [os.path.basename(argv[0])] + argv[1:]
+
+
+def positionals(args, value_flags=()):
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a.startswith("-"):
+            skip = a in value_flags
+            continue
+        out.append(a)
+    return out
+
+
+def flag_value(args, names):
+    """Value of the first flag in names: -X POST, -XPOST, --method=POST."""
+    for i, a in enumerate(args):
+        for n in names:
+            if a == n and i + 1 < len(args):
+                return args[i + 1]
+            if n.startswith("--") and a.startswith(n + "="):
+                return a[len(n) + 1:]
+            if not n.startswith("--") and a.startswith(n) and len(a) > len(n):
+                return a[len(n):]
+    return None
+
+
+CWD = None
+
+
+def referenced_files(args):
+    """Contents of files gh reads a body from: -F query=@file, --input file."""
+    paths = []
+    for i, a in enumerate(args):
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        if a in ("-F", "--field") and "=@" in nxt:
+            paths.append(nxt.split("=@", 1)[1])
+        elif a == "--input" and nxt and nxt != "-":
+            paths.append(nxt)
+    out = []
+    for p in paths:
+        full = os.path.join(CWD or os.getcwd(), os.path.expanduser(p))
+        try:
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                out.append(fh.read(1 << 20))
+        except OSError:
+            continue
+    return "\n".join(out)
+
+
+def camel_words(name):
+    return [w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", name)]
+
+
+def classify_gh(args):
+    a1 = args[0] if args else ""
+    a2 = args[1] if len(args) > 1 else ""
+    pr = {"merge": MERGE, "review": REVIEW, "comment": COMMENT, "ready": READY, "close": CLOSE,
+          "create": [create_noun(PR_NOUNS)]}
+    issue = {"comment": COMMENT, "close": CLOSE + verbs("resolve"), "create": [create_noun(ISSUE_NOUNS)]}
+    if a1 == "pr" and a2 in pr:
+        return f"gh pr {a2}", pr[a2]
+    if a1 == "issue" and a2 in issue:
+        return f"gh issue {a2}", issue[a2]
+    if a1 == "release" and a2 == "create":
+        return "gh release create", RELEASE
+    if a1 != "api":
+        return None
+    rest = args[1:]
+    method = (flag_value(rest, ("-X", "--method")) or "").upper()
+    endpoint = (positionals(rest, ("-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field",
+                                   "--input", "-q", "--jq", "-t", "--template", "--hostname", "--cache")) or [""])[0]
+    text = " ".join(rest) + "\n" + referenced_files(rest)
+    if endpoint.strip("/") == "graphql":
+        m = re.search(r"\bmutation\b[^{]*\{\s*(\w+)", text)
+        if not m and not re.search(r"\bmutation\b", text):
+            return None
+        words = camel_words(m.group(1)) if m else []
+        return "gh api graphql mutation" + (f" {m.group(1)}" if m else ""), family_for_words(words, METHOD_FAMILY["POST"])
+    if not method and re.search(r"(?:^|\s)(?:-f|-F|--field|--raw-field|--input)(?:\s|=|$)", " " + text):
+        method = "POST"  # gh api switches to POST when parameters are given
+    if method in WRITE_METHODS:
+        return f"gh api -X {method} {endpoint}".rstrip(), METHOD_FAMILY[method]
+    return None
+
+
+def classify_acli(args):
+    # Subcommand words come before the first flag: acli jira workitem comment create --key ...
+    pos = []
+    for a in args:
+        if a.startswith("-"):
+            break
+        pos.append(a)
+    writes = [w for w in ("create", "edit", "transition", "delete", "assign") if w in pos]
+    if "comment" in pos and not any(r in pos for r in ("list", "view", "get", "search")):
+        writes.append("comment")
+    if not writes:
+        return None
+    fam = family_for_words(writes, [])
+    if "create" in writes:
+        fam.append(create_noun(ISSUE_NOUNS))
+    return "acli " + " ".join(pos[:4]), fam
+
+
+VERCEL_VALUE_FLAGS = ("--token", "-t", "--scope", "-S", "--cwd", "--local-config", "-A", "--global-config", "-Q",
+                      "--team", "-T", "--env", "-e", "--build-env", "-b", "--meta", "-m", "--target")
+
+
+def classify_vercel(args):
+    if any(a in ("-v", "--version", "-h", "--help") for a in args):
+        return None
+    pos = positionals(args, VERCEL_VALUE_FLAGS)
+    sub = pos[0] if pos else ""
+    if sub in ("deploy", "publish", "promote", "rollback", "redeploy") or not sub:
+        return f"vercel {sub or 'deploy'}".rstrip(), DEPLOY
+    return None
+
+
+def classify_pkg(prog, args):
+    pos = positionals(args)
+    sub = pos[0] if pos else ""
+    if sub == "publish" or (prog == "npm" and sub == "deploy"):
+        return f"{prog} {sub}", DEPLOY
+    script = pos[1] if sub in ("run", "run-script") and len(pos) > 1 else (sub if prog == "yarn" else "")
+    if re.match(r"(?:deploy|publish|release)(?:$|[:\-_])", script):
+        return f"{prog} run {script}", DEPLOY
+    return None
+
+
+CURL_VALUE_FLAGS = ("-X", "--request", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary",
+                    "--data-urlencode", "--json", "-F", "--form", "-u", "--user", "-o", "--output", "-A",
+                    "--user-agent", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-T",
+                    "--upload-file", "-w", "--write-out", "-m", "--max-time", "--connect-timeout", "--retry",
+                    "--url", "-x", "--proxy", "--cacert", "--cert", "--key", "-K", "--config")
+
+
+def classify_curl(args):
+    method = (flag_value(args, ("-X", "--request")) or "").upper()
+    if not method:
+        if any(a in ("-T", "--upload-file") for a in args):
+            method = "PUT"
+        elif not any(a in ("-G", "--get") for a in args) and any(
+            re.match(r"^(?:-d|--data(?:-raw|-binary|-urlencode)?|--json|-F|--form)(?:=|$)", a) or re.match(r"^-d.", a)
+            for a in args
+        ):
+            method = "POST"
+    if method not in WRITE_METHODS:
+        return None
+    url = flag_value(args, ("--url",)) or next(iter(positionals(args, CURL_VALUE_FLAGS)), "")
+    host = re.sub(r"^\w+://", "", url).split("/")[0].split("?")[0]
+    host = re.sub(r":\d+$", "", host.split("@")[-1])
+    if host and LOCAL_HOST_RE.match(host):
+        return None
+    return f"curl -X {method} {url}".rstrip(), METHOD_FAMILY[method]
+
+
+def classify_argv(argv):
+    prog, args = argv[0], argv[1:]
+    if prog == "gh":
+        return classify_gh(args)
+    if prog == "acli":
+        return classify_acli(args)
+    if prog == "vercel":
+        return classify_vercel(args)
+    if prog in ("npm", "pnpm", "yarn", "bun"):
+        return classify_pkg(prog, args)
+    if prog == "curl":
+        return classify_curl(args)
+    return None
+
+
+def classify_mcp(tool_name):
+    if not tool_name.startswith("mcp__") or "__" not in tool_name[5:]:
+        return None
+    tool = tool_name.rsplit("__", 1)[1]
+    words = []
+    for part in re.split(r"[_\-]+", tool):
+        words.extend(camel_words(part) or [part.lower()])
+    if not words or words[0] in READ_VERBS:
+        return None
+    hits = [w for w in words if w in MCP_VERBS]
+    if not hits:
+        return None
+    return tool_name, family_for_words(hits, [])
+
+
+def outward_actions(payload):
+    tool = payload.get("tool_name") or ""
+    if tool == "Bash":
+        command = (payload.get("tool_input") or {}).get("command") or ""
+        found = []
+        for argv in simple_commands(command):
+            hit = classify_argv(argv)
+            if hit:
+                found.append(hit)
+        return found
+    hit = classify_mcp(tool)
+    return [hit] if hit else []
+
+
+# --- reading the transcript ---------------------------------------------------
+
+
+def reverse_lines(path, chunk=1 << 16):
+    with open(path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        pos, buf = fh.tell(), b""
+        while pos > 0:
+            step = min(chunk, pos)
+            pos -= step
+            fh.seek(pos)
+            buf = fh.read(step) + buf
+            lines = buf.split(b"\n")
+            buf = lines[0]
+            for line in reversed(lines[1:]):
+                if line.strip():
+                    yield line
+        if buf.strip():
+            yield buf
+
+
+def content_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def human_text(entry):
+    """Text of a message the user typed, or None for anything else."""
+    if entry.get("type") != "user" or entry.get("isMeta"):
+        return None
+    origin = entry.get("origin")
+    if not isinstance(origin, dict) or origin.get("kind") != "human":
+        return None
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+        return None
+    text = content_text(content)
+    m = re.search(r"<command-name>/?([^<]*)</command-name>", text)
+    if m:  # a slash command: /open-pr reads as "open pr"
+        args = re.search(r"<command-args>([\s\S]*?)</command-args>", text)
+        text = re.sub(r"[-:_]", " ", m.group(1)) + " " + (args.group(1) if args else "")
+    text = re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", " ", text)
+    return text.replace("’", "'").strip()
+
+
+def assistant_text(entry):
+    if entry.get("type") != "assistant":
+        return None
+    text = content_text((entry.get("message") or {}).get("content"))
+    return text.replace("’", "'").strip() or None
+
+
+def main_transcript(path):
+    """A subagent's transcript (<session>/subagents/agent-*.jsonl) has no typed user
+    messages; consent comes from the main session, <session>.jsonl."""
+    parent = os.path.dirname(path)
+    if os.path.basename(parent) == "subagents":
+        main = os.path.dirname(parent) + ".jsonl"
+        if os.path.isfile(main):
+            return main
+    return path
+
+
+def last_exchange(path):
+    """(user's latest typed message, Claude's last text message before it)."""
+    user_text = None
+    for raw in reverse_lines(path):
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        text = human_text(entry)
+        if user_text is None:
+            if text is not None:
+                user_text = text
+            continue
+        if text is not None:
+            return user_text, None
+        said = assistant_text(entry)
+        if said:
+            return user_text, said
+    return user_text, None
+
+
+# --- main ---------------------------------------------------------------------
+
+
+def block(actions, user_text):
+    names = ", ".join(f"`{label}`" for label, _ in actions)
+    quoted = (user_text or "").strip().replace("\n", " ")
+    quoted = quoted[:117] + "..." if len(quoted) > 120 else quoted
+    sys.stderr.write(
+        f"consent gate: blocked {names}. It acts under the user's name outside this machine, and the user's "
+        f'latest message ("{quoted}") does not name it with an explicit verb, nor answer yes to a question of '
+        "yours that named it.\n"
+        "Show the user the exact draft: the full command or tool input, the target (repo, PR, ticket, URL) and "
+        "the full text that will be posted. Then ask with the explicit verb, for example \"Merge PR 12 into main "
+        'now?" or "Post this review comment?", and run it only after they answer yes or name the action. '
+        "If you are a subagent, stop and report the draft to your caller instead. Do not reword, split or wrap "
+        "the command to get past this gate.\n"
+    )
+    sys.exit(2)
+
+
+def main():
+    if os.environ.get(ENV_VAR) != "1":
+        return 0
+    global CWD
+    try:
+        payload = json.load(sys.stdin)
+        if not isinstance(payload, dict):
+            return 0
+        CWD = payload.get("cwd")
+        actions = outward_actions(payload)
+        if not actions:
+            return 0
+        transcript = payload.get("transcript_path") or ""
+        if not transcript or not os.path.isfile(transcript):
+            return 0
+        user_text, claude_text = last_exchange(main_transcript(transcript))
+        if user_text is None:
+            return 0  # no typed message to judge (headless run): fail open
+        missing = [
+            (label, fam) for label, fam in actions
+            if not names_action(user_text, fam) and not answers_question(user_text, claude_text, fam)
+        ]
+    except Exception:  # noqa: BLE001 - fail open on anything unexpected
+        return 0
+    if missing:
+        block(missing, user_text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
