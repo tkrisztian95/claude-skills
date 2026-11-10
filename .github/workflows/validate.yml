@@ -58,7 +58,7 @@ jobs:
         run: python3 -m unittest discover -s skills/productivity/session-retro/scripts -v
       - name: wrap scanner tests
         run: python3 -m unittest discover -s skills/productivity/wrap/scripts -v
-      - name: consent-gate hook tests
+      - name: plugin hook tests (consent gate, pr-quiz gate)
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
   shellcheck:
