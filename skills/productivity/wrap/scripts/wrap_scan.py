@@ -7,7 +7,8 @@ Every record has a "kind":
   status     what was checked and what was skipped (gh missing, not a repo, ...)
   pr         an open PR you authored that has at least one flag
   merged_pr  a PR you authored, merged recently, whose title/branch/body names
-             ticket keys (input for the optional ticket-drift check)
+             ticket keys (input for the optional ticket-drift check), or whose
+             test plan still has unticked items with no follow-up link
   worktree   a worktree of the current repo that has at least one flag
   branch     a local branch of the current repo that has at least one flag
   stash      one stash entry
@@ -49,6 +50,14 @@ NOT_TICKETS = {
 }
 TICKET_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-([1-9][0-9]{0,6})\b")
 
+# Test-plan parsing for merged PRs: an unticked box left on a merged PR is a
+# check nobody will run unless it links a follow-up issue or ticket.
+TEST_PLAN_HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s*|\*\*)test[ -]?plan\b", re.IGNORECASE)
+SECTION_END = re.compile(r"^\s{0,3}(?:#{1,6}\s|(?:-{3,}|\*{3,}|_{3,})\s*$|\*\*[^*]+\*\*:?\s*$)")
+FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+UNTICKED = re.compile(r"^\s*[-*+]\s+\[ \]\s+(.*\S)")
+FOLLOW_UP_LINK = re.compile(r"(?<!\\)#\d+\b|https?://\S+")
+
 
 def emit(record: dict) -> None:
     print(json.dumps(record, ensure_ascii=False), flush=True)
@@ -84,6 +93,35 @@ def ticket_keys(*texts: str | None) -> list[str]:
             if prefix not in NOT_TICKETS and key not in keys:
                 keys.append(key)
     return keys
+
+
+def untracked_test_items(body: str | None) -> list[str]:
+    """Unticked `- [ ]` items under a Test plan heading that link no follow-up.
+
+    A follow-up link is a `#N` / `owner/repo#N` reference, a URL, or a ticket
+    key (ABC-123) on the same line. Pure; unit-tested.
+    """
+    items: list[str] = []
+    in_plan = in_fence = False
+    for line in (body or "").splitlines():
+        if FENCE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if TEST_PLAN_HEADING.match(line):
+            in_plan = True
+            continue
+        if in_plan and SECTION_END.match(line):
+            in_plan = False
+            continue
+        if not in_plan:
+            continue
+        m = UNTICKED.match(line)
+        if m and not FOLLOW_UP_LINK.search(line) and not ticket_keys(line):
+            text = m.group(1)
+            items.append(text if len(text) <= 120 else text[:117] + "...")
+    return items
 
 
 # --------------------------------------------------------------------- gh ---
@@ -195,7 +233,8 @@ def pr_flags(pr: dict, draft_days: int, stale_days: int) -> dict:
 
 
 def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
-    counts = {"open_prs": 0, "flagged_prs": 0, "merged_prs": 0, "merged_with_tickets": 0}
+    counts = {"open_prs": 0, "flagged_prs": 0, "merged_prs": 0, "merged_with_tickets": 0,
+              "merged_with_untracked_test_items": 0}
     if not gh_ok:
         emit({"kind": "status", "check": "prs", "ok": False, "reason": gh_reason})
         return counts
@@ -230,9 +269,13 @@ def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
     counts["merged_prs"] = len(merged)
     for node in merged:
         keys = ticket_keys(node.get("title"), node.get("headRefName"), node.get("body"))
-        if not keys:
+        untracked = untracked_test_items(node.get("body"))
+        if not keys and not untracked:
             continue
-        counts["merged_with_tickets"] += 1
+        if keys:
+            counts["merged_with_tickets"] += 1
+        if untracked:
+            counts["merged_with_untracked_test_items"] += 1
         emit({
             "kind": "merged_pr",
             "repo": (node.get("repository") or {}).get("nameWithOwner"),
@@ -241,6 +284,8 @@ def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
             "url": node.get("url"),
             "merged_at": node.get("mergedAt"),
             "tickets": keys,
+            "untracked_test_items": untracked,
+            "flags": ["test_items_no_followup"] if untracked else [],
         })
     return counts
 

@@ -68,6 +68,15 @@ Guardrails that apply whenever you post on the user's behalf:
   good". Merge only on a clear instruction to merge this PR now, such as "merge
   it". This holds in auto/bypass permission modes and in background jobs too.
 <!-- /shared:never-merge -->
+<!-- shared:rebase-not-merge -->
+- **Rebase onto the base, never merge it in.** When a branch is behind its
+  base, update it with `git fetch origin` and `git rebase origin/<base>`.
+  Never run `git merge <base>`, `git merge origin/<base>` or a plain
+  `git pull` of the base into a feature branch. A rebased branch that is
+  already on the remote needs `git push --force-with-lease`. Before each such
+  push, name the branch and the commits it replaces, and wait for an explicit
+  yes. A yes covers that one push only. Never use plain `--force`.
+<!-- /shared:rebase-not-merge -->
 
 ## 1. Fetch every piece of feedback
 
@@ -183,7 +192,12 @@ For `introduced` and `pre-existing-required`:
 4. Re-check the opposite case — the path the reviewer didn't mention, the
    valid input, the existing behavior next to the fix. Record it in
    `Inverse check`.
-5. Run the repo's own checks (lint, type-check, tests) before pushing.
+5. Run the repo's own checks (lint, type-check, tests) before pushing. If the
+   branch is behind its base or conflicts with it (`gh pr view <n> --json
+   mergeStateStatus` says `BEHIND` or `DIRTY`), rebase onto the base first,
+   never merge the base in, and push with a confirmed `--force-with-lease`
+   (guardrail above). Re-run the probes after the rebase, and update each
+   ledger `Fix` to the rebased commit SHA so replies point at commits that exist.
 6. Put the commit SHA in `Fix`. Keep `pre-existing-required` fixes in their own
    commit, and call them out in the PR body as pre-existing and why they were
    required.

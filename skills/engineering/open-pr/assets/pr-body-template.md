@@ -39,10 +39,26 @@ For a bug fix, prefer a before/after pair.
 No UI surface (refactor, build/CI, docs-only)? Keep the heading, write: `N/A — <reason>`.
 -->
 
+## Monitoring and alerts
+
+<!--
+Required. Assume this change will fail somewhere. 2–5 bullets:
+- Noticed by: which logs, metrics, error-tracker events or dashboards show it.
+- Alerts: which existing alerts cover it; which must be created (a missing
+  alert not added in this PR is a post-merge item and gets tracked).
+- First move: rollback, revert, flag off, or manual fix.
+No runtime surface (docs, tests, tooling)? Write: `n/a — <reason>`.
+-->
+
+- Noticed by: <logs / metrics / errors / dashboard>
+- Alerts: <existing alert, or the one to create>
+- First move: <rollback / revert / flag off>
+
 ## Test plan
 
 - <How this was verified, or steps a reviewer should run.>
 - [ ] <Use a checkbox only for something genuinely meant to be tracked.>
+- [ ] <Item verifiable only after merge or deploy> — tracked in <ticket key or issue link>
 
 ---
 

@@ -2,13 +2,15 @@
 name: ship-stack
 description: >-
   Take your open PR or stack of PRs from "code done" to "ready for review", and
-  then from "merged" to "cleaned up". Rebases stacked branches in order, waits
-  for CI and reports failures with the log tail, fills a before/after screenshot
-  table for UI changes (via open-pr), runs self-review, then marks ready and
-  requests reviewers from a per-repo config or CODEOWNERS, refreshes an optional
-  status page for the stack, and after merge pulls main, retargets or rebases
-  the next PR, removes merged branches and worktrees, and moves linked tickets
-  to done. Never merges; asks before every force-push and every outward action.
+  then from "merged" to "cleaned up". Rebases stacked branches in order (never
+  merges the base in), waits for CI and reports failures with the log tail,
+  fills a before/after screenshot table for UI changes (via open-pr), runs
+  self-review, tracks test-plan items that can only be checked after merge
+  (in the originating ticket, or a new issue when there is none), then marks ready and requests reviewers from a per-repo
+  config or CODEOWNERS, refreshes an optional status page for the stack, and
+  after merge pulls main, retargets or rebases the next PR, removes merged
+  branches and worktrees, and moves linked tickets to done. Never merges; asks
+  before every force-push and every outward action.
   Use when the user says "ship it", "ship the stack", "finish this PR", "get
   this ready for review", "mark ready", "add reviewers", "check if CI passed",
   "check again", "update the artifact", "update the status page", "merged",
@@ -44,10 +46,31 @@ These rules hold in every step, in auto and bypass permission modes too.
 - **This skill never merges, even when asked.** The user merges in GitHub and
   then says "merged". If they ask you to merge, point them to the never-merge
   rule above and let them do it.
-- **No force-push without explicit confirmation, every time.** A rebased branch
-  needs `git push --force-with-lease`. Before each push, name the branches and
-  the commits that will be replaced, and wait for a yes. A yes covers that push
-  only, not the next rebase. Never use plain `--force`.
+<!-- shared:rebase-not-merge -->
+- **Rebase onto the base, never merge it in.** When a branch is behind its
+  base, update it with `git fetch origin` and `git rebase origin/<base>`.
+  Never run `git merge <base>`, `git merge origin/<base>` or a plain
+  `git pull` of the base into a feature branch. A rebased branch that is
+  already on the remote needs `git push --force-with-lease`. Before each such
+  push, name the branch and the commits it replaces, and wait for an explicit
+  yes. A yes covers that one push only. Never use plain `--force`.
+<!-- /shared:rebase-not-merge -->
+<!-- shared:post-merge-followup -->
+- **Track every post-merge check outside the PR.** A test-plan item that can
+  only be verified after merge or deploy must live in a ticket, so it stays in
+  the backlog even if its box is never ticked. Pick the place:
+  - **The work started from a ticket** (a GitHub issue, Jira, Linear): add the
+    check to that ticket as a checklist item or comment saying what to verify,
+    how and where. Make sure the merge does not close it before the check is
+    done: use `Refs #N` instead of `Fixes #N`, or reopen it.
+  - **A new issue** only when there is no originating ticket, or when the
+    verification is a bigger piece of work of its own that can start only after
+    this work is done. Link it to the PR and mark it blocked by (depends on) the
+    original ticket.
+  - Link the item to where it is tracked: `- [ ] Verify X in prod — tracked in
+    PROJ-123`. Show the ticket edit or the new issue as a draft first, and write
+    it only after the user's OK.
+<!-- /shared:post-merge-followup -->
 - **Outward actions need an explicit verb.** Marking ready, requesting
   reviewers, retargeting a PR, deleting a remote branch, posting to a shared
   status page, and moving a ticket all change what other people see. Do each
@@ -121,6 +144,9 @@ worktree. Note which worktree owns each branch.
 ## Step 1: Pre-flight (rebase and CI)
 
 ### Rebase in order
+
+Branches are updated by rebasing only (see the guardrail): never merge the
+base into a branch, even to clear a conflict quickly.
 
 1. `git fetch origin`. Check each worktree with `git status --porcelain`. If one
    has uncommitted changes, stop and ask.
@@ -225,15 +251,22 @@ Write temporary body files to the session scratchpad, not to the repo.
 1. **Self-review.** Run `self-review` on each PR, bottom first. Show the merged
    findings. If there are blocking findings, stop and ask whether to fix them
    first. Self-review never posts, and neither does this step.
-2. **Wait for the verb.** Ask: "Mark PR 123 ready and request reviewers?" For a
+2. **Track post-merge checks.** Read each PR's `## Test plan`. For every
+   unticked item that can only be verified after merge or deploy and has no
+   tracking link (`#N`, a tracker key or a URL on the line), place it per the
+   post-merge rule in Guardrails. Draft the ticket edits and new issues, and
+   show them. Write them only after the user says so, then add each link to its
+   item with a fetch-edit-`gh pr edit --body-file` round trip. Do this before marking
+   ready. If the user declines, say in the report which item is untracked.
+3. **Wait for the verb.** Ask: "Mark PR 123 ready and request reviewers?" For a
    stack, ask whether to mark only the bottom PR or all of them.
-3. **Mark ready** only when the user said "mark ready", "ready", or equivalent:
+4. **Mark ready** only when the user said "mark ready", "ready", or equivalent:
 
    ```bash
    gh pr ready <n>
    ```
 
-4. **Reviewers.** Build the list, then show it:
+5. **Reviewers.** Build the list, then show it:
    - Default reviewers from `.claude/ship-stack.md`.
    - Code owners for the changed files, from `.github/CODEOWNERS`, `CODEOWNERS`,
      or `docs/CODEOWNERS`. GitHub requests code owners by itself when a PR
@@ -346,6 +379,7 @@ deleted, what is next in the stack.
 | Rebase locally, watch CI, read logs, run self-review | the skill being invoked |
 | Force-push a rebased branch | a yes to the push you just listed |
 | Edit the PR body (screenshot table) | the skill being invoked for a UI PR |
+| Add post-merge checks to the originating ticket, or create a new issue | a yes to the drafts you just showed |
 | Mark ready | "mark ready", "ready" |
 | Request reviewers | "add reviewers", "request review", or named reviewers |
 | Retarget a PR, delete a remote branch | a yes to that action |

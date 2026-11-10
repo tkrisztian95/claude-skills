@@ -37,8 +37,10 @@ It covers these skills:
 - **second-opinion** — needs the `gemini` and/or `ollama` CLI.
 - **server-audit** — no config; just confirm it's present.
 
-It also offers one optional global rule for `~/.claude/CLAUDE.md`: a
-how-question gets a plan first, not a build.
+It also offers two optional global rule blocks for `~/.claude/CLAUDE.md`: a
+how-question gets a plan first (including how a failure would be noticed), not a
+build; and a set of PR norms (rebase, draft, assignee and reviewers, follow-up
+issues for post-merge checks, monitoring and alerts).
 
 This is a prompt-driven skill, not a script. Explore, present what you found,
 confirm with the user, then write. Never write secrets into the repo.
@@ -209,11 +211,15 @@ explainer.
 
 > An always-on rule for `~/.claude/CLAUDE.md`: when the user asks *how*
 > something could, should or would be done, Claude answers with a plan and stops,
-> instead of starting to build.
+> instead of starting to build. The plan also says how a failure would be
+> noticed and which alerts to set up.
 
 1. **Detect.** Check whether `~/.claude/CLAUDE.md` already carries it:
    `grep -n -i "how-question" ~/.claude/CLAUDE.md`. Also skim the file for a rule
-   that says the same thing in other words. If either is there, say so and skip.
+   that says the same thing in other words. If either is there, check that it
+   also asks for monitoring and alerts (`grep -n -i "alert" ~/.claude/CLAUDE.md`
+   near the rule). If it does, say so and skip. If it doesn't, offer only the
+   monitoring bullet from the block below, to add under the existing rule.
 2. **Offer.** Show the block below and ask whether to add it. Write it only if
    the user says yes. Append it to the end of `~/.claude/CLAUDE.md` (create the
    file if it doesn't exist); never rewrite the rest of the file.
@@ -222,6 +228,9 @@ explainer.
    When the user asks how something could, should or would be done, answer with
    a plan and stop: what changes, where, and in what order. End with a question
    about what to build.
+   - The plan also says how a failure would be noticed (logs, metrics, errors,
+     dashboards) and which alerts exist or must be set up. Assume it will fail
+     somewhere (Murphy's law). For a change with no runtime surface, say so.
    - Create no branches, files, PRs or other outward actions until the user
      approves the plan.
    - This holds even when the same message also asks to build something. The
@@ -270,6 +279,43 @@ explainer.
    user to start a new session so the hook sees the change. Besides the
    address-review hook, this is the only settings change this skill may make,
    and only after that explicit yes.
+
+**K — PR norms** (optional, global — not tied to a skill)
+
+> Always-on PR habits for `~/.claude/CLAUDE.md`. `open-pr`, `address-review`
+> and `wrap` already follow them when they run; the global block makes them
+> hold for a quick `gh pr create` or a branch update in the middle of other work.
+
+1. **Detect.** Check whether `~/.claude/CLAUDE.md` already carries them:
+   `grep -n -i -E "PR norms|force-with-lease|follow-up issue|post-merge|never merge (main|the base)" ~/.claude/CLAUDE.md`.
+   Also skim the file for rules that say the same things in other words. If all
+   five bullets below are covered, say so and skip. If some are, offer only the
+   missing ones.
+2. **Offer.** Show the block below and ask whether to add it. Write it only if
+   the user says yes. Append it to the end of `~/.claude/CLAUDE.md` (create the
+   file if it doesn't exist); never rewrite the rest of the file.
+   ```markdown
+   # PR norms
+   - Update a feature branch by rebasing it onto its base. Never merge the base
+     into it. Push a rebased branch with `git push --force-with-lease`, and only
+     after the user confirms that push.
+   - Open every PR as a draft. The user marks it ready for review.
+   - Give every PR an assignee (the author) and reviewers (from the repo's config
+     or CODEOWNERS, else ask; never guess). On the user's own personal repo, skip
+     both.
+   - A test-plan item that can only be verified after merge or deploy is
+     tracked in a ticket, linked from the item, so it stays in the backlog even
+     if the box is never ticked. If the work started from a ticket (GitHub
+     issue, Jira, Linear), add the check there and keep that ticket open until
+     it is verified. Open a new issue only when there is no originating ticket,
+     or when the check is a bigger task of its own that can start only after
+     this work is done; mark it blocked by the original. Write either only
+     after the user's OK.
+   - Plan for failure (Murphy's law). Every plan and PR says how a failure would
+     be noticed (logs, metrics, errors, dashboards), which alerts exist or must
+     be created, and the first move if it breaks. A change with no runtime
+     surface says `n/a` and why.
+   ```
 
 ### 3. Confirm, then write
 
