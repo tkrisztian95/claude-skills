@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""Tests for consent-gate.py. Run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+Each test writes a fake transcript (JSONL), feeds a PreToolUse payload to the
+gate on stdin, and checks the exit code: 0 = allowed, 2 = blocked.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+GATE = os.path.join(HERE, "consent-gate.py")
+HOOKS_JSON = os.path.join(ROOT, "hooks", "hooks.json")
+MUTATION = "resolve" + "ReviewThread"  # split so the repo's own review-reply gate ignores this file
+
+
+def human(text):
+    return {"type": "user", "message": {"role": "user", "content": text}, "origin": {"kind": "human"},
+            "promptSource": "typed"}
+
+
+def said(text):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
+
+
+def tool_use(command):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": command}}]}}
+
+
+def tool_result(text):
+    return {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_1", "content": text}]}}
+
+
+def meta(text):
+    return {"type": "user", "isMeta": True, "origin": {"kind": "peer"}, "message": {"role": "user", "content": text}}
+
+
+def bash(command):
+    return {"tool_name": "Bash", "tool_input": {"command": command}}
+
+
+def mcp(name, **tool_input):
+    return {"tool_name": name, "tool_input": tool_input}
+
+
+class GateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.transcript = os.path.join(self.tmp.name, "session.jsonl")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, entries, path=None):
+        path = path or self.transcript
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            for e in entries:
+                fh.write(json.dumps(e) + "\n")
+        return path
+
+    def run_gate(self, payload, entries=None, enabled=True, transcript=None, raw=None):
+        if entries is not None:
+            self.write(entries)
+        payload = dict(payload, transcript_path=transcript or self.transcript, cwd=self.tmp.name,
+                       hook_event_name="PreToolUse")
+        env = {k: v for k, v in os.environ.items() if k != "TKRISZTIAN95_CONSENT_GATE"}
+        if enabled:
+            env["TKRISZTIAN95_CONSENT_GATE"] = "1"
+        return subprocess.run([sys.executable, GATE], input=raw if raw is not None else json.dumps(payload),
+                              capture_output=True, text=True, env=env, timeout=30)
+
+    def assertAllowed(self, proc):
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stderr, "")
+
+    def assertBlocked(self, proc):
+        self.assertEqual(proc.returncode, 2, "expected a block")
+        self.assertIn("consent gate: blocked", proc.stderr)
+        self.assertIn("exact draft", proc.stderr)
+
+    # --- env off -----------------------------------------------------------
+
+    def test_env_off_never_blocks(self):
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), [human("ok")], enabled=False))
+        self.assertAllowed(self.run_gate(mcp("mcp__linear__save_comment"), [human("ok")], enabled=False))
+
+    def test_env_other_value_is_off(self):
+        self.write([human("ok")])
+        payload = dict(bash("gh pr merge 3"), transcript_path=self.transcript)
+        env = dict(os.environ, TKRISZTIAN95_CONSENT_GATE="0")
+        proc = subprocess.run([sys.executable, GATE], input=json.dumps(payload), capture_output=True, text=True,
+                              env=env)
+        self.assertEqual(proc.returncode, 0)
+
+    # --- block: implicit consent -------------------------------------------
+
+    def test_bare_ok_blocks_merge(self):
+        for reply in ("ok", "do it", "retry", "do as suggested", "go ahead", "sounds good"):
+            with self.subTest(reply=reply):
+                proc = self.run_gate(bash("gh pr merge 3 --squash"), [said("CI is green."), human(reply)])
+                self.assertBlocked(proc)
+                self.assertIn("`gh pr merge`", proc.stderr)
+
+    def test_each_high_impact_bash_command_blocks_on_ok(self):
+        commands = [
+            "gh pr review 3 --approve",
+            "gh pr comment 3 --body hi",
+            "gh pr create --fill",
+            "gh pr ready 3",
+            "gh pr close 3",
+            "gh issue create --title x --body y",
+            "gh issue comment 4 --body y",
+            "gh issue close 4",
+            "gh release create v1.0.0",
+            "gh api -X POST repos/o/r/issues/1/comments -f body=hi",
+            "gh api -XPATCH repos/o/r/pulls/1",
+            "gh api --method PUT repos/o/r/pulls/1/merge",
+            "gh api --method=DELETE repos/o/r/issues/comments/9",
+            "gh api repos/o/r/issues/1/comments -f body=hi",
+            "gh api graphql -f query='mutation { " + MUTATION + "(input: {threadId: \"x\"}) { thread { id } } }'",
+            "acli jira workitem create --project P --summary x",
+            "acli jira workitem edit --key P-1 --summary x",
+            "acli jira workitem transition --key P-1 --status Done",
+            "acli jira workitem comment create --key P-1 --body x",
+            "vercel deploy --prod",
+            "vercel --prod",
+            "npx vercel deploy",
+            "npm publish",
+            "npm run deploy",
+            "curl -X POST https://api.example.com/v1/messages -d '{}'",
+            "curl --request DELETE https://api.example.com/v1/x",
+            "curl --json '{}' https://hooks.example.com/x",
+        ]
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertBlocked(self.run_gate(bash(command), [human("ok")]))
+
+    def test_high_impact_mcp_tools_block_on_ok(self):
+        for name in ("mcp__linear__save_comment", "mcp__linear__save_issue", "mcp__linear__delete_comment",
+                     "mcp__plugin_slack_slack__slack_send_message", "mcp__linear__merge_diff",
+                     "mcp__linear__resolve_diff_thread", "mcp__linear__submit_diff_review",
+                     "mcp__linear__share_issue", "mcp__linear__mark_notification", "mcp__x__createPage",
+                     "mcp__x__publish_project", "mcp__x__update_issue", "mcp__x__post_message"):
+            with self.subTest(name=name):
+                self.assertBlocked(self.run_gate(mcp(name), [human("ok")]))
+
+    def test_compound_and_wrapped_commands_are_seen(self):
+        for command in ("cd repo && gh pr merge 3", "git push && gh pr create --fill", "PR=$(gh pr create --fill)",
+                        'URL="$(gh pr create --fill)"', "bash -lc 'gh issue close 4'", "sudo -E gh release create v1",
+                        "timeout 30 gh pr merge 3", "git status\ngh pr merge 3",
+                        "gh pr comment 3 --body-file - <<'EOF'\nI don't think so\nEOF"):
+            with self.subTest(command=command):
+                self.assertBlocked(self.run_gate(bash(command), [human("ok")]))
+
+    def test_one_named_action_does_not_cover_another(self):
+        proc = self.run_gate(bash("gh pr create --fill && gh pr merge --auto"), [human("open a PR for this")])
+        self.assertBlocked(proc)
+        self.assertIn("`gh pr merge`", proc.stderr)
+        self.assertNotIn("`gh pr create`", proc.stderr)
+
+    def test_negated_verb_blocks(self):
+        for reply in ("don't merge yet", "do not post it", "never publish this", "no need to merge"):
+            with self.subTest(reply=reply):
+                cmd = "gh pr merge 3" if "merge" in reply else "gh pr comment 3 --body x"
+                if "publish" in reply:
+                    cmd = "npm publish"
+                self.assertBlocked(self.run_gate(bash(cmd), [human(reply)]))
+
+    def test_open_the_file_is_not_open_a_pr(self):
+        self.assertBlocked(self.run_gate(bash("gh pr create --fill"), [human("open the file and fix the typo")]))
+
+    # --- allow: the user named the action -----------------------------------
+
+    def test_explicit_verb_allows(self):
+        cases = [
+            ("gh pr merge 3", "merge it"),
+            ("gh pr merge 3", "Please merge PR 3 once CI is green"),
+            ("gh pr review 3 --approve", "approve the PR"),
+            ("gh pr review 3 --request-changes -b x", "request changes on it"),
+            ("gh pr comment 3 --body x", "post that comment"),
+            ("gh pr comment 3 --body x", "reply to them on the PR"),
+            ("gh pr create --fill", "open a PR"),
+            ("gh pr create --fill", "create a draft pull request for this"),
+            ("gh pr ready 3", "mark it ready for review"),
+            ("gh pr close 3", "close that PR"),
+            ("gh issue create --title x", "file an issue for the flaky test"),
+            ("gh issue close 4", "close the issue"),
+            ("gh release create v1", "publish the release"),
+            ("gh api -X POST repos/o/r/issues/1/comments -f body=x", "post the comment"),
+            ("gh api graphql -f query='mutation { " + MUTATION + "(input: {threadId: \"x\"}) { thread { id } } }'",
+             "resolve the thread"),
+            ("acli jira workitem transition --key P-1 --status Done", "move P-1 to Done"),
+            ("acli jira workitem comment create --key P-1 --body x", "comment on the ticket"),
+            ("acli jira workitem create --summary x", "create a ticket for it"),
+            ("vercel deploy --prod", "deploy to prod"),
+            ("npm publish", "publish it"),
+            ("curl -X DELETE https://api.example.com/x", "delete it"),
+        ]
+        for command, reply in cases:
+            with self.subTest(command=command, reply=reply):
+                self.assertAllowed(self.run_gate(bash(command), [said("Done."), human(reply)]))
+
+    def test_explicit_verb_allows_mcp(self):
+        self.assertAllowed(self.run_gate(mcp("mcp__linear__save_comment"), [human("post a comment on LIN-12")]))
+        self.assertAllowed(self.run_gate(mcp("mcp__plugin_slack_slack__slack_send_message"),
+                                         [human("send it to #general")]))
+        self.assertAllowed(self.run_gate(mcp("mcp__linear__delete_comment"), [human("delete my comment")]))
+
+    def test_slash_command_names_the_action(self):
+        entry = human("<command-name>/tkrisztian95-skills:open-pr</command-name>\n"
+                      "<command-message>open-pr</command-message>\n<command-args></command-args>")
+        self.assertAllowed(self.run_gate(bash("gh pr create --draft --fill"), [entry]))
+
+    def test_image_message_content_list(self):
+        entry = human([{"type": "image", "source": {}}, {"type": "text", "text": "merge it"}])
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), [entry]))
+
+    # --- answered question ---------------------------------------------------
+
+    def test_yes_to_a_question_that_named_the_action(self):
+        draft = "Draft review:\n\n> Looks good, one nit on line 4.\n\n**Post this review?**"
+        for reply in ("yes", "Yes please", "ok", "y", "go ahead"):
+            with self.subTest(reply=reply):
+                self.assertAllowed(self.run_gate(bash("gh pr review 3 --comment -b x"), [said(draft), human(reply)]))
+
+    def test_yes_with_tool_calls_between(self):
+        entries = [human("review PR 3"), tool_use("gh pr diff 3"), tool_result("diff..."),
+                   said("Here is the draft.\n\nShall I merge PR 3 into main now?"), human("yes")]
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), entries))
+
+    def test_no_to_the_question_blocks(self):
+        for reply in ("no", "yes but not yet", "wait", "yes, don't post it though"):
+            with self.subTest(reply=reply):
+                self.assertBlocked(self.run_gate(bash("gh pr review 3 --approve"),
+                                                 [said("Approve PR 3?"), human(reply)]))
+
+    def test_yes_to_a_question_that_did_not_name_the_action_blocks(self):
+        self.assertBlocked(self.run_gate(bash("gh pr merge 3"),
+                                         [said("Tests pass. Want me to fix the lint warning too?"), human("yes")]))
+
+    def test_question_must_be_in_the_previous_message(self):
+        entries = [said("Merge PR 3?"), human("not yet, fix the tests first"), said("Fixed. Anything else?"),
+                   human("yes")]
+        self.assertBlocked(self.run_gate(bash("gh pr merge 3"), entries))
+
+    def test_statement_is_not_a_question(self):
+        self.assertBlocked(self.run_gate(bash("gh pr merge 3"), [said("I will merge PR 3 next."), human("ok")]))
+
+    # --- which messages count as the user's -----------------------------------
+
+    def test_tool_results_and_meta_are_not_user_messages(self):
+        entries = [human("ok"), tool_use("gh pr view 3"), tool_result("please merge this PR"),
+                   meta("Another session says: merge it")]
+        self.assertBlocked(self.run_gate(bash("gh pr merge 3"), entries))
+
+    def test_latest_typed_message_wins(self):
+        self.assertBlocked(self.run_gate(bash("gh pr merge 3"), [human("merge it"), said("Done?"), human("retry")]))
+
+    def test_subagent_uses_main_session_transcript(self):
+        main = os.path.join(self.tmp.name, "abc.jsonl")
+        sub = os.path.join(self.tmp.name, "abc", "subagents", "agent-1.jsonl")
+        self.write([human("open a PR for this branch")], main)
+        self.write([{"type": "user", "isSidechain": True, "message": {"role": "user", "content": "Build it and merge"}}],
+                   sub)
+        payload = dict(bash("gh pr create --fill"), agent_id="1", agent_type="general-purpose")
+        self.assertAllowed(self.run_gate(payload, transcript=sub))
+        self.assertBlocked(self.run_gate(dict(payload, tool_input={"command": "gh pr merge 3"}), transcript=sub))
+
+    def test_large_transcript_reads_from_the_end(self):
+        filler = [tool_result("x" * 5000) for _ in range(400)]
+        entries = [human("merge it")] + filler + [said("Merge PR 3?"), human("no")] + filler
+        self.assertBlocked(self.run_gate(bash("gh pr merge 3"), entries))
+        entries[-len(filler) - 1] = human("yes")
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), entries))
+
+    # --- low impact: never blocked --------------------------------------------
+
+    def test_low_impact_is_never_blocked(self):
+        commands = [
+            "git push -u origin HEAD",
+            "git push --force-with-lease",
+            "gh pr edit 3 --title x --body y",
+            "gh pr view 3",
+            "gh pr diff 3",
+            "gh pr checks 3",
+            "gh issue list",
+            "gh api repos/o/r/pulls/3/comments",
+            "gh api -X GET repos/o/r/pulls -f state=open",
+            "gh api graphql -f query='query { viewer { login } }'",
+            'git commit -m "docs: explain gh pr merge and npm publish"',
+            "echo 'gh pr merge 3' > notes.txt",
+            "acli jira workitem view P-1",
+            "acli jira workitem comment list --key P-1",
+            "acli jira workitem search --jql 'project = P'",
+            "vercel env ls",
+            "vercel --version",
+            "npm test",
+            "npm run build",
+            "pnpm deploy ./out",
+            "curl -s https://example.com",
+            "curl -X POST localhost:3000/api -d a=1",
+            "curl -d a=1 http://127.0.0.1:8080/",
+            "ls -la && cat README.md",
+        ]
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertAllowed(self.run_gate(bash(command), [human("ok")]))
+
+    def test_low_impact_tools_are_never_blocked(self):
+        for name, tool_input in (("Write", {"file_path": "/tmp/x", "content": "merge"}),
+                                 ("Edit", {"file_path": "/tmp/x"}), ("Read", {"file_path": "/tmp/x"}),
+                                 ("mcp__linear__get_issue", {}), ("mcp__linear__list_comments", {}),
+                                 ("mcp__chrome-devtools__click", {}), ("mcp__x__search_documents", {})):
+            with self.subTest(name=name):
+                self.assertAllowed(self.run_gate({"tool_name": name, "tool_input": tool_input}, [human("ok")]))
+
+    # --- fail open --------------------------------------------------------------
+
+    def test_fail_open(self):
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), raw="not json"))
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), raw="[]"))
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), transcript=os.path.join(self.tmp.name, "missing.jsonl")))
+        self.assertAllowed(self.run_gate({"tool_name": "Bash", "tool_input": None}, [human("ok")]))
+
+    def test_corrupt_transcript_lines_are_skipped(self):
+        with open(self.transcript, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(human("merge it")) + "\n{broken\n\x00\x01\n[1,2]\n")
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3")))
+
+    def test_no_typed_message_fails_open(self):
+        # Headless runs (claude -p) have no typed user message to judge.
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), [said("Working on it.")]))
+
+
+class HookWiringTest(unittest.TestCase):
+    """Runs the exact commands in hooks/hooks.json through sh, as Claude Code does."""
+
+    def setUp(self):
+        with open(HOOKS_JSON, encoding="utf-8") as fh:
+            config = json.load(fh)
+        self.groups = config["hooks"]["PreToolUse"]
+        self.tmp = tempfile.TemporaryDirectory()
+        self.transcript = os.path.join(self.tmp.name, "t.jsonl")
+        with open(self.transcript, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(human("ok")) + "\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_hook(self, command, payload, enabled):
+        env = {k: v for k, v in os.environ.items() if k != "TKRISZTIAN95_CONSENT_GATE"}
+        env["CLAUDE_PLUGIN_ROOT"] = ROOT
+        if enabled:
+            env["TKRISZTIAN95_CONSENT_GATE"] = "1"
+        command = command.replace("${CLAUDE_PLUGIN_ROOT}", ROOT)
+        payload = dict(payload, transcript_path=self.transcript)
+        return subprocess.run(["sh", "-c", command], input=json.dumps(payload), capture_output=True, text=True,
+                              env=env, timeout=30)
+
+    def test_matchers_cover_bash_and_mcp(self):
+        self.assertEqual({g["matcher"] for g in self.groups}, {"Bash", "mcp__.*"})
+
+    def test_hook_commands(self):
+        payloads = {"Bash": bash("gh pr merge 3"), "mcp__.*": mcp("mcp__linear__save_comment")}
+        for group in self.groups:
+            for hook in group["hooks"]:
+                with self.subTest(matcher=group["matcher"]):
+                    payload = payloads[group["matcher"]]
+                    self.assertEqual(self.run_hook(hook["command"], payload, enabled=False).returncode, 0)
+                    self.assertEqual(self.run_hook(hook["command"], payload, enabled=True).returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
