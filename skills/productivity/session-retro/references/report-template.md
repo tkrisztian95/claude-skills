@@ -18,6 +18,15 @@ date and a short quote), and why it slipped.
 1. **{gap}.** {what happened}. Evidence: {session, date, quote}. Root cause:
    {habit or missing guard}.
 
+## PR quiz
+
+Only when `quiz.logged` is above 0 or `pr-quiz` is installed. One line of
+numbers: pass rate, skips, mean answer seconds, the category missed most, and
+ready or approve commands with no quiz pass. Then every hard-mode skip, one line
+each, with its reason word for word:
+
+- {date} {repo} PR {n}: "{reason}"
+
 ## Open loops
 
 Things started in the window that are not closed. One line each, with a link

@@ -292,7 +292,8 @@ Or `--body "$(cat <<'EOF' … EOF)"`. Add `--web` to open it in the browser for
 final review.
 
 Return the PR URL and say it is a draft, with the command to mark it ready:
-`gh pr ready <n>`. Then write the approved ticket edits or issues and link them (see
+`gh pr ready <n>`. If `pr-quiz` is installed, offer `/pr-quiz <n>` before the
+user marks it ready (rule in "After opening"). Then write the approved ticket edits or issues and link them (see
 "Post-merge checks get tracked").
 
 ## Adding a screenshot through the browser
@@ -366,6 +367,25 @@ is author-added, leave it.
   good". Merge only on a clear instruction to merge this PR now, such as "merge
   it". This holds in auto/bypass permission modes and in background jobs too.
 <!-- /shared:never-merge -->
+<!-- shared:pr-quiz-gate -->
+- **Quiz before ready or approve, if `pr-quiz` is installed.** Before a PR is
+  marked ready or approved, look for `scripts/pr_quiz.py` in the first of these
+  folders that exists: `${CLAUDE_PLUGIN_ROOT}/skills/productivity/pr-quiz`,
+  `${CLAUDE_PROJECT_DIR}/.claude/skills/pr-quiz`, `~/.claude/skills/pr-quiz`.
+  If none exists, skip this rule. Otherwise run
+  `python3 <dir>/scripts/pr_quiz.py mode --repo <owner/name> --pr <n>` and act
+  on its `mode`:
+  - `off`: no quiz.
+  - `soft`: offer `/pr-quiz` once. If the user declines, log it with
+    `pr_quiz.py log --repo <owner/name> --pr <n> --head-sha <headRefOid>
+    --mode soft --result skip`.
+  - `hard`: run `pr_quiz.py status --repo <owner/name> --pr <n>`. If
+    `satisfied` is false, run `/pr-quiz` first. Go on only when `status` says
+    `satisfied: true`. A skip in hard mode goes through `/pr-quiz`.
+
+  For someone else's PR, use `/pr-quiz <n> review`. The quiz stays private:
+  never post it.
+<!-- /shared:pr-quiz-gate -->
 - **Branch falls behind the base** while the PR is open: rebase it, as in
   "Before opening". Never merge the base into it, and push only with a
   confirmed `--force-with-lease`.

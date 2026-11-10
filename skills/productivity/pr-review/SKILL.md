@@ -97,6 +97,28 @@ post only those; never add new findings at posting time without showing them
 first. The same gate applies to any later comment on the PR: a follow-up reply,
 a re-review, or an approval after fixes.
 
+Before you post an `APPROVE`, check that the user understands the change:
+
+<!-- shared:pr-quiz-gate -->
+- **Quiz before ready or approve, if `pr-quiz` is installed.** Before a PR is
+  marked ready or approved, look for `scripts/pr_quiz.py` in the first of these
+  folders that exists: `${CLAUDE_PLUGIN_ROOT}/skills/productivity/pr-quiz`,
+  `${CLAUDE_PROJECT_DIR}/.claude/skills/pr-quiz`, `~/.claude/skills/pr-quiz`.
+  If none exists, skip this rule. Otherwise run
+  `python3 <dir>/scripts/pr_quiz.py mode --repo <owner/name> --pr <n>` and act
+  on its `mode`:
+  - `off`: no quiz.
+  - `soft`: offer `/pr-quiz` once. If the user declines, log it with
+    `pr_quiz.py log --repo <owner/name> --pr <n> --head-sha <headRefOid>
+    --mode soft --result skip`.
+  - `hard`: run `pr_quiz.py status --repo <owner/name> --pr <n>`. If
+    `satisfied` is false, run `/pr-quiz` first. Go on only when `status` says
+    `satisfied: true`. A skip in hard mode goes through `/pr-quiz`.
+
+  For someone else's PR, use `/pr-quiz <n> review`. The quiz stays private:
+  never post it.
+<!-- /shared:pr-quiz-gate -->
+
 ## Leaving the review
 
 Only after the approval gate above. Write findings as review-thread comments anchored to the relevant lines where you

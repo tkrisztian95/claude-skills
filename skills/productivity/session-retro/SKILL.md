@@ -37,7 +37,7 @@ other word is a regex on the project folder name.
 ```bash
 RETRO_DIR="${SESSION_RETRO_DIR:-$HOME/.claude/retros}"
 WORK="$(mktemp -d)"
-python3 -I "${CLAUDE_SKILL_DIR}/scripts/extract.py" --days <N> --out-dir "$WORK" \
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/extract.py" --days <N> --out-dir "$WORK" --retro-dir "$RETRO_DIR" \
   --tz "$(readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##' || echo UTC)" \
   [--project '<regex>']
 ```
@@ -48,6 +48,12 @@ The script is read-only and uses only the standard library. It writes:
   counts commands that merged the base into a feature branch (`git merge
   [origin/]main`, `git pull <remote> main` without `--rebase` or `--ff-only`)
   instead of rebasing onto it, with examples.
+- `quiz` in `stats.json`: results from the `pr-quiz` log
+  (`$RETRO_DIR/quiz.jsonl`), if it exists:
+  - pass rate, skips, answer seconds and the category missed most;
+  - every hard-mode skip with its reason;
+  - `gated_actions`: `gh pr ready` and approving `gh pr review` commands with
+    no quiz pass for that PR before them.
 - `corpus.jsonl`: one line per session. It holds each message the user typed,
   with `reply_s` (seconds after Claude's last message), `prev_words` (length of
   that message), `answered_ask`, and `outward_high` / `outward_low` (actions
