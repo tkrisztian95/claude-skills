@@ -48,7 +48,10 @@ machine config. So a skill must carry everything it needs to work:
 
 Add: create the folder under the right bucket, write `SKILL.md`, then register it
 in `.claude-plugin/plugin.json` and the README table (link the skill name to its
-`SKILL.md`) and the bucket `README.md`. Remove: reverse all three.
+`SKILL.md`) and the bucket `README.md`. Remove: reverse all three. In every
+bucket, personal and in-progress too, also add the skill to `docs/usage.md` (a
+diagram or the cheat sheet); `scripts/check-manifest.sh` fails when one is
+missing.
 
 For local testing, load the plugin from the working copy
 (`CLAUDE_CODE_PLUGIN_DIRS=<repo>` or `claude --plugin-dir <repo>`) and run
