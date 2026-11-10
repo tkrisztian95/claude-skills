@@ -23,7 +23,7 @@ the plugin:
 
 Then run `/tkrisztian95-skills-setup` once — it checks prerequisites (the CLIs
 and env vars the skills need), wires up per-repo config (Jira site/routing,
-PR-review attribution), and offers an optional plan-first rule for
+PR-review attribution), and offers optional plan-first and PR-norms rules for
 `~/.claude/CLAUDE.md`.
 
 Or, for local development, clone the repo and symlink every skill into
@@ -45,11 +45,11 @@ skill.
 
 | Skill | What it does |
 |-------|--------------|
-| [open-pr](./skills/engineering/open-pr/SKILL.md) | Open a PR with `gh` as a draft by default (you mark it ready): push, write title/body (summary, changes, a mermaid diagram for database / data-flow / state-machine changes, screenshot uploaded through the browser comment box when browser automation is available, test plan) + attribution footer, and avoid bare `#N`/`@name` auto-link traps. Preserves screenshots/checkboxes when editing an existing body. |
+| [open-pr](./skills/engineering/open-pr/SKILL.md) | Open a PR with `gh` as a draft by default (you mark it ready): rebase onto the base if behind (never merge it in), push, write title/body (summary, changes, a mermaid diagram for database / data-flow / state-machine changes, screenshot uploaded through the browser comment box when browser automation is available, monitoring and alerts, test plan) + attribution footer, and avoid bare `#N`/`@name` auto-link traps. Assigns the author and requests reviewers from config or CODEOWNERS (skipped on your own repo), and drafts a follow-up issue for each test-plan item that can only be checked after merge. Preserves screenshots/checkboxes when editing an existing body. |
 | [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
 | [second-opinion](./skills/engineering/second-opinion/SKILL.md) | Send a brief (summary + open decision points) to a separate model — Gemini (cloud, via the Gemini CLI) or Ollama (local) — for an independent second opinion, then relay its take. Gemini runs headless in plan mode from an empty temp dir; Ollama uses an installed local model and never pulls one. Never sends secrets or customer data, and asks before sending a work/private repo's brief to the cloud. Invoke with `/second-opinion [gemini\|ollama] [model]` or say "ask gemini" / "ask ollama". |
 | [server-audit](./skills/engineering/server-audit/SKILL.md) | Read-only security audit of a Linux host (Raspberry Pi, homelab, VPS): a bundled collector gathers ports, firewall, effective SSH config, sudo/docker privilege, update coverage, services, containers and redacted compose secrets; findings are graded by real exposure into a timestamped report that diffs against the previous run. Applies fixes only on request, one at a time, with lockout safeguards. |
-| [tkrisztian95-skills-setup](./skills/engineering/tkrisztian95-skills-setup/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, Sonar org/project map, PR-review attribution) for the installed skills, and offer an optional plan-first rule for `~/.claude/CLAUDE.md`. Run once after install. |
+| [tkrisztian95-skills-setup](./skills/engineering/tkrisztian95-skills-setup/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, Sonar org/project map, PR-review attribution) for the installed skills, and offer optional plan-first (with monitoring and alerts) and PR-norms rules for `~/.claude/CLAUDE.md`. Run once after install. |
 | [sonar-gate](./skills/engineering/sonar-gate/SKILL.md) | Make a PR pass its SonarCloud/SonarQube quality gate: ask `sonar quality-gate status` what fails, then fix only those dimensions (issues, then duplications, then coverage), one verified commit per batch. For listing issues or fixing one by key, use Sonar's official `sonarqube` plugin. |
 
 ### Productivity
@@ -61,7 +61,7 @@ skill.
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: shows findings and draft comments for approval before posting anything, attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
 | [self-review](./skills/productivity/self-review/SKILL.md) | Review a PR you authored with a fan-out of parallel read-only review agents (each lens loading the relevant skills, including diagram and UI input-validation lenses) and report the merged findings in chat. Report-only sibling of `pr-review`: posts nothing. |
 | [session-retro](./skills/productivity/session-retro/SKILL.md) | Run a retrospective on your last N days of Claude Code sessions from the local transcripts: scores your interactions 1–5 on an 8-dimension rubric with evidence (consent on outward actions, steering, verification, loop closure, and more), finds what slipped, lists learnings, proposes fixes (memory, rules, hooks, skills), and tracks the trend across retros. Report stays local. |
-| [wrap](./skills/productivity/wrap/SKILL.md) | End-of-day finish-line sweep: a read-only scanner reports your open PRs (stale drafts, conflicts, failing checks, unresolved threads, approved but unmerged), unpushed/behind branches, worktrees whose PR merged or closed, uncommitted work and stashes; Claude adds the session's untracked "later"/handoff items and, if a Linear/Jira tool is present, merged-PR tickets not done. Proposes one action each and applies only the ones you pick. |
+| [wrap](./skills/productivity/wrap/SKILL.md) | End-of-day finish-line sweep: a read-only scanner reports your open PRs (stale drafts, conflicts, failing checks, unresolved threads, approved but unmerged), unpushed/behind branches, worktrees whose PR merged or closed, uncommitted work and stashes, and merged PRs whose test plan has unticked items with no follow-up issue; Claude adds the session's untracked "later"/handoff items and, if a Linear/Jira tool is present, merged-PR tickets not done. Proposes one action each and applies only the ones you pick. |
 
 ## Hooks
 
