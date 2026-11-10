@@ -20,6 +20,7 @@
     "./skills/productivity/jira",
     "./skills/productivity/pr-review",
     "./skills/productivity/self-review",
+    "./skills/productivity/session-retro",
     "./skills/productivity/wrap"
   ]
 }

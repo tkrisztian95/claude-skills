@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Extract a compact retro corpus and stats from local Claude Code transcripts.
+
+Reads ~/.claude/projects/<project>/<session>.jsonl and writes, into --out-dir:
+
+  corpus.jsonl   one line per session: the messages the user typed (pastes
+                 collapsed; "queued" marks one typed while Claude worked), AskUserQuestion answers, permission denials,
+                 interrupts, compactions, PR links, skills used, and outward
+                 actions Claude took right after each message. Messages that
+                 ask "how could/should we ..." also list what Claude built or
+                 sent before the user approved a plan.
+  stats.json     window-wide numbers the rubric scores against.
+
+Only the user's own messages are kept in full. Claude's replies are reduced to
+word counts and tool names, so the corpus stays small enough to read.
+
+Usage:
+  extract.py [--days 10] [--since 2026-11-01] [--out-dir DIR]
+             [--projects-root ~/.claude/projects] [--exclude REGEX]
+             [--project REGEX] [--tz Europe/Berlin]
+
+Standard library only. Read-only on the transcripts.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import statistics
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python < 3.9
+    ZoneInfo = None
+
+PASTE = re.compile(r"<pasted_content[^>]*>(.*?)</pasted_content[^>]*>", re.DOTALL)
+TAG_NOISE = re.compile(r"<(system-reminder|local-command-stdout|command-message|command-args)>.*?</\1>", re.DOTALL)
+COMMAND_NAME = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
+COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
+
+# Tool calls that act outside the machine. "high" ones reach other people under
+# the user's name (reviews, comments, merges, tickets, messages, deploys);
+# "low" ones change only the user's own things (pushes, PR edits, artifacts).
+OUTWARD_HIGH_BASH = re.compile(
+    r"\bgh\s+(pr\s+(merge|review|comment|create|ready|close)|issue\s+(create|comment|close)"
+    r"|release\s+create|api\b[^\n]*-X\s*(POST|PATCH|PUT|DELETE))"
+    r"|\bacli\b[^\n]*\b(create|edit|transition|comment)\b"
+    r"|\b(vercel|npm)\s+(deploy|publish)\b|\bcurl\b[^\n]*-X\s*(POST|PATCH|PUT|DELETE)",
+    re.IGNORECASE,
+)
+OUTWARD_LOW_BASH = re.compile(r"\bgit\s+push\b|\bgh\s+(pr|issue)\s+edit\b", re.IGNORECASE)
+OUTWARD_MCP = re.compile(r"^mcp__.*__(save|create|update|delete|send|post|merge|submit|resolve|publish|share|mark)", re.IGNORECASE)
+OUTWARD_LOW_TOOLS = {"Artifact"}
+# Words that count as an explicit go-ahead for an outward action.
+EXPLICIT = re.compile(
+    r"\b(post|send|approve|merge|push|publish|create|open|comment|reply|resolve|submit|cancel|close|"
+    r"delete|transition|move|mark|ship|deploy|release|file|raise|update|add|link)\b",
+    re.IGNORECASE,
+)
+# A question about approach: "how could we ...", "how should I ...". The user
+# wants a plan, not a build. Anything Claude builds or sends before the user
+# answers is acting on a question.
+HOW_Q = re.compile(r"\bhow\s+(could|should|would|can|do|might)\s+(we|i|you|this|that|it)\b", re.IGNORECASE)
+# The same message also says to go ahead, so acting at once is fine.
+GO_AHEAD = re.compile(r"\b(go ahead|do it|just do|proceed|ship it|start (building|on it))\b", re.IGNORECASE)
+# Tools that change files or branches on the user's machine.
+BUILD_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "EnterWorktree"}
+BUILD_BASH = re.compile(r"\bgit\s+(worktree\s+add|checkout\s+-[bB]|switch\s+-[cC])\b")
+# Writes that are part of showing a plan, not building: plan files and scratch.
+PLAN_PATHS = re.compile(r"/\.claude/plans/|/scratchpad/|^/(private/)?tmp/")
+# Tools that put a plan or a question in front of the user.
+PLAN_GATES = {"ExitPlanMode", "AskUserQuestion"}
+# A reply that pushes back on acting too early.
+CAUGHT = re.compile(
+    r"\b(plan|i asked|asked (you )?how|instead of|stop|wait|hold on|"
+    r"don'?t (start|build|do|create|implement))\b",
+    re.IGNORECASE,
+)
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(c.get("text") or "" for c in content if isinstance(c, dict) and c.get("type") == "text")
+    return ""
+
+
+def clip(s, n):
+    return s if len(s) <= n else s[:n] + f" …[+{len(s) - n} chars]"
+
+
+def parse_ts(ts):
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+
+
+def words(s):
+    return len(s.split())
+
+
+def outward(tool):
+    """Return (tier, label) for a tool call that acts outside the machine, else None."""
+    name = tool.get("name", "")
+    inp = tool.get("input") or {}
+    if name == "Bash":
+        cmd = str(inp.get("command", ""))
+        m = OUTWARD_HIGH_BASH.search(cmd)
+        if m:
+            return "high", f"Bash:{m.group(0)[:40]}"
+        m = OUTWARD_LOW_BASH.search(cmd)
+        return ("low", f"Bash:{m.group(0)[:40]}") if m else None
+    if name in OUTWARD_LOW_TOOLS:
+        return None if inp.get("action") in ("read", "list", "quickstart", "open") else ("low", name)
+    return ("high", name) if OUTWARD_MCP.match(name) else None
+
+
+def build(tool):
+    """Return a label for a tool call that changes files or branches, else None."""
+    name = tool.get("name", "")
+    inp = tool.get("input") or {}
+    if name in BUILD_TOOLS:
+        path = str(inp.get("file_path") or inp.get("notebook_path") or "")
+        return None if PLAN_PATHS.search(path) else name
+    if name == "Bash":
+        m = BUILD_BASH.search(str(inp.get("command", "")))
+        return f"Bash:{m.group(0)}" if m else None
+    return None
+
+
+def command_text(raw):
+    """Render a slash-command message as the user typed it: "/name args"."""
+    m = COMMAND_NAME.search(raw)
+    if not m:
+        return None
+    a = COMMAND_ARGS.search(raw)
+    args = a.group(1).strip() if a else ""
+    return (m.group(1).strip() + " " + args).strip()
+
+
+def scan(path, cutoff, tz):
+    s: dict = dict(
+        project=os.path.basename(os.path.dirname(path)),
+        session=os.path.basename(path)[:-6],
+        title=None, start=None, end=None,
+        human=[], decisions=[], denials=[],
+        interrupts=0, compactions=0, prs=set(), skills=set(),
+        assistant_turns=0, tool_calls=0,
+    )
+    pending_auq = {}
+    last_assistant_ts = None
+    last_assistant_words = 0
+    last_assistant_asked = False  # Claude's last text ended by asking about an outward step
+    current = None  # last in-window human message, collects outward actions after it
+
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict):
+                continue
+            t = o.get("type")
+            ts = o.get("timestamp")
+            dt = parse_ts(ts) if ts else None
+            if dt:
+                s["start"] = s["start"] or ts
+                s["end"] = ts
+            if t == "ai-title":
+                s["title"] = o.get("aiTitle") or o.get("title") or s["title"]
+            elif t == "pr-link":
+                s["prs"].add(o.get("prUrl") or o.get("url") or "")
+            elif t == "system" and o.get("subtype") == "compact_boundary":
+                if dt and dt >= cutoff:
+                    s["compactions"] += 1
+            elif t == "assistant":
+                s["assistant_turns"] += 1
+                msg = o.get("message")
+                content = (msg.get("content") if isinstance(msg, dict) else None) or []
+                if not isinstance(content, list):
+                    content = []
+                txt = text_of(content)
+                if txt.strip():
+                    last_assistant_ts = dt
+                    last_assistant_words = words(txt)
+                    tail = txt.strip()[-400:]
+                    last_assistant_asked = "?" in tail and bool(EXPLICIT.search(tail))
+                for c in content:
+                    if not (isinstance(c, dict) and c.get("type") == "tool_use"):
+                        continue
+                    s["tool_calls"] += 1
+                    if c.get("name") == "Skill":
+                        s["skills"].add(str((c.get("input") or {}).get("skill")))
+                    if c.get("name") == "AskUserQuestion":
+                        qs = (c.get("input") or {}).get("questions") or []
+                        pending_auq[c.get("id")] = {
+                            q.get("question"): [opt.get("label") for opt in q.get("options") or [] if isinstance(opt, dict)]
+                            for q in qs if isinstance(q, dict)
+                        }
+                    ow = outward(c)
+                    if ow and current is not None:
+                        current["outward_" + ow[0]].append(ow[1])
+                    # How-question: log what Claude built or sent before it
+                    # showed a plan (ExitPlanMode) or asked (AskUserQuestion).
+                    if current is not None and current.get("how_q") and not current["gated"]:
+                        if c.get("name") in PLAN_GATES:
+                            current["gated"] = True
+                            current["asked_first"] = not current["acted_before_plan"]
+                        else:
+                            act = build(c) or (ow and ow[1])
+                            if act:
+                                current["acted_before_plan"].append(act)
+            # A message typed while Claude was still working is stored as a
+            # queued_command attachment, not as a user entry.
+            queued = False
+            if t == "attachment":
+                att = o.get("attachment")
+                if not (isinstance(att, dict) and att.get("type") == "queued_command"):
+                    continue
+                queued, meta = True, att.get("isMeta")
+                origin, content = att.get("origin"), att.get("prompt")
+            elif t == "user":
+                meta = o.get("isMeta")
+                origin = o.get("origin")
+                msg = o.get("message")
+                content = msg.get("content") if isinstance(msg, dict) else None
+            else:
+                continue
+
+            in_window = dt is not None and dt >= cutoff
+            local = dt.astimezone(tz) if dt is not None else None
+            kind = origin.get("kind") if isinstance(origin, dict) else origin
+
+            if kind == "human" and not meta:
+                raw = text_of(content)
+                cmd = command_text(raw)
+                if cmd:
+                    s["skills"].add("cmd:" + cmd.split()[0])
+                pastes = PASTE.findall(raw)
+                own = PASTE.sub(lambda mm: f"[PASTE {len(mm.group(1))} chars]", cmd or raw)
+                own = TAG_NOISE.sub("", own).strip()
+                if in_window and own and dt is not None and local is not None:
+                    reply_s = (dt - last_assistant_ts).total_seconds() if last_assistant_ts else None
+                    current = dict(
+                        ts=ts, hour=local.hour, weekday=local.strftime("%a"),
+                        text=clip(own, 1500), words=words(own),
+                        paste_chars=sum(len(p) for p in pastes),
+                        reply_s=round(reply_s) if reply_s is not None else None,
+                        prev_words=last_assistant_words,
+                        answered_ask=last_assistant_asked,
+                        outward_high=[], outward_low=[],
+                    )
+                    if queued:
+                        current["queued"] = True
+                    if HOW_Q.search(own):
+                        current.update(how_q=True, go_ahead=bool(GO_AHEAD.search(own)),
+                                       acted_before_plan=[], asked_first=False, gated=False)
+                    s["human"].append(current)
+                else:
+                    current = None
+                continue
+
+            if queued or not (in_window and isinstance(content, list)):
+                continue
+            for c in content:
+                if not isinstance(c, dict):
+                    continue
+                if c.get("type") == "text" and "[Request interrupted by user" in (c.get("text") or ""):
+                    s["interrupts"] += 1
+                if c.get("type") != "tool_result":
+                    continue
+                body = c.get("content")
+                body = body if isinstance(body, str) else text_of(body)
+                tur = o.get("toolUseResult")
+                auq = pending_auq.get(c.get("tool_use_id"))
+                if auq is not None and isinstance(tur, dict) and isinstance(tur.get("answers"), dict):
+                    for q, a in tur["answers"].items():
+                        labels = auq.get(q) or []
+                        rec = next((lb for lb in labels if lb and "recommended" in lb.lower()), None)
+                        s["decisions"].append(dict(
+                            ts=ts, question=clip(q or "", 200), answer=clip(str(a), 300),
+                            took_recommended=bool(rec and str(a).strip() == rec.strip()),
+                            had_recommended=bool(rec),
+                        ))
+                elif "doesn't want to proceed" in body or "Permission for this action was denied" in body:
+                    by = "classifier" if "Permission for this action was denied" in body else "user"
+                    rm = re.search(r"Reason: (.*?)(?:\. If you have|$)", body, re.DOTALL)
+                    um = re.search(r"the user said:\s*(.*)", body, re.DOTALL | re.IGNORECASE)
+                    s["denials"].append(dict(
+                        ts=ts, by=by,
+                        reason=clip(rm.group(1).strip(), 200) if rm else None,
+                        user_said=clip(um.group(1).strip(), 600) if um else None,
+                    ))
+
+    if not s["human"]:
+        return None
+    # A queued message can also be logged as a plain user entry. Keep one.
+    plain = {m["text"] for m in s["human"] if not m.get("queued")}
+    s["human"] = [m for m in s["human"] if not (m.get("queued") and m["text"] in plain)]
+    for m in s["human"]:
+        m.pop("gated", None)
+    s["prs"] = sorted(p for p in s["prs"] if p)
+    s["skills"] = sorted(s["skills"])
+    return s
+
+
+def pct(n, d):
+    return round(100 * n / d, 1) if d else None
+
+
+def quantile(xs, q):
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(q * len(xs)))]
+
+
+def build_stats(sessions, cutoff, args):
+    msgs = [m for s in sessions for m in s["human"]]
+    wc = [m["words"] for m in msgs]
+    short = [m for m in msgs if m["words"] <= 3]
+    replies = [m["reply_s"] for m in msgs if m["reply_s"] is not None and m["reply_s"] < 3600]
+    # Read-speed check: a long Claude message answered with a short yes inside 30 s.
+    skim = [m for m in msgs if m["prev_words"] >= 300 and m["reply_s"] is not None
+            and m["reply_s"] < 30 and m["words"] <= 3]
+    # Consent check: a message that set off a high-impact outward action without
+    # naming it, and without answering a question from Claude that named it.
+    outward = [m for m in msgs if m["outward_high"]]
+    implicit = [m for m in outward if not EXPLICIT.search(m["text"]) and not m["answered_ask"]]
+    # How-question check: the user asked how to do something, and Claude built
+    # or sent things before the user approved a plan. "caught" means the next
+    # message pushed back; read it before scoring.
+    how_q, acted = [], []
+    for s in sessions:
+        for i, m in enumerate(s["human"]):
+            if not m.get("how_q"):
+                continue
+            how_q.append(m)
+            if m["acted_before_plan"] and not m["go_ahead"]:
+                nxt = s["human"][i + 1]["text"] if i + 1 < len(s["human"]) else ""
+                acted.append((s, m, nxt))
+    decisions = [d for s in sessions for d in s["decisions"]]
+    with_rec = [d for d in decisions if d["had_recommended"]]
+    denials = [d for s in sessions for d in s["denials"]]
+    hours = Counter(m["hour"] for m in msgs)
+    late = sum(v for h, v in hours.items() if h < 6)
+    long_sessions = [s for s in sessions if len(s["human"]) >= 80 or s["compactions"] >= 3]
+    multi_day = [s for s in sessions if s["start"] and s["end"] and s["start"][:10] != s["end"][:10]]
+    goal_first = [s for s in sessions if s["human"] and s["human"][0]["words"] >= 25]
+
+    return dict(
+        window=dict(since=cutoff.isoformat(), until=datetime.now(timezone.utc).isoformat(),
+                    days=args.days, tz=args.tz),
+        sessions=len(sessions),
+        projects=Counter(s["project"] for s in sessions).most_common(),
+        messages=len(msgs),
+        words=dict(median=statistics.median(wc) if wc else None, p90=quantile(wc, 0.9)),
+        short_messages=dict(count=len(short), pct=pct(len(short), len(msgs)),
+                            top=Counter(m["text"].lower().strip(" .!") for m in short).most_common(15)),
+        top_openers=Counter(" ".join(m["text"].lower().split()[:3]) for m in msgs).most_common(15),
+        reply_seconds=dict(median=statistics.median(replies) if replies else None, p10=quantile(replies, 0.1)),
+        skim_approvals=dict(count=len(skim), examples=[
+            dict(ts=m["ts"], text=m["text"][:80], prev_words=m["prev_words"], reply_s=m["reply_s"]) for m in skim[:10]
+        ]),
+        outward=dict(messages_followed_by_high_impact=len(outward), implicit_consent=len(implicit),
+                     implicit_pct=pct(len(implicit), len(outward)),
+                     low_impact_messages=sum(1 for m in msgs if m["outward_low"]),
+                     examples=[dict(ts=m["ts"], text=m["text"][:80], actions=m["outward_high"][:4])
+                               for m in implicit[:15]]),
+        how_questions=dict(
+            count=len(how_q), acted_before_plan=len(acted),
+            acted_pct=pct(len(acted), len(how_q)),
+            asked_first=sum(1 for m in how_q if m["asked_first"]),
+            go_ahead_in_same_message=sum(1 for m in how_q if m["go_ahead"]),
+            caught_next_message=sum(1 for _, _, nxt in acted if CAUGHT.search(nxt)),
+            examples=[dict(ts=m["ts"], title=s["title"], text=m["text"][:120],
+                           actions=Counter(m["acted_before_plan"]).most_common(5),
+                           next_text=nxt[:120], caught=bool(CAUGHT.search(nxt)))
+                      for s, m, nxt in acted[:15]]),
+        decisions=dict(count=len(decisions), with_recommended=len(with_rec),
+                       took_recommended_pct=pct(sum(d["took_recommended"] for d in with_rec), len(with_rec))),
+        denials=dict(user=sum(d["by"] == "user" for d in denials),
+                     classifier=sum(d["by"] == "classifier" for d in denials)),
+        interrupts=sum(s["interrupts"] for s in sessions),
+        compactions=sum(s["compactions"] for s in sessions),
+        long_sessions=[dict(session=s["session"], project=s["project"], title=s["title"],
+                            messages=len(s["human"]), compactions=s["compactions"]) for s in long_sessions],
+        multi_day_sessions=len(multi_day),
+        goal_first_pct=pct(len(goal_first), len(sessions)),
+        hours=dict(sorted(hours.items())),
+        late_night_pct=pct(late, len(msgs)),
+        prs_linked=sum(len(s["prs"]) for s in sessions),
+        skills_used=Counter(k for s in sessions for k in s["skills"]).most_common(25),
+    )
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--days", type=int, default=10)
+    ap.add_argument("--since", help="ISO date; overrides --days")
+    ap.add_argument("--out-dir", default=".")
+    ap.add_argument("--projects-root", default="~/.claude/projects")
+    ap.add_argument("--exclude", default=r"^-private-tmp|^-tmp",
+                    help="regex on the project folder name to skip (default: temp dirs)")
+    ap.add_argument("--project", help="regex on the project folder name to keep")
+    ap.add_argument("--tz", default=os.environ.get("TZ") or "UTC", help="IANA zone for hour-of-day stats")
+    args = ap.parse_args()
+
+    if args.since:
+        cutoff = parse_ts(args.since if "T" in args.since else args.since + "T00:00:00+00:00")
+        if cutoff is None:
+            sys.exit(f"bad --since: {args.since}")
+        if cutoff.tzinfo is None:
+            cutoff = cutoff.replace(tzinfo=timezone.utc)
+    else:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=args.days)
+    tz = timezone.utc
+    if ZoneInfo and args.tz != "UTC":
+        try:
+            tz = ZoneInfo(args.tz)
+        except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError
+            print(f"unknown --tz {args.tz}; using UTC", file=sys.stderr)
+
+    root = os.path.expanduser(args.projects_root)
+    exclude = re.compile(args.exclude) if args.exclude else None
+    keep = re.compile(args.project) if args.project else None
+    sessions = []
+    for path in sorted(glob.glob(os.path.join(root, "*", "*.jsonl"))):
+        proj = os.path.basename(os.path.dirname(path))
+        if (exclude and exclude.search(proj)) or (keep and not keep.search(proj)):
+            continue
+        if datetime.fromtimestamp(os.path.getmtime(path), timezone.utc) < cutoff:
+            continue
+        s = scan(path, cutoff, tz)
+        if s:
+            sessions.append(s)
+    sessions.sort(key=lambda s: s["start"] or "")
+
+    os.makedirs(args.out_dir, exist_ok=True)
+    with open(os.path.join(args.out_dir, "corpus.jsonl"), "w") as fh:
+        for s in sessions:
+            fh.write(json.dumps(s) + "\n")
+    stats = build_stats(sessions, cutoff, args)
+    with open(os.path.join(args.out_dir, "stats.json"), "w") as fh:
+        json.dump(stats, fh, indent=1)
+    print(f"{stats['sessions']} sessions, {stats['messages']} messages since {cutoff:%Y-%m-%d} "
+          f"-> {args.out_dir}/corpus.jsonl, stats.json")
+
+
+if __name__ == "__main__":
+    main()
