@@ -14,6 +14,12 @@ Load only what's installed and relevant; don't force-load everything. Common map
   database in use (e.g. `mongodb-schema-design`) to read the change correctly.
 - **Input-validation lens** → `web-design-guidelines` and `accessibility` for the
   error-feedback rules, and `security-review` for the server-side mirror.
+- **History lens** → none needed; it reads `git log` and `git show`. Use repo
+  code-intelligence, if present, to find other callers of the code a fix
+  guarded.
+- **Checkers** → load the same skill as the lens the finding came from, if the
+  claim depends on it (e.g. `security-review` for an authz claim). Do not tell
+  the checker which lens that was.
 - **Tests lens** → any project testing skill; otherwise review coverage directly.
 - **Unsure what exists** → use `find-skills` to discover an installed skill for the
   lens before falling back to a from-scratch review.
