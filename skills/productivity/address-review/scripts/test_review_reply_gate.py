@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for review-reply-gate.py. Run: python3 -m unittest discover -s <this dir>"""
 
+import importlib.util
 import json
 import os
 import re
@@ -33,6 +34,11 @@ INTRODUCED = BASE + """- Verdict: real
 - Verify (after): same test → PASS
 - Inverse check: non-empty `items` test still PASS
 """
+
+POSTED = '- Posted: 2026-11-10T14:03:00Z, reply + resolve, approved by "post and resolve 1, 3"\n'
+NOT_POSTED = '- Not posted: not in the approved subset ("post 1, 3")\n'
+
+TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "ledger-template.md")
 
 
 class GateTest(unittest.TestCase):
@@ -156,6 +162,55 @@ class GateTest(unittest.TestCase):
         self.write_ledger(INTRODUCED)
         cmd = RESOLVE + " && gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_other\"}) { thread { id } } }'"
         self.assertBlocked(self.run_gate(cmd), "PRRT_other")
+
+    # --- consent lines (Posted / Not posted) -----------------------------------
+    # The gate checks evidence, not consent: these lines must parse without
+    # changing the outcome either way.
+    def test_posted_line_keeps_complete_record_allowed(self):
+        self.write_ledger(INTRODUCED + POSTED)
+        self.assertAllowed(self.run_gate(REPLY))
+        self.assertAllowed(self.run_gate(RESOLVE))
+
+    def test_posted_line_does_not_stand_in_for_evidence(self):
+        self.write_ledger(INTRODUCED.replace("- Inverse check: non-empty `items` test still PASS\n", "") + POSTED)
+        self.assertBlocked(self.run_gate(REPLY), "missing `Inverse check`")
+
+    def test_not_posted_line_keeps_record_allowed(self):
+        self.write_ledger(BASE + "- Verdict: reviewer-wrong — guard at bar.ts:12 covers path B\n" + NOT_POSTED)
+        self.assertAllowed(self.run_gate(REPLY))
+
+    def test_consent_lines_do_not_lift_needs_discussion_resolve_block(self):
+        self.write_ledger(BASE + "- Verdict: needs-discussion\n" + POSTED)
+        self.assertBlocked(self.run_gate(RESOLVE), "do not resolve")
+
+
+def load_gate_module():
+    spec = importlib.util.spec_from_file_location("review_reply_gate", GATE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ParseFieldsTest(unittest.TestCase):
+    def setUp(self):
+        self.gate = load_gate_module()
+
+    def test_consent_lines_parse_with_colons_in_the_time(self):
+        fields = self.gate.parse_fields(INTRODUCED + POSTED + NOT_POSTED)
+        self.assertEqual(fields["posted"], '2026-11-10T14:03:00Z, reply + resolve, approved by "post and resolve 1, 3"')
+        self.assertEqual(fields["not posted"], 'not in the approved subset ("post 1, 3")')
+        # Evidence fields are unchanged by the consent lines.
+        self.assertEqual(fields["verdict"], "real")
+        self.assertTrue(self.gate.filled(fields, "Inverse check"))
+        self.assertEqual(self.gate.check_record(fields, "resolve"), [])
+
+    def test_template_record_names_every_field(self):
+        with open(TEMPLATE, encoding="utf-8") as fh:
+            record = fh.read().split("\n## ", 1)[1]
+        names = set(self.gate.parse_fields(record))
+        expected = {n.lower() for n in self.gate.BASE_FIELDS + self.gate.FIX_FIELDS}
+        expected |= {"base check", "scope", "required because", "follow-up", "reply", "posted", "not posted"}
+        self.assertLessEqual(expected, names)
 
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

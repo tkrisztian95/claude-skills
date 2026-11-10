@@ -138,7 +138,7 @@ stateDiagram-v2
   SelfReview --> Quiz : pr-quiz
   Quiz --> Ready : YOU mark ready
   Ready --> Feedback : reviewers comment
-  Feedback --> Ready : address-review
+  Feedback --> Ready : address-review, YOU approve the replies
   Ready --> Approved : reviewers approve
   Approved --> Merged : YOU merge, never a skill
   Merged --> Cleanup : ship-stack after merge, or wrap
@@ -170,14 +170,16 @@ The go-ahead points, and what holds each one:
 | Merge | you, always | the never-merge rule in every skill that touches a PR (`pr-quiz` never acts on the PR); `ship-stack` never merges, even when asked; the consent gate, if on |
 | Force-push | you, once per push | the rebase-not-merge rule: Claude names the branch and commits, then waits for a yes |
 | Review comments | you | `pr-review` shows the exact text and posts only what you approve; the consent gate, if on |
-| Thread replies and resolves | **not asked** | `address-review` replies to and resolves review threads without asking you first. It waits for you only on `needs-discussion` items, pre-existing-scope decisions, and before creating a ticket or follow-up PR. The review-reply gate checks the evidence in the ledger, not your consent. With the consent gate on, a reply or resolve is blocked unless your latest message names it ("reply to the threads"). |
+| Thread replies and resolves | you: shown as a batch, posted after you name the action | `address-review` shows every draft reply in one batch, with the exact text and whether the thread will be resolved or left open. It posts only after your message names the action. "post", "reply" or "post the replies" posts the replies only, and every thread stays open. Resolving needs its own word: "resolve", "resolve 2", "post and resolve" or "post all". A bare "ok" or "continue" doesn't count: it asks once more, naming the action, and a "yes" to "Post these 4 replies and resolve 3 threads?" covers both. The ledger records each approval as a `Posted:` line. The review-reply gate checks the evidence in the ledger, not your consent. With the consent gate on, a reply or resolve is also blocked unless your latest message names it. |
 | Tickets and issues | you | the skills show the draft and write it after your OK; the consent gate, if on |
 
 Two transitions need more words:
 
 - **Feedback to Ready.** `address-review` probes each claim, fixes with
   red-before and green-after, and moves pre-existing issues to a follow-up. A
-  rebase after that needs your yes for the force-push.
+  rebase after that needs your yes for the force-push. Then it shows the
+  thread replies as one batch, posts only the replies you name, and resolves
+  a thread only when you name that too.
 - **Cleanup to Verify.** A test-plan item that can only be checked after merge
   goes into the originating ticket, or a new issue when there is none. `open-pr`
   and `ship-stack` draft that before the merge. `wrap` flags merged PRs whose
@@ -310,7 +312,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "is my server secure", "/server-audit" | `server-audit` | silent host changes, printed secrets, SSH lockout | none; asks host and report path |
 | "make sonar pass on this PR" | `sonar-gate` | fixing more than the gate asks for | `.claude/sonar.md`; `SONARQUBE_CLI_TOKEN`, `SONARQUBE_CLI_ORG`, `SONARQUBE_CLI_SERVER` |
 | "/tkrisztian95-skills-setup" (you only) | `tkrisztian95-skills-setup` | skills that run without their config | writes, each on your yes: `.claude/jira.md`, `.claude/sonar.md`; the plan-first and PR-norms blocks in `~/.claude/CLAUDE.md`; `~/.claude/pr-quiz.json` or the repo's `.claude/pr-quiz.json`; `TKRISZTIAN95_CONSENT_GATE` in `~/.claude/settings.json` or `.claude/settings.local.json`; the always-on review-reply hook in `~/.claude/settings.json` |
-| "address the review comments" | `address-review` | fixes on a hunch, pre-existing bugs folded in, replies without evidence | ledger in `~/.claude/review-ledger/`, or `CLAUDE_REVIEW_LEDGER_DIR` |
+| "address the review comments" | `address-review` | fixes on a hunch, pre-existing bugs folded in, replies without evidence, replies posted without your OK | ledger in `~/.claude/review-ledger/`, or `CLAUDE_REVIEW_LEDGER_DIR` |
 | "create a Jira bug for X", "move PROJ-12 to Done" | `jira` | Markdown in Jira fields, writes to read-only projects, a guessed project | `JIRA_SITE`, `JIRA_USER_EMAIL`, `JIRA_API_TOKEN`; `.claude/jira.md` |
 | "quiz me on this PR" | `pr-quiz` | marking ready or approving without understanding the change | `~/.claude/pr-quiz.json`, `<repo>/.claude/pr-quiz.json`, `PR_QUIZ_MODE`; `SESSION_RETRO_DIR` moves the log |
 | "review this PR" | `pr-review` | posting before you see it, comments without attribution, threads nobody follows | none; needs `gh` |

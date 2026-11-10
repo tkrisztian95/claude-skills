@@ -24,6 +24,13 @@ Required fields:
   Scope pre-existing-required:    + Required because
   Scope pre-existing-followup:    + Follow-up (URL or ticket key)
   Verdict needs-discussion:       reply allowed, resolve blocked
+
+Consent (one line per record, written in step 7, not checked by the gate):
+  Posted:      after the reply/resolve went out — ISO time, what went out
+               (reply only, or reply + resolve), and the user's exact words
+               that named the action. "post" / "reply" means reply only;
+               resolving needs "resolve", "post and resolve" or "post all"
+  Not posted:  instead of Posted, when the item did not go out — and why
 -->
 
 ## PRRT_xxxxxxxxxxxx — <reviewer> — <path/to/file.ts:42>
@@ -38,4 +45,6 @@ Required fields:
 - Fix: <commit SHA> <one-line summary>
 - Verify (after): <same probe after the fix, and its result — e.g. same test → PASS>
 - Inverse check: <the case the reviewer did not mention still works — test/command and result>
-- Reply: <posted | pending> — <one line of what the reply says>
+- Reply: <drafted | posted | not posted> — <one line of what the reply says; resolve or leave open>
+- Posted: <after it went out: ISO time, reply + resolve | reply only, approved by "<the user's exact words>" — e.g. 2026-11-10T14:03Z, reply + resolve, approved by "post and resolve 1, 3"; or 2026-11-10T14:03Z, reply only, approved by "post">
+- Not posted: <instead of Posted: why it did not go out — e.g. not in the approved subset ("post 1, 3"); user said hold; post failed: <error>>
