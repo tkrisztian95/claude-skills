@@ -77,6 +77,25 @@ These rules hold in every step, in auto and bypass permission modes too.
   one only when the user's message names it ("mark ready", "add reviewers",
   "move the ticket"). Green CI, a clean self-review, or "looks good" is not that
   verb. When unsure, ask.
+<!-- shared:pr-quiz-gate -->
+- **Quiz before ready or approve, if `pr-quiz` is installed.** Before a PR is
+  marked ready or approved, look for `scripts/pr_quiz.py` in the first of these
+  folders that exists: `${CLAUDE_PLUGIN_ROOT}/skills/productivity/pr-quiz`,
+  `${CLAUDE_PROJECT_DIR}/.claude/skills/pr-quiz`, `~/.claude/skills/pr-quiz`.
+  If none exists, skip this rule. Otherwise run
+  `python3 <dir>/scripts/pr_quiz.py mode --repo <owner/name> --pr <n>` and act
+  on its `mode`:
+  - `off`: no quiz.
+  - `soft`: offer `/pr-quiz` once. If the user declines, log it with
+    `pr_quiz.py log --repo <owner/name> --pr <n> --head-sha <headRefOid>
+    --mode soft --result skip`.
+  - `hard`: run `pr_quiz.py status --repo <owner/name> --pr <n>`. If
+    `satisfied` is false, run `/pr-quiz` first. Go on only when `status` says
+    `satisfied: true`. A skip in hard mode goes through `/pr-quiz`.
+
+  For someone else's PR, use `/pr-quiz <n> review`. The quiz stays private:
+  never post it.
+<!-- /shared:pr-quiz-gate -->
 <!-- shared:attribution -->
 - **Attribution.** Every comment posted under the user's account says it was
   written by Claude Code: end it with the footer
@@ -258,15 +277,17 @@ Write temporary body files to the session scratchpad, not to the repo.
    show them. Write them only after the user says so, then add each link to its
    item with a fetch-edit-`gh pr edit --body-file` round trip. Do this before marking
    ready. If the user declines, say in the report which item is untracked.
-3. **Wait for the verb.** Ask: "Mark PR 123 ready and request reviewers?" For a
+3. **Quiz gate.** Apply the pr-quiz rule in Guardrails to each PR before you
+   ask to mark it ready. Skip this item when `pr-quiz` is not installed.
+4. **Wait for the verb.** Ask: "Mark PR 123 ready and request reviewers?" For a
    stack, ask whether to mark only the bottom PR or all of them.
-4. **Mark ready** only when the user said "mark ready", "ready", or equivalent:
+5. **Mark ready** only when the user said "mark ready", "ready", or equivalent:
 
    ```bash
    gh pr ready <n>
    ```
 
-5. **Reviewers.** Build the list, then show it:
+6. **Reviewers.** Build the list, then show it:
    - Default reviewers from `.claude/ship-stack.md`.
    - Code owners for the changed files, from `.github/CODEOWNERS`, `CODEOWNERS`,
      or `docs/CODEOWNERS`. GitHub requests code owners by itself when a PR
