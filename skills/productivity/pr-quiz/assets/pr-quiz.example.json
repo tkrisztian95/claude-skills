@@ -1,0 +1,12 @@
+{
+  "mode": "soft",
+  "rules": [
+    {"when": {"max_changed_lines": 20}, "mode": "off"},
+    {"when": {"min_changed_lines": 400}, "mode": "hard"},
+    {"when": {"paths": ["**/migrations/**", "**/auth/**"]}, "mode": "hard"},
+    {"when": {"labels": ["risk:high"]}, "mode": "hard"}
+  ],
+  "pass_valid_hours": 24,
+  "rounds": {"soft": 1, "hard": 3},
+  "allow_skip_in_hard": false
+}
