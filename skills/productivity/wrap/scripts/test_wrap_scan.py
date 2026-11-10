@@ -71,6 +71,43 @@ class TicketKeys(unittest.TestCase):
         self.assertEqual(wrap_scan.ticket_keys("UTF-8 and SHA-256 per RFC-9110"), [])
 
 
+class UntrackedTestItems(unittest.TestCase):
+    BODY = "\n".join([
+        "## Summary",
+        "- [ ] not in the test plan, ignored",
+        "## Test plan",
+        "- [x] unit tests pass",
+        "- [ ] verify in production after deploy",
+        "- [ ] check the nightly job — follow-up #42",
+        "- [ ] alert fires in staging — https://example.com/issues/7",
+        "- [ ] dashboard updated — PROJ-12",
+        "- [ ] cross-repo check — owner/repo#9",
+        "- [ ] escaped is not a link \\#3",
+        "```",
+        "- [ ] inside a code fence, ignored",
+        "```",
+        "* [ ] star bullet, still unticked",
+        "---",
+        "- [ ] after the footer rule, ignored",
+    ])
+
+    def test_flags_only_unlinked_unticked_items_in_test_plan(self):
+        self.assertEqual(
+            wrap_scan.untracked_test_items(self.BODY),
+            ["verify in production after deploy", "escaped is not a link \\#3",
+             "star bullet, still unticked"],
+        )
+
+    def test_section_ends_at_next_heading(self):
+        body = "### Test Plan\n- [ ] a\n## Notes\n- [ ] b\n"
+        self.assertEqual(wrap_scan.untracked_test_items(body), ["a"])
+
+    def test_bold_heading_and_empty_body(self):
+        self.assertEqual(wrap_scan.untracked_test_items("**Test plan**\n- [ ] a\n"), ["a"])
+        self.assertEqual(wrap_scan.untracked_test_items(None), [])
+        self.assertEqual(wrap_scan.untracked_test_items("- [ ] no heading"), [])
+
+
 class ParseWorktrees(unittest.TestCase):
     def test_parse(self):
         out = ("worktree /a\nHEAD 1\nbranch refs/heads/main\n\n"
