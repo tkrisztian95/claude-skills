@@ -20,6 +20,26 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/pr-quiz-gate.py\"; if [ ! -f \"$f\" ]; then echo \"pr-quiz gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*__(pull_request_review_write|update_pull_request|create_pull_request_review|create_and_submit_pull_request_review|submit_pending_pull_request_review)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/pr-quiz-gate.py\"; if [ ! -f \"$f\" ]; then echo \"pr-quiz gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "timeout": 15
+          }
+        ]
       }
     ]
   }

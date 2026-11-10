@@ -346,7 +346,9 @@ class HookWiringTest(unittest.TestCase):
     def setUp(self):
         with open(HOOKS_JSON, encoding="utf-8") as fh:
             config = json.load(fh)
-        self.groups = config["hooks"]["PreToolUse"]
+        # Only the consent-gate entries; other hooks (the pr-quiz gate) have their own tests.
+        self.groups = [g for g in config["hooks"]["PreToolUse"]
+                       if any("consent-gate.py" in h["command"] for h in g["hooks"])]
         self.tmp = tempfile.TemporaryDirectory()
         self.transcript = os.path.join(self.tmp.name, "t.jsonl")
         with open(self.transcript, "w", encoding="utf-8") as fh:
