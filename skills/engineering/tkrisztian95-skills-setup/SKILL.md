@@ -37,6 +37,9 @@ It covers these skills:
 - **second-opinion** — needs the `gemini` and/or `ollama` CLI.
 - **server-audit** — no config; just confirm it's present.
 
+It also offers one optional global rule for `~/.claude/CLAUDE.md`: a
+how-question gets a plan first, not a build.
+
 This is a prompt-driven skill, not a script. Explore, present what you found,
 confirm with the user, then write. Never write secrets into the repo.
 
@@ -202,7 +205,31 @@ explainer.
 > locally or over `ssh`, and asks for the host and report location each run.
 > Just confirm it's installed.
 
-**Consent gate (optional, plugin-wide)**
+**I — Plan-first rule** (optional, global — not tied to a skill)
+
+> An always-on rule for `~/.claude/CLAUDE.md`: when the user asks *how*
+> something could, should or would be done, Claude answers with a plan and stops,
+> instead of starting to build.
+
+1. **Detect.** Check whether `~/.claude/CLAUDE.md` already carries it:
+   `grep -n -i "how-question" ~/.claude/CLAUDE.md`. Also skim the file for a rule
+   that says the same thing in other words. If either is there, say so and skip.
+2. **Offer.** Show the block below and ask whether to add it. Write it only if
+   the user says yes. Append it to the end of `~/.claude/CLAUDE.md` (create the
+   file if it doesn't exist); never rewrite the rest of the file.
+   ```markdown
+   # a how-question gets a plan first
+   When the user asks how something could, should or would be done, answer with
+   a plan and stop: what changes, where, and in what order. End with a question
+   about what to build.
+   - Create no branches, files, PRs or other outward actions until the user
+     approves the plan.
+   - This holds even when the same message also asks to build something. The
+     plan comes first.
+   - A direct imperative ("do it", "build X") is not a how-question. Act on it.
+   ```
+
+**J — Consent gate** (optional, plugin-wide)
 
 > An opt-in `PreToolUse` hook that ships with the plugin (`hooks/hooks.json`).
 > When on, it blocks high-impact outward actions under the user's name — merging,

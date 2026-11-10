@@ -19,6 +19,7 @@
     "./skills/productivity/address-review",
     "./skills/productivity/jira",
     "./skills/productivity/pr-review",
-    "./skills/productivity/self-review"
+    "./skills/productivity/self-review",
+    "./skills/productivity/wrap"
   ]
 }

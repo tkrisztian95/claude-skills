@@ -22,8 +22,9 @@ the plugin:
 ```
 
 Then run `/tkrisztian95-skills-setup` once — it checks prerequisites (the CLIs
-and env vars the skills need) and wires up per-repo config (Jira site/routing,
-PR-review attribution).
+and env vars the skills need), wires up per-repo config (Jira site/routing,
+PR-review attribution), and offers an optional plan-first rule for
+`~/.claude/CLAUDE.md`.
 
 Or, for local development, clone the repo and symlink every skill into
 `~/.claude/skills`:
@@ -48,7 +49,7 @@ skill.
 | [pre-mortem](./skills/engineering/pre-mortem/SKILL.md) | Pre-release risk review: imagine the release already failed, brainstorm failure scenarios, score each (cause / fix / worth-it), output a go/no-go report. Works for any software release. |
 | [second-opinion](./skills/engineering/second-opinion/SKILL.md) | Send a brief (summary + open decision points) to a separate model — Gemini (cloud, via the Gemini CLI) or Ollama (local) — for an independent second opinion, then relay its take. Gemini runs headless in plan mode from an empty temp dir; Ollama uses an installed local model and never pulls one. Never sends secrets or customer data, and asks before sending a work/private repo's brief to the cloud. Invoke with `/second-opinion [gemini\|ollama] [model]` or say "ask gemini" / "ask ollama". |
 | [server-audit](./skills/engineering/server-audit/SKILL.md) | Read-only security audit of a Linux host (Raspberry Pi, homelab, VPS): a bundled collector gathers ports, firewall, effective SSH config, sudo/docker privilege, update coverage, services, containers and redacted compose secrets; findings are graded by real exposure into a timestamped report that diffs against the previous run. Applies fixes only on request, one at a time, with lockout safeguards. |
-| [tkrisztian95-skills-setup](./skills/engineering/tkrisztian95-skills-setup/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, Sonar org/project map, PR-review attribution) for the installed skills. Run once after install. |
+| [tkrisztian95-skills-setup](./skills/engineering/tkrisztian95-skills-setup/SKILL.md) | First-run setup: check prerequisites (CLIs, env vars) and wire up per-repo config (Jira site/routing, Sonar org/project map, PR-review attribution) for the installed skills, and offer an optional plan-first rule for `~/.claude/CLAUDE.md`. Run once after install. |
 | [sonar-gate](./skills/engineering/sonar-gate/SKILL.md) | Make a PR pass its SonarCloud/SonarQube quality gate: ask `sonar quality-gate status` what fails, then fix only those dimensions (issues, then duplications, then coverage), one verified commit per batch. For listing issues or fixing one by key, use Sonar's official `sonarqube` plugin. |
 
 ### Productivity
@@ -59,6 +60,7 @@ skill.
 | [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: shows findings and draft comments for approval before posting anything, attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
 | [self-review](./skills/productivity/self-review/SKILL.md) | Review a PR you authored with a fan-out of parallel read-only review agents (each lens loading the relevant skills, including diagram and UI input-validation lenses) and report the merged findings in chat. Report-only sibling of `pr-review`: posts nothing. |
+| [wrap](./skills/productivity/wrap/SKILL.md) | End-of-day finish-line sweep: a read-only scanner reports your open PRs (stale drafts, conflicts, failing checks, unresolved threads, approved but unmerged), unpushed/behind branches, worktrees whose PR merged or closed, uncommitted work and stashes; Claude adds the session's untracked "later"/handoff items and, if a Linear/Jira tool is present, merged-PR tickets not done. Proposes one action each and applies only the ones you pick. |
 
 ## Hooks
 
