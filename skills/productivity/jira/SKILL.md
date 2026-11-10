@@ -149,7 +149,7 @@ Use `--paginate` to pull all results, `--count` for just a total, `--csv` for a 
        --fields "key,summary,status" --json --limit 100 \
        | jq '.[] | {key, summary: .fields.summary, status: .fields.status.name}'
      ```
-   - Match the new ticket's subject to the epic name (e.g. a repo named `aem-guides` → epic "AEM Guides"; work on a Chrome extension → epic "Chrome Extension").
+   - Match the new ticket's subject to the epic name (e.g. a repo named `billing-service` → epic "Billing Service"; work on a browser extension → epic "Browser Extension").
    - Infer from the working directory, branch name, and conversation context.
    - If no epic clearly matches, or more than one plausibly fits, **show the user the candidate list and ask** — do not guess.
    - If the project genuinely has no suitable epic, proceed without `--parent` and note this in the confirmation.
