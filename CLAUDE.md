@@ -59,6 +59,15 @@ For local testing, load the plugin from the working copy
 unshipped skills (`--all` links every skill); `./scripts/list-skills.sh` lists
 them.
 
+## Releasing
+
+A marketplace install is pinned to `version` in `.claude-plugin/plugin.json`.
+Bump it in any PR that changes what the plugin ships (`skills/engineering/`,
+`skills/productivity/`, `hooks/`, `.claude-plugin/`, the hook scripts
+`scripts/*.py`); otherwise installed users never get the change.
+`scripts/check-version-bump.sh` fails CI when a PR forgets. Installed users
+update with `/plugin marketplace update tkrisztian95`.
+
 ## A how-question gets a plan first
 
 When asked how something could, should or would be done, answer with a plan

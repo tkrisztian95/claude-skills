@@ -25,6 +25,10 @@ the plugin:
 /plugin install tkrisztian95-skills --marketplace tkrisztian95/claude-skills
 ```
 
+The install is a cached copy pinned to the plugin's `version`. To get a newer
+release, run `/plugin marketplace update tkrisztian95` (or turn on auto-update for
+the marketplace in `/plugin`).
+
 Then run `/tkrisztian95-skills-setup` once — it checks prerequisites (the CLIs
 and env vars the skills need), wires up per-repo config (Jira site/routing,
 PR-review attribution), and offers optional plan-first and PR-norms rules for
