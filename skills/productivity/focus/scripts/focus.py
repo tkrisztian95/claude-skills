@@ -410,12 +410,13 @@ def resolve(reg, data, sid, repo, branch):
     return None, ("repo" if same_repo else "none"), same_repo
 
 
-def bind_session(reg, sid, slug, repo, branch):
+def bind_session(reg, sid, slug, repo, branch, auto=False):
+    """Link a session to a topic. auto: joined by the branch claim, not by the user."""
     if not sid:
         return
     sess = reg.session(sid)
     if sess.get("topic") != slug:
-        sess.update({"topic": slug, "joined": iso(), "drift": 0})
+        sess.update({"topic": slug, "joined": iso(), "drift": 0, "auto_joined": auto})
     sess.setdefault("prompts", 0)
     sess.update({"repo": repo, "branch": branch, "last": iso()})
     reg.save_session(sid, sess)
@@ -441,7 +442,7 @@ def stale_hours(t, cfg):
     return int(h) if h >= cfg["stale_hours"] else None
 
 
-def matched_context(reg, data, slug, sid, how, cfg, first):
+def matched_context(reg, data, slug, sid, how, cfg, first, fresh_auto=False):
     t = data["topics"][slug]
     others = [topic_line(s, o) for s, o in sorted(active_topics(data).items()) if s != slug]
     url = t.get("artifact_url") or ""
@@ -460,14 +461,25 @@ def matched_context(reg, data, slug, sid, how, cfg, first):
     if others:
         lines.append("Other active topics in this bucket:")
         lines.extend(others)
-    lines.append(
-        "Drift check: if the user's message is outside this topic's goal and scope, start your reply "
-        "with one line: '⚠ Drift: this looks like <other topic or new subject>, not "
-        f"\"{t.get('title', slug)}\".' Then offer: finish this topic first, park it "
-        "(a '⏸ Parked: <subject>' line), or start a new session for it (and /focus join <slug> there "
-        "when it matches another topic). Do not start the off-topic work until the user picks. "
-        "Keep that first line's wording exact: a Stop hook counts the warning from it and logs it for the board."
-    )
+    drift_line = ("Drift check: if the user's message is outside this topic's goal and scope, start your reply "
+                  "with one line: '⚠ Drift: this looks like <other topic or new subject>, not "
+                  f"\"{t.get('title', slug)}\".' ")
+    if fresh_auto:
+        drift_line += (
+            "This session joined this topic automatically because its branch belongs to it, and this is its "
+            "first prompt, so the user may have meant other work. Offer instead: stay on this topic; or leave it "
+            "and start a topic for the new work in this session (/focus leave, then /focus new <name> --no-branch), "
+            "and before committing move that work to its own branch in a worktree "
+            "(git worktree add ../<repo>-<name> -b <branch> origin/main), because this checkout's branch belongs "
+            "to this topic; or park it (a '⏸ Parked: <subject>' line). "
+        )
+    else:
+        drift_line += (
+            "Then offer: finish this topic first, park it (a '⏸ Parked: <subject>' line), or start a new "
+            "session for it (and /focus join <slug> there when it matches another topic). "
+        )
+    lines.append(drift_line + "Do not start the off-topic work until the user picks. "
+                 "Keep that first line's wording exact: a Stop hook counts the warning from it and logs it for the board.")
     items = open_items(reg, slug)
     if items:
         lines.append("Open items on the topic tree (id kind: title):")
@@ -625,7 +637,7 @@ def hook(event, payload):
     repo, branch, _ = repo_info(cwd)
     slug, how, candidates = resolve(reg, data, sid, repo, branch)
     if slug and how == "branch":
-        bind_session(reg, sid, slug, repo, branch)
+        bind_session(reg, sid, slug, repo, branch, auto=True)
     if event == "stop":
         return stop_hook(reg, data, sid, slug, repo, branch, payload)
     hints = cfg["hints"]
@@ -634,7 +646,9 @@ def hook(event, payload):
     if event == "session-start":
         if slug:
             t = data["topics"][slug]
-            ctx = matched_context(reg, data, slug, sid, how, cfg, first=True)
+            sess0 = reg.session(sid)
+            ctx = matched_context(reg, data, slug, sid, how, cfg, first=True,
+                                  fresh_auto=bool(sess0.get("auto_joined")) and sess0.get("prompts", 0) == 0)
             msg = f"🎯 focus: {t.get('title', slug)}" + (f" · {t['artifact_url']}" if t.get("artifact_url") else
                                                        " · no board yet (/focus)")
             n_open = len(open_items(reg, slug))
@@ -664,7 +678,8 @@ def hook(event, payload):
         first = sess["prompts"] == 1
         if slug:
             t = data["topics"][slug]
-            ctx = matched_context(reg, data, slug, sid, how, cfg, first=first)
+            ctx = matched_context(reg, data, slug, sid, how, cfg, first=first,
+                                  fresh_auto=bool(sess.get("auto_joined")) and first)
             msg = f"🎯 {t.get('title', slug)}"
         else:
             ctx = untracked_context(reg, data, sid, repo, branch, how, candidates, first=first)

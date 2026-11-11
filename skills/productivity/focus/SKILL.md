@@ -178,6 +178,13 @@ and lists the bucket's other topics. Without hooks, use the topic you loaded.
   that session to the matching topic. Do not start the off-topic work until
   the user picks. When they pick, record it with a marker: `⏸ Parked: <subject>`
   or `⑂ Branch: <subject>`.
+- **First prompt after joining by branch:** when the hook says the session
+  joined automatically and this is its first prompt, the user may have opened
+  it for other work in a checkout whose branch belongs to this topic. Offer:
+  stay on the topic; or `/focus leave` and `/focus new <name> --no-branch` in
+  this session, then move that work to its own branch in a worktree
+  (`git worktree add ../<repo>-<name> -b <branch> origin/main`) before
+  committing; or park it.
 - **Logging is automatic.** With the hooks on, a `Stop` hook finds the
   `⚠ Drift: this looks like <subject>, not ...` line in your reply, counts it
   for the session and logs the subject. The next refresh writes it to the

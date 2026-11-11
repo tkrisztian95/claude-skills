@@ -529,6 +529,36 @@ class RefreshStamp(FocusCase):
         self.assertEqual(t["pr_heads"], {"o/api#7": "feat/x"})
 
 
+class FirstPromptAutoJoin(FocusCase):
+    def setup_topic(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        return r
+
+    def test_first_prompt_after_branch_join_offers_leave_and_new(self):
+        r = self.setup_topic()
+        self.hook(r, "session-start", sid="s5")
+        c = self.ctx(self.hook(r, "prompt", sid="s5", prompt="something else"))
+        self.assertIn("joined this topic automatically", c)
+        self.assertIn("/focus leave", c)
+        self.assertIn("/focus new <name> --no-branch", c)
+        self.assertIn("git worktree add", c)
+
+    def test_second_prompt_gets_normal_options(self):
+        r = self.setup_topic()
+        self.hook(r, "session-start", sid="s5")
+        self.hook(r, "prompt", sid="s5", prompt="one")
+        c = self.ctx(self.hook(r, "prompt", sid="s5", prompt="two"))
+        self.assertNotIn("joined this topic automatically", c)
+        self.assertIn("start a new session for it", c)
+
+    def test_manual_join_gets_normal_options(self):
+        r = self.repo(self.work, "api", "main")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g", "--session", "s6")
+        c = self.ctx(self.hook(r, "prompt", sid="s6", prompt="x"))
+        self.assertNotIn("joined this topic automatically", c)
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")
