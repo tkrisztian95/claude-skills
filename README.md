@@ -251,7 +251,12 @@ its topic board.
 - **`PostToolUse`** (Bash) reacts to `gh pr create|merge|ready|review|comment`,
   `git push`, thread replies and new branches: it asks to link a new PR or
   branch to the topic, or to refresh the board. It ignores `--help`, `-h`,
-  `--dry-run`, `-n` and interrupted commands.
+  `--dry-run`, `-n` and interrupted commands. A second `PostToolUse` entry
+  does the same for the GitHub MCP server's PR tools (`create_pull_request`,
+  `merge_pull_request`, `update_pull_request`, `update_pull_request_branch`,
+  `pull_request_review_write`, the `*_pull_request_review` tools and
+  `add_reply_to_pull_request_comment`, under any server name). Other MCP
+  servers name their tools differently and get no hint.
 - **`Stop`** reads Claude's replies in the turn. A `⚠ Drift: this looks like …`
   line adds one to the session's drift count and logs the subject. Marker
   lines (`↳ Follow-up:`, `⑂ Branch:`, `⏸ Parked:`, `✓ Done:`) add or close
