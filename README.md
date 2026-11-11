@@ -241,7 +241,9 @@ The hook side of the `focus` skill: four hooks that keep each session tied to
 its topic board.
 
 - **`SessionStart`** names the session's topic and board, or says the session
-  is untracked and lists the bucket's topics.
+  is untracked and lists the bucket's topics. It also warns when another
+  session was active in the same checkout within the last `live_minutes`
+  (default 30), and suggests a worktree.
 - **`UserPromptSubmit`** restates the topic's goal and scope on every prompt,
   so Claude can warn when a request drifts off-topic, and suggests a fresh
   session after many prompts or drifts. In an untracked session it asks Claude

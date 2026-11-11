@@ -77,6 +77,10 @@ future sessions on that branch, but this session's prompts are not counted.
    - `nudge_after_prompts` (default 40): from this many prompts on, every tenth
      prompt suggests finishing and starting a fresh session.
    - `stale_hours` (default 24): older board data gets a refresh hint.
+   - `live_minutes` (default 30): at session start, another session seen in
+     the same checkout within this many minutes triggers a warning. Two
+     sessions in one checkout share its branch, so they share its topic and
+     its commits. Suggest a worktree for separate work.
 2. **Hooks** (optional, recommended). The plugin ships `SessionStart`,
    `UserPromptSubmit` and `PostToolUse` hooks that do nothing until
    `TKRISZTIAN95_FOCUS=1` is set, in `env` of `~/.claude/settings.json` (all

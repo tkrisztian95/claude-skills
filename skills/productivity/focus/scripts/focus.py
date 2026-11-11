@@ -64,7 +64,7 @@ SELF = "python3 " + shlex.quote(os.path.abspath(__file__))  # how hook text tell
 TEMPLATE = os.path.join(HERE, "..", "assets", "topic-page.html")
 DEFAULT_BRANCHES = {"main", "master", "develop", "development", "trunk"}
 HINT_LEVELS = ("all", "start", "off")
-DEFAULT_CONFIG = {"buckets": [], "hints": "all", "nudge_after_prompts": 40, "stale_hours": 24}
+DEFAULT_CONFIG = {"buckets": [], "hints": "all", "nudge_after_prompts": 40, "stale_hours": 24, "live_minutes": 30}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 PR_URL_RE = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 PR_REF_RE = re.compile(r"^([^/\s#]+)/([^/\s#]+)#(\d+)$")
@@ -169,6 +169,11 @@ def git(cwd, *args):
 def repo_from_remote(url):
     m = re.search(r"[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$", url or "")
     return f"{m.group(1)}/{m.group(2)}" if m else ""
+
+
+def worktree_of(cwd):
+    """The checkout this folder belongs to (git toplevel), else the folder itself."""
+    return os.path.realpath(git(cwd, "rev-parse", "--show-toplevel") or cwd)
 
 
 def repo_info(cwd):
@@ -628,6 +633,42 @@ def stop_hook(reg, data, sid, slug, repo, branch, payload):
     return None
 
 
+def live_others(reg, sid, worktree, cfg):
+    """Other sessions seen in this checkout within live_minutes: [(sid, minutes ago, session)]."""
+    sdir = os.path.join(reg.dir, "sessions")
+    limit = cfg.get("live_minutes") or 0
+    found = []
+    for name in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+        other = name[:-5]
+        if not name.endswith(".json") or other == re.sub(r"[^A-Za-z0-9_-]", "_", sid):
+            continue
+        s = read_json(os.path.join(sdir, name), {})
+        last = parse_iso(s.get("last"))
+        if s.get("worktree") != worktree or not last:
+            continue
+        minutes = int((now() - last).total_seconds() // 60)
+        if minutes <= limit:
+            found.append((other, minutes, s))
+    return sorted(found, key=lambda x: x[1])
+
+
+def shared_checkout_warning(others, worktree, data):
+    lines, ids = [], []
+    for other, minutes, s in others[:3]:
+        topic = data["topics"].get(s.get("topic") or "", {}).get("title") or "no topic"
+        lines.append(f"[focus] Another session is active in this checkout: {other[:8]} (last seen {minutes} min "
+                     f"ago, branch {s.get('branch') or '?'}, topic {topic}).")
+        ids.append(f"{other[:8]}, {minutes} min ago")
+    lines.append(
+        "Both sessions share this branch and topic, and commits from one land on the other's branch. Tell the "
+        "user in your first reply. For separate work, suggest a worktree: "
+        f"git worktree add ../{os.path.basename(worktree)}-<name> -b <branch> origin/main, then start the "
+        "session there."
+    )
+    msg = "focus: ⚠ another session (" + "; ".join(ids) + ") uses this checkout · use a worktree for separate work"
+    return "\n".join(lines), msg
+
+
 def hook(event, payload):
     cfg = load_config()
     cwd = payload.get("cwd") or os.getcwd()
@@ -644,6 +685,14 @@ def hook(event, payload):
     name = {"session-start": "SessionStart", "prompt": "UserPromptSubmit", "post-tool": "PostToolUse"}[event]
 
     if event == "session-start":
+        worktree = worktree_of(cwd)
+        others = live_others(reg, sid, worktree, cfg)
+        if sid:
+            sess_start = reg.session(sid)
+            sess_start.setdefault("topic", slug)
+            sess_start.setdefault("prompts", 0)
+            sess_start.update({"repo": repo, "branch": branch, "worktree": worktree, "last": iso()})
+            reg.save_session(sid, sess_start)
         if slug:
             t = data["topics"][slug]
             sess0 = reg.session(sid)
@@ -663,6 +712,10 @@ def hook(event, payload):
                       ", ".join(sorted(active_topics(data)))
             else:
                 msg = "focus: untracked session · /focus new <name> starts a topic board"
+        if others:
+            warn_ctx, warn_msg = shared_checkout_warning(others, worktree, data)
+            ctx += "\n" + warn_ctx
+            msg = warn_msg + " · " + msg
         return emit(name, ctx, msg, cfg, hints in ("all", "start"))
 
     if event == "prompt":
@@ -671,7 +724,7 @@ def hook(event, payload):
         sess["prompts"] = sess.get("prompts", 0) + 1
         sess["last"] = iso()
         sess.setdefault("topic", slug)
-        sess.update({"repo": repo, "branch": branch})
+        sess.update({"repo": repo, "branch": branch, "worktree": worktree_of(cwd)})
         reg.save_session(sid, sess)
         if prompt.lstrip().startswith(("/focus", "/tkrisztian95-skills:focus")):
             return emit(name, f"[focus] session id: {sid} (pass it as --session).", "", cfg, False)
