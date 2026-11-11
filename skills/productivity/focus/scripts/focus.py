@@ -30,15 +30,17 @@ Commands (the skill runs these; see SKILL.md):
   drift --session ID                   count one drift warning for this session
   export SLUG [--no-gh]                write topic/PR/session rows for ArtifactData
   render SLUG --out FILE [--local]     page HTML; --local embeds the data snapshot
-  hook session-start|prompt|post-tool  Claude Code hook (payload JSON on stdin)
+  hook session-start|prompt|post-tool|stop  Claude Code hook (payload JSON on stdin)
 
 Hooks never block: any error prints one line to stderr and exits 1, which
-Claude Code treats as a non-blocking error. Exit 2 is never used.
+Claude Code treats as a non-blocking error. Exit 2 is never used: it would
+block a prompt (UserPromptSubmit) or force Claude to keep going (Stop).
 """
 
 import argparse
 import contextlib
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -340,7 +342,7 @@ def matched_context(reg, data, slug, sid, how, cfg, first):
         f"\"{t.get('title', slug)}\".' Then offer: finish this topic first, park it "
         "(/focus park <subject>), or start a new session for it (and /focus join <slug> there "
         "when it matches another topic). Do not start the off-topic work until the user picks. "
-        f"Count each warning with: {SELF} drift --session {sid}, and log it on the board (focus skill)."
+        "Keep that first line's wording exact: a Stop hook counts the warning from it and logs it for the board."
     )
     if first:
         lines.append(
@@ -411,6 +413,70 @@ PR_EVENT_RE = re.compile(
 )
 
 
+NOOP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h|--dry-run|-n)(?=$|\s|[;|&>])")
+SEGMENT_RE = re.compile(r"&&|\|\||;|\n")
+
+
+def pr_event_in(cmd):
+    """True when some segment of the command is a PR event that is not --help/-h/--dry-run/-n."""
+    return any(PR_EVENT_RE.search(seg) and not NOOP_FLAG_RE.search(seg) for seg in SEGMENT_RE.split(cmd))
+
+
+DRIFT_RE = re.compile(r"⚠\ufe0f?\s*Drift:\s*this looks like\s+(.+?)(?:,\s*not\s+[\"“].*)?$", re.M)
+
+
+def last_turn_texts(path):
+    """[(uuid, text)] of the assistant text blocks since the user's last real prompt."""
+    entries = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                try:
+                    entries.append(json.loads(line))
+                except ValueError:
+                    continue
+    texts = []
+    for e in reversed(entries):
+        content = (e.get("message") or {}).get("content")
+        if e.get("type") == "user" and not e.get("isMeta"):
+            is_prompt = isinstance(content, str) or (
+                isinstance(content, list)
+                and any(isinstance(c, dict) and c.get("type") == "text" for c in content))
+            if is_prompt:
+                break
+        elif e.get("type") == "assistant" and isinstance(content, list):
+            for c in reversed(content):
+                if isinstance(c, dict) and c.get("type") == "text":
+                    texts.append((e.get("uuid") or "", c.get("text") or ""))
+    return list(reversed(texts))
+
+
+def stop_hook(reg, sid, slug, payload):
+    """Count a drift warning Claude gave in this turn. Untracked sessions are not counted."""
+    if not slug or not sid:
+        return None
+    path = payload.get("transcript_path") or ""
+    if not path:
+        raise FocusError("no transcript_path in the Stop payload")
+    for uuid, text in last_turn_texts(os.path.expanduser(path)):
+        m = DRIFT_RE.search(text)
+        if not m:
+            continue
+        key = uuid or hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+        sess = reg.session(sid)
+        if key in sess.get("drift_seen", []):
+            return None
+        sess["drift"] = sess.get("drift", 0) + 1
+        sess.setdefault("drift_log", []).append({"subject": short(m.group(1).strip().rstrip("."), 120), "at": iso()})
+        sess["drift_seen"] = (sess.get("drift_seen", []) + [key])[-20:]
+        if not sess.get("topic"):
+            sess["topic"] = slug
+        reg.save_session(sid, sess)
+        return None
+    return None
+
+
 def hook(event, payload):
     cfg = load_config()
     cwd = payload.get("cwd") or os.getcwd()
@@ -421,6 +487,8 @@ def hook(event, payload):
     slug, how, candidates = resolve(reg, data, sid, repo, branch)
     if slug and how == "branch":
         bind_session(reg, sid, slug, repo, branch)
+    if event == "stop":
+        return stop_hook(reg, sid, slug, payload)
     hints = cfg["hints"]
     name = {"session-start": "SessionStart", "prompt": "UserPromptSubmit", "post-tool": "PostToolUse"}[event]
 
@@ -467,8 +535,13 @@ def hook(event, payload):
 
     # post-tool: only Bash commands that change PR or branch state
     cmd = str((payload.get("tool_input") or {}).get("command") or "")
-    pr_event = PR_EVENT_RE.search(cmd)
+    response_obj = payload.get("tool_response")
+    if isinstance(response_obj, dict) and response_obj.get("interrupted"):
+        return None
+    pr_event = pr_event_in(cmd)
     new_branch = GIT_NEW_BRANCH_RE.search(cmd)
+    if new_branch and NOOP_FLAG_RE.search(cmd):
+        new_branch = None
     if not (pr_event or new_branch):
         return None
     response = json.dumps(payload.get("tool_response") or "", ensure_ascii=False)
@@ -610,9 +683,26 @@ def session_docs(reg, slug):
     return out
 
 
+def drift_docs(reg, slug):
+    out = {}
+    sdir = os.path.join(reg.dir, "sessions")
+    for name in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+        if not name.endswith(".json"):
+            continue
+        s = read_json(os.path.join(sdir, name), {})
+        if s.get("topic") != slug:
+            continue
+        sid = name[:-5]
+        for d in s.get("drift_log", []):
+            doc_id = "d-" + re.sub(r"\D", "", d.get("at", "")) + "-" + sid[:8]
+            out[doc_id] = {"subject": d.get("subject", ""), "session": sid, "at": d.get("at", "")}
+    return out
+
+
 def build_export(reg, data, slug, use_gh=True):
     t = topic_or_die(data, slug)
-    rows = {"topic": {"main": topic_doc(slug, t, reg.bucket)}, "prs": {}, "sessions": session_docs(reg, slug)}
+    rows = {"topic": {"main": topic_doc(slug, t, reg.bucket)}, "prs": {}, "sessions": session_docs(reg, slug),
+            "drift": drift_docs(reg, slug)}
     for pr in t.get("prs", []):
         row = {"pr": pr, "repo": pr.split("#")[0], "refreshed": iso()}
         row.update(gh_pr(pr) if use_gh else {"error": "not refreshed (--no-gh)"})
@@ -717,7 +807,7 @@ def main(argv=None):
     rd.add_argument("--local", action="store_true")
     rd.add_argument("--no-gh", action="store_true")
     hk = sub.add_parser("hook")
-    hk.add_argument("event", choices=["session-start", "prompt", "post-tool"])
+    hk.add_argument("event", choices=["session-start", "prompt", "post-tool", "stop"])
     a = p.parse_args(argv)
 
     if a.cmd == "hook":

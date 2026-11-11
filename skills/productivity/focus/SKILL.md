@@ -49,7 +49,7 @@ directory: it reads the bucket, repo and branch from there.
 
 **Session id.** With the hooks on, every prompt's context has a line
 `[focus] Session <id> ...` or `[focus] session id: <id>`. Pass that id as
-`--session <id>` to `new`, `join`, `leave` and `drift`. Without the hooks there
+`--session <id>` to `new`, `join` and `leave`. Without the hooks there
 is no id: run `new`/`join` without `--session`. The branch claim still links
 future sessions on that branch, but this session's prompts are not counted.
 
@@ -108,7 +108,7 @@ drift check below yourself for the rest of the session.
    address-review ledger (`~/.claude/review-ledger/<owner>/<repo>/pr-<N>.md`,
    or `$CLAUDE_REVIEW_LEDGER_DIR`). It writes one JSON file per row and prints
    them as `writes`.
-3. `ArtifactData` `list` on `topic`, `prs` and `sessions` to get each existing
+3. `ArtifactData` `list` on `topic`, `prs`, `sessions` and `drift` to get each existing
    document's `version`.
 4. One `batch`: `set` each row from its `file_path`, with `if_version` when the
    document already exists. Add a `delete` for each `prs` document whose PR is
@@ -158,9 +158,12 @@ and lists the bucket's other topics. Without hooks, use the topic you loaded.
   subject (`/focus park`), or start a new session for it, where
   `/focus join <slug>` links that session to the matching topic. Do not start
   the off-topic work until the user picks.
-- **Then log it:** `focus.py drift --session <id>`, and after the user picks,
-  `set` a new `drift` document with doc id `d-<UTC timestamp, digits only>`
-  and data `{subject, choice, session, at}`.
+- **Logging is automatic.** With the hooks on, a `Stop` hook finds the
+  `⚠ Drift: this looks like <subject>, not ...` line in your reply, counts it
+  for the session and logs the subject. The next refresh writes it to the
+  board's `drift` collection. So keep that line's wording exact, and run no
+  command for it. Without the hooks, `focus.py drift --session <id>` counts it
+  by hand.
 - **Not drift:** questions about the topic's own code, tests, PRs, reviews,
   tickets and tooling, and quick factual questions that start no new work.
   When unsure, ask in one line rather than warn.

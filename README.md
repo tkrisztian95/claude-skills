@@ -237,7 +237,7 @@ Claude to run `gh pr ready` on an unquizzed draft PR: it must be blocked.
 
 ### Focus hints (opt-in)
 
-The hook side of the `focus` skill: three hooks that keep each session tied to
+The hook side of the `focus` skill: four hooks that keep each session tied to
 its topic board.
 
 - **`SessionStart`** names the session's topic and board, or says the session
@@ -248,7 +248,11 @@ its topic board.
   to suggest `/focus join` or `/focus new`.
 - **`PostToolUse`** (Bash) reacts to `gh pr create|merge|ready|review|comment`,
   `git push`, thread replies and new branches: it asks to link a new PR or
-  branch to the topic, or to refresh the board.
+  branch to the topic, or to refresh the board. It ignores `--help`, `-h`,
+  `--dry-run`, `-n` and interrupted commands.
+- **`Stop`** counts a drift warning: when Claude's reply in this turn has the
+  `⚠ Drift: this looks like …` line, it adds one to the session's drift count
+  and logs the subject for the board. No command and no permission prompt.
 
 How much shows depends on `hints` in `~/.claude/focus/config.json`: `all`
 (default) shows a status line on every prompt, `start` only at session start,
@@ -264,7 +268,7 @@ start a new session. It needs `python3` and `git`.
 
 The hooks ship in [`hooks/hooks.json`](./hooks/hooks.json) and run
 [`skills/productivity/focus/scripts/focus.py`](./skills/productivity/focus/scripts/focus.py).
-A `link-skills.sh` symlink install must copy the three focus entries into its
+A `link-skills.sh` symlink install must copy the four focus entries into its
 own `settings.json`, as for the gates above.
 
 ## Recommended companions
