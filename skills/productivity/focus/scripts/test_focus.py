@@ -355,6 +355,138 @@ class StopHook(FocusCase):
         self.assertEqual((row["subject"], row["session"]), ("a birthday poem for your cat", "s1"))
 
 
+class TreeItems(FocusCase):
+    def topic(self, branch="feat/x"):
+        r = self.repo(self.work, "api", branch)
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g", "--session", "s1")
+        return r
+
+    def items(self, r):
+        return {i["id"]: i for i in self.ok(r, "items", "t1")["items"]}
+
+    def stop_with(self, r, text, uuid="a1", sid="s1"):
+        t = transcript(os.path.join(self.base, uuid + ".jsonl"), [prompt_entry("x"), reply_entry(text, uuid)])
+        return self.hook(r, "stop", sid=sid, transcript_path=t)
+
+    def test_cli_add_status_move(self):
+        r = self.topic()
+        a = self.ok(r, "item-add", "t1", "followup", "Write docs")["id"]
+        b = self.ok(r, "item-add", "t1", "followup", "Docs: examples", "--under", a, "--link", "https://x/1")["id"]
+        self.assertEqual(self.items(r)[b]["parent"], a)
+        self.ok(r, "item-status", "t1", a, "done")
+        self.assertEqual(self.items(r)[a]["status"], "done")
+        bad = self.run_focus(r, "item-move", "t1", a, "--under", b)
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("own descendant", bad.stderr)
+        missing = self.run_focus(r, "item-add", "t1", "followup", "x", "--under", "i99")
+        self.assertEqual(missing.returncode, 1)
+        self.ok(r, "item-move", "t1", b, "--under", "root")
+        self.assertEqual(self.items(r)[b]["parent"], "root")
+
+    def test_follow_up_marker_defaults_to_root(self):
+        r = self.topic()
+        self.stop_with(r, "Done with the parser.\n↳ Follow-up: handle MCP GitHub tools in the link hint")
+        (item,) = self.items(r).values()
+        self.assertEqual((item["kind"], item["parent"], item["status"], item["title"]),
+                         ("followup", "root", "open", "handle MCP GitHub tools in the link hint"))
+        self.assertEqual(item["session"], "s1")
+
+    def test_follow_up_defaults_under_the_branch_pr(self):
+        r = self.topic()
+        self.ok(r, "add-pr", "t1", "o/api#7")
+        path = os.path.join(self.focus_dir, "work", "topics.json")
+        with open(path) as f:
+            reg = json.load(f)
+        reg["topics"]["t1"]["pr_heads"] = {"o/api#7": "feat/x"}
+        with open(path, "w") as f:
+            json.dump(reg, f)
+        self.stop_with(r, "↳ Follow-up: rename the flag")
+        (item,) = self.items(r).values()
+        self.assertEqual(item["parent"], "pr~o~api~7")
+
+    def test_explicit_parent_and_other_kinds(self):
+        r = self.topic()
+        a = self.ok(r, "item-add", "t1", "followup", "Parent")["id"]
+        self.stop_with(r, f"↳ Follow-up [under {a}]: child\n⑂ Branch: status line in its own session\n"
+                          "⏸ Parked: cat haiku")
+        got = {i["title"]: i for i in self.items(r).values()}
+        self.assertEqual(got["child"]["parent"], a)
+        self.assertEqual(got["status line in its own session"]["kind"], "branch")
+        self.assertEqual((got["cat haiku"]["kind"], got["cat haiku"]["status"]), ("parked", "parked"))
+
+    def test_done_marker_closes_items(self):
+        r = self.topic()
+        a = self.ok(r, "item-add", "t1", "followup", "one")["id"]
+        b = self.ok(r, "item-add", "t1", "followup", "two")["id"]
+        self.stop_with(r, f"✓ Done: {a}, {b}")
+        self.assertEqual({i["status"] for i in self.items(r).values()}, {"done"})
+
+    def test_markdown_wrapping_is_tolerated(self):
+        r = self.topic()
+        self.stop_with(r, "- **↳ Follow-up:** bold one\n* ↳ Follow-up: bullet two")
+        self.assertEqual(sorted(i["title"] for i in self.items(r).values()), ["bold one", "bullet two"])
+
+    def test_quoted_rules_and_placeholders_are_ignored(self):
+        r = self.topic()
+        self.stop_with(r, "Markers:\n- `↳ Follow-up: <title>` adds a node\n↳ Follow-up: <title>\n"
+                          "```\n↳ Follow-up: in a code block\n```")
+        self.assertEqual(self.items(r), {})
+
+    def test_markers_are_not_added_twice(self):
+        r = self.topic()
+        self.stop_with(r, "↳ Follow-up: once")
+        self.stop_with(r, "↳ Follow-up: once")
+        self.assertEqual(len(self.items(r)), 1)
+
+    def test_untracked_session_markers_ignored(self):
+        r = self.repo(self.work, "api", "main")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.stop_with(r, "↳ Follow-up: nope", sid="s9")
+        self.assertEqual(self.items(r), {})
+
+    def test_session_counts_items(self):
+        r = self.topic()
+        self.stop_with(r, "↳ Follow-up: a\n⑂ Branch: b")
+        out = self.ok(r, "export", "t1", "--no-gh")
+        sess = [w for w in out["writes"] if w["collection"] == "sessions"][0]
+        with open(sess["file_path"]) as f:
+            self.assertEqual(json.load(f)["items"], 2)
+
+    def test_export_builds_the_tree(self):
+        r = self.topic()
+        self.ok(r, "add-pr", "t1", "o/api#7")
+        d = os.path.join(self.base, "ledger", "o", "api")
+        os.makedirs(d)
+        with open(os.path.join(d, "pr-7.md"), "w") as f:
+            f.write("## PRRT_9 — bot — a.py:1\n- Claim: cache is never invalidated\n- Verdict: real\n"
+                    "- Scope: pre-existing-followup\n- Follow-up: https://github.com/o/api/issues/8\n")
+        a = self.ok(r, "item-add", "t1", "followup", "docs", "--under", "pr~o~api~7")["id"]
+        out = self.ok(r, "export", "t1", "--no-gh")
+        rows = {}
+        for w in out["writes"]:
+            if w["collection"] == "items":
+                with open(w["file_path"]) as f:
+                    rows[w["doc_id"]] = json.load(f)
+        self.assertEqual(rows["root"]["kind"], "root")
+        self.assertEqual((rows["pr~o~api~7"]["kind"], rows["pr~o~api~7"]["parent"]), ("pr", "root"))
+        self.assertEqual(rows[a]["parent"], "pr~o~api~7")
+        lf = [v for k, v in rows.items() if k.startswith("lf~")]
+        self.assertEqual(len(lf), 1)
+        self.assertEqual((lf[0]["parent"], lf[0]["link"]), ("pr~o~api~7", "https://github.com/o/api/issues/8"))
+        self.assertIn("cache is never invalidated", lf[0]["title"])
+
+    def test_prompt_context_lists_open_items_and_marker_rules(self):
+        r = self.topic()
+        a = self.ok(r, "item-add", "t1", "followup", "open one")["id"]
+        b = self.ok(r, "item-add", "t1", "followup", "closed one")["id"]
+        self.ok(r, "item-status", "t1", b, "done")
+        c = self.ctx(self.hook(r, "prompt", prompt="next"))
+        self.assertIn(f"{a} followup: open one", c)
+        self.assertNotIn("closed one", c)
+        self.assertIn("↳ Follow-up:", c)
+        self.assertIn("✓ Done:", c)
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")
@@ -443,7 +575,8 @@ class Data(FocusCase):
         self.ok(r, "add-pr", "t1", "o/api#1", "o/web#2")
         out = self.ok(r, "export", "t1", "--no-gh")
         docs = {(w["collection"], w["doc_id"]) for w in out["writes"]}
-        self.assertEqual(docs, {("topic", "main"), ("prs", "o~api~1"), ("prs", "o~web~2"), ("sessions", "s1")})
+        self.assertEqual(docs, {("topic", "main"), ("prs", "o~api~1"), ("prs", "o~web~2"), ("sessions", "s1"),
+                                ("items", "root"), ("items", "pr~o~api~1"), ("items", "pr~o~web~2")})
         self.assertEqual(set(out["pr_errors"]), {"o/api#1", "o/web#2"})
         page = os.path.join(self.base, "page.html")
         self.ok(r, "render", "t1", "--out", page, "--local", "--no-gh")

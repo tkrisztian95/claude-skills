@@ -117,7 +117,7 @@ fails CI when a PR forgets. After the merge, installed users run
 | Skill | What it does |
 |-------|--------------|
 | [address-review](./skills/productivity/address-review/SKILL.md) | Address review feedback on your PR with evidence: probe each claim (reproduce it and try to disprove it), fix with red→green plus an inverse check, move pre-existing issues to a follow-up unless the PR needs the fix. Keeps a per-PR ledger; an optional PreToolUse hook blocks thread replies/resolves until the ledger holds the evidence. Shows every reply as one batch and posts only after you name the action. |
-| [focus](./skills/productivity/focus/SKILL.md) | Keep track of what you are working on: one private Claude artifact board per topic (a project or problem domain) with its goal, in/out of scope, every linked PR across repos (checks, review decision, open threads, address-review ledger progress), the sessions on it, parked side topics and a drift log. Topics are grouped into buckets by folder, so work and personal never mix. Sessions on a topic's branch join it and update its board; opt-in hooks (`TKRISZTIAN95_FOCUS=1`) give hints in untracked sessions and warn on every off-topic prompt. |
+| [focus](./skills/productivity/focus/SKILL.md) | Keep track of what you are working on: one private Claude artifact board per topic (a project or problem domain) with its goal, in/out of scope, every linked PR across repos (checks, review decision, open threads, address-review ledger progress), a topic tree of what branched off and what needs follow-up, the sessions on it and a drift log. Topics are grouped into buckets by folder, so work and personal never mix. Sessions on a topic's branch join it and update its board; opt-in hooks (`TKRISZTIAN95_FOCUS=1`) give hints in untracked sessions and warn on every off-topic prompt. |
 | [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
 | [pr-quiz](./skills/productivity/pr-quiz/SKILL.md) | Check that you understand a PR before you mark it ready or approve it: a "3 truths and 1 lie" quiz on its behaviour, scope and risk, decisions, and verification, built from the diff, the PR body, the linked ticket, the review threads and the session's decisions. A read-only subagent verifies every statement before you see it; the reveal shows the evidence, and a miss brings a harder round. A per-repo gate (off / soft / hard, with rules on size, paths and labels) offers or requires it; results go to a local log that `session-retro` reads. Never posted. |
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: shows findings and draft comments for approval before posting anything (drafts only from findings `self-review` re-checked at confidence 80 or more), attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
@@ -250,9 +250,10 @@ its topic board.
   `git push`, thread replies and new branches: it asks to link a new PR or
   branch to the topic, or to refresh the board. It ignores `--help`, `-h`,
   `--dry-run`, `-n` and interrupted commands.
-- **`Stop`** counts a drift warning: when Claude's reply in this turn has the
-  `⚠ Drift: this looks like …` line, it adds one to the session's drift count
-  and logs the subject for the board. No command and no permission prompt.
+- **`Stop`** reads Claude's replies in the turn. A `⚠ Drift: this looks like …`
+  line adds one to the session's drift count and logs the subject. Marker
+  lines (`↳ Follow-up:`, `⑂ Branch:`, `⏸ Parked:`, `✓ Done:`) add or close
+  items on the topic tree. No command and no permission prompt.
 
 How much shows depends on `hints` in `~/.claude/focus/config.json`: `all`
 (default) shows a status line on every prompt, `start` only at session start,

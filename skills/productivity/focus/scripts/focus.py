@@ -11,6 +11,7 @@ Storage (root: $CLAUDE_FOCUS_DIR, default ~/.claude/focus):
   config.json                         buckets (path prefixes), hint level, nudges
   <bucket>/topics.json                topics: goal, scope, branches, PRs, artifact URL
   <bucket>/sessions/<session_id>.json which topic a session is on, prompt/drift counts
+  <bucket>/<slug>/items.json          topic tree items (follow-ups, branch-offs, parked)
   <bucket>/<slug>/export/...          JSON rows ready for ArtifactData writes
 
 Commands (the skill runs these; see SKILL.md):
@@ -28,6 +29,10 @@ Commands (the skill runs these; see SKILL.md):
   remove-pr SLUG PR...
   status SLUG active|parked|done
   drift --session ID                   count one drift warning for this session
+  item-add SLUG KIND TITLE [--under ID] [--link URL] [--session ID]
+  item-status SLUG ID open|done|moved|parked
+  item-move SLUG ID --under ID
+  items SLUG                           the topic tree's stored items
   export SLUG [--no-gh]                write topic/PR/session rows for ArtifactData
   render SLUG --out FILE [--local]     page HTML; --local embeds the data snapshot
   hook session-start|prompt|post-tool|stop  Claude Code hook (payload JSON on stdin)
@@ -255,6 +260,125 @@ def pr_doc_id(pr):
     return f"{owner}~{repo}~{n}"
 
 
+# --- topic tree items ----------------------------------------------------------
+
+ITEM_KINDS = ("followup", "branch", "parked", "question", "todo")
+ITEM_STATUSES = ("open", "done", "moved", "parked")
+MARKER_KIND = {"follow-up": "followup", "branch": "branch", "parked": "parked"}
+MARKER_RE = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?[ \t]*(?:↳|⑂|⏸|✓)\ufe0f?[ \t]*(Follow-up|Branch|Parked|Done)"
+    r"(?:[ \t]*\[under[ \t]+([A-Za-z0-9~._:@+-]+)\])?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(.+?)[ \t]*(?:\*\*)?[ \t]*$",
+    re.M | re.I,
+)
+ITEM_ID_RE = re.compile(r"\bi\d+\b")
+MARKER_RULES = (
+    "Topic tree markers, each on its own line as plain text (no backticks): "
+    "'↳ Follow-up: <title>' when you defer something or find follow-up work (write "
+    "'↳ Follow-up [under <id>]: <title>' to nest it under an item); '⑂ Branch: <title>' when a side "
+    "topic moves to its own session or topic; '⏸ Parked: <subject>' when the user parks something; "
+    "'✓ Done: <id>' when an item is finished. A Stop hook adds them to the board's tree; run no command for them."
+)
+
+
+class Items:
+    """The topic tree's stored items: <bucket>/<slug>/items.json."""
+
+    def __init__(self, reg, slug):
+        self.path = os.path.join(reg.dir, slug, "items.json")
+
+    def load(self):
+        try:
+            d = read_json(self.path, {})
+        except json.JSONDecodeError as e:
+            raise FocusError(f"cannot parse {self.path}: {e}")
+        d.setdefault("next", 1)
+        d.setdefault("items", {})
+        d.setdefault("seen", [])
+        return d
+
+    @contextlib.contextmanager
+    def edit(self):
+        with locked(self.path):
+            d = self.load()
+            yield d
+            write_json(self.path, d)
+
+
+def pr_node_id(pr):
+    return "pr~" + pr_doc_id(pr)
+
+
+def derived_ids(t):
+    return {"root"} | {pr_node_id(p) for p in t.get("prs", [])}
+
+
+def check_parent(d, t, parent):
+    if parent not in d["items"] and parent not in derived_ids(t):
+        raise FocusError(f"no item '{parent}' (use root, pr~<owner>~<repo>~<N> or an item id like i3)")
+
+
+def new_item(d, kind, title, parent, session="", link="", source="cli"):
+    iid = f"i{d['next']}"
+    d["next"] += 1
+    d["items"][iid] = {"id": iid, "kind": kind, "title": short(title, 200), "parent": parent,
+                       "status": "parked" if kind == "parked" else "open", "link": link,
+                       "session": session, "source": source, "at": iso()}
+    return iid
+
+
+def descendants(d, iid):
+    out, stack = set(), [iid]
+    while stack:
+        cur = stack.pop()
+        for k, v in d["items"].items():
+            if v.get("parent") == cur and k not in out:
+                out.add(k)
+                stack.append(k)
+    return out
+
+
+def branch_parent(t, repo, branch):
+    """The PR node whose head is this repo@branch, else the root."""
+    for pr, head in (t.get("pr_heads") or {}).items():
+        if pr in t.get("prs", []) and head == branch and pr.split("#")[0] == repo:
+            return pr_node_id(pr)
+    return "root"
+
+
+def apply_markers(reg, t, slug, sid, repo, branch, texts):
+    """Add tree items for the markers in this turn's replies. Returns how many were added."""
+    found = []
+    for uuid, text in texts:
+        clean = re.sub(r"```.*?```", "", text, flags=re.S)
+        for m in MARKER_RE.finditer(clean):
+            value = m.group(3).strip()
+            if value and not value.startswith(("<", "`")):
+                found.append((uuid, m.group(1).lower(), m.group(2), value))
+    if not found:
+        return 0
+    default_parent = branch_parent(t, repo, branch)
+    added = 0
+    with Items(reg, slug).edit() as d:
+        for uuid, word, under, value in found:
+            key = hashlib.sha1(f"{uuid}|{word}|{under}|{value}".encode("utf-8")).hexdigest()[:16]
+            if key in d["seen"]:
+                continue
+            d["seen"] = (d["seen"] + [key])[-500:]
+            if word == "done":
+                for iid in ITEM_ID_RE.findall(value):
+                    if iid in d["items"]:
+                        d["items"][iid].update({"status": "done", "closed": iso()})
+                continue
+            parent = under if under and (under in d["items"] or under in derived_ids(t)) else default_parent
+            new_item(d, MARKER_KIND[word], value.rstrip("."), parent, session=sid, source="marker")
+            added += 1
+    return added
+
+
+def open_items(reg, slug):
+    return [i for i in Items(reg, slug).load()["items"].values() if i.get("status") == "open"]
+
+
 def active_topics(data):
     return {s: t for s, t in data["topics"].items() if t.get("status", "active") == "active"}
 
@@ -340,10 +464,17 @@ def matched_context(reg, data, slug, sid, how, cfg, first):
         "Drift check: if the user's message is outside this topic's goal and scope, start your reply "
         "with one line: '⚠ Drift: this looks like <other topic or new subject>, not "
         f"\"{t.get('title', slug)}\".' Then offer: finish this topic first, park it "
-        "(/focus park <subject>), or start a new session for it (and /focus join <slug> there "
+        "(a '⏸ Parked: <subject>' line), or start a new session for it (and /focus join <slug> there "
         "when it matches another topic). Do not start the off-topic work until the user picks. "
         "Keep that first line's wording exact: a Stop hook counts the warning from it and logs it for the board."
     )
+    items = open_items(reg, slug)
+    if items:
+        lines.append("Open items on the topic tree (id kind: title):")
+        lines.extend(f"- {i['id']} {i['kind']}: {short(i['title'], 100)}" for i in items[:15])
+        if len(items) > 15:
+            lines.append(f"- … and {len(items) - 15} more on the board")
+    lines.append(MARKER_RULES)
     if first:
         lines.append(
             "In your first reply, open with one line: "
@@ -452,28 +583,36 @@ def last_turn_texts(path):
     return list(reversed(texts))
 
 
-def stop_hook(reg, sid, slug, payload):
-    """Count a drift warning Claude gave in this turn. Untracked sessions are not counted."""
+def stop_hook(reg, data, sid, slug, repo, branch, payload):
+    """Count a drift warning and add tree items from this turn's replies. Untracked sessions: nothing."""
     if not slug or not sid:
         return None
     path = payload.get("transcript_path") or ""
     if not path:
         raise FocusError("no transcript_path in the Stop payload")
-    for uuid, text in last_turn_texts(os.path.expanduser(path)):
+    texts = last_turn_texts(os.path.expanduser(path))
+    sess = reg.session(sid)
+    changed = False
+    for uuid, text in texts:
         m = DRIFT_RE.search(text)
         if not m:
             continue
         key = uuid or hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
-        sess = reg.session(sid)
-        if key in sess.get("drift_seen", []):
-            return None
-        sess["drift"] = sess.get("drift", 0) + 1
-        sess.setdefault("drift_log", []).append({"subject": short(m.group(1).strip().rstrip("."), 120), "at": iso()})
-        sess["drift_seen"] = (sess.get("drift_seen", []) + [key])[-20:]
+        if key not in sess.get("drift_seen", []):
+            sess["drift"] = sess.get("drift", 0) + 1
+            sess.setdefault("drift_log", []).append(
+                {"subject": short(m.group(1).strip().rstrip("."), 120), "at": iso()})
+            sess["drift_seen"] = (sess.get("drift_seen", []) + [key])[-20:]
+            changed = True
+        break
+    added = apply_markers(reg, data["topics"][slug], slug, sid, repo, branch, texts)
+    if added:
+        sess["items"] = sess.get("items", 0) + added
+        changed = True
+    if changed:
         if not sess.get("topic"):
             sess["topic"] = slug
         reg.save_session(sid, sess)
-        return None
     return None
 
 
@@ -488,7 +627,7 @@ def hook(event, payload):
     if slug and how == "branch":
         bind_session(reg, sid, slug, repo, branch)
     if event == "stop":
-        return stop_hook(reg, sid, slug, payload)
+        return stop_hook(reg, data, sid, slug, repo, branch, payload)
     hints = cfg["hints"]
     name = {"session-start": "SessionStart", "prompt": "UserPromptSubmit", "post-tool": "PostToolUse"}[event]
 
@@ -498,6 +637,9 @@ def hook(event, payload):
             ctx = matched_context(reg, data, slug, sid, how, cfg, first=True)
             msg = f"🎯 focus: {t.get('title', slug)}" + (f" · {t['artifact_url']}" if t.get("artifact_url") else
                                                        " · no board yet (/focus)")
+            n_open = len(open_items(reg, slug))
+            if n_open:
+                msg += f" · {n_open} open item{'s' if n_open > 1 else ''}"
         else:
             ctx = untracked_context(reg, data, sid, repo, branch, how, candidates, first=True)
             if how == "conflict":
@@ -617,8 +759,8 @@ FIELD_RE = re.compile(r"^- ([A-Za-z ()-]+):\s*(.*)$")
 PLACEHOLDER_RE = re.compile(r"^<.*>$")
 
 
-def ledger_counts(pr):
-    """Counts from the address-review ledger for this PR, or None if there is none."""
+def ledger_sections(pr):
+    """One dict of observed fields per thread in the address-review ledger, or None without a ledger."""
     owner_repo, n = pr.split("#")
     base = os.path.expanduser(os.environ.get("CLAUDE_REVIEW_LEDGER_DIR") or "~/.claude/review-ledger")
     path = os.path.join(base, owner_repo, f"pr-{n}.md")
@@ -628,15 +770,27 @@ def ledger_counts(pr):
     except OSError:
         return None
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
-    counts = {"threads": 0, "probed": 0, "real": 0, "not_real": 0, "discuss": 0,
-              "fixed": 0, "followup": 0, "posted": 0}
+    sections = []
     for section in re.split(r"^## ", text, flags=re.M)[1:]:
-        counts["threads"] += 1
-        fields = {}
-        for line in section.splitlines():
+        lines = section.splitlines()
+        fields = {"_head": lines[0].strip() if lines else ""}
+        for line in lines[1:]:
             m = FIELD_RE.match(line.strip())
             if m and not PLACEHOLDER_RE.match(m.group(2).strip()) and m.group(2).strip():
                 fields[m.group(1).strip()] = m.group(2).strip()
+        sections.append(fields)
+    return sections
+
+
+def ledger_counts(pr):
+    """Counts from the address-review ledger for this PR, or None if there is none."""
+    sections = ledger_sections(pr)
+    if sections is None:
+        return None
+    counts = {"threads": 0, "probed": 0, "real": 0, "not_real": 0, "discuss": 0,
+              "fixed": 0, "followup": 0, "posted": 0}
+    for fields in sections:
+        counts["threads"] += 1
         verdict = fields.get("Verdict", "").split(" ")[0].lower()
         if verdict:
             counts["probed"] += 1
@@ -678,7 +832,7 @@ def session_docs(reg, slug):
         if s.get("topic") == slug:
             sid = name[:-5]
             out[sid] = {"session": sid[:8], "repo": s.get("repo", ""), "branch": s.get("branch", ""),
-                        "prompts": s.get("prompts", 0), "drift": s.get("drift", 0),
+                        "prompts": s.get("prompts", 0), "drift": s.get("drift", 0), "items": s.get("items", 0),
                         "joined": s.get("joined", ""), "last": s.get("last", "")}
     return out
 
@@ -699,6 +853,30 @@ def drift_docs(reg, slug):
     return out
 
 
+def item_docs(reg, t, slug, pr_rows):
+    """The whole tree: root, one node per linked PR, ledger follow-ups under their PR, stored items."""
+    out = {"root": {"id": "root", "kind": "root", "title": t.get("title", slug), "parent": "",
+                    "status": t.get("status", "active")}}
+    for pr in t.get("prs", []):
+        row = pr_rows.get(pr_doc_id(pr), {})
+        nid = pr_node_id(pr)
+        owner_repo, n = pr.split("#")
+        out[nid] = {"id": nid, "kind": "pr", "pr": pr, "title": row.get("title") or pr, "parent": "root",
+                    "status": "done" if row.get("state") in ("MERGED", "CLOSED") else "open",
+                    "link": row.get("url") or f"https://github.com/{owner_repo}/pull/{n}"}
+        for idx, sec in enumerate(ledger_sections(pr) or [], start=1):
+            fu = sec.get("Follow-up")
+            if not fu:
+                continue
+            lid = f"lf~{pr_doc_id(pr)}~{idx}"
+            out[lid] = {"id": lid, "kind": "followup", "parent": nid, "status": "open", "source": "ledger",
+                        "title": "Review follow-up: " + short(sec.get("Claim") or sec.get("_head", ""), 140),
+                        "link": fu if fu.startswith("http") else "", "ticket": "" if fu.startswith("http") else fu}
+    for iid, it in Items(reg, slug).load()["items"].items():
+        out[iid] = dict(it)
+    return out
+
+
 def build_export(reg, data, slug, use_gh=True):
     t = topic_or_die(data, slug)
     rows = {"topic": {"main": topic_doc(slug, t, reg.bucket)}, "prs": {}, "sessions": session_docs(reg, slug),
@@ -708,6 +886,7 @@ def build_export(reg, data, slug, use_gh=True):
         row.update(gh_pr(pr) if use_gh else {"error": "not refreshed (--no-gh)"})
         row["ledger"] = ledger_counts(pr)
         rows["prs"][pr_doc_id(pr)] = row
+    rows["items"] = item_docs(reg, t, slug, rows["prs"])
     return rows
 
 
@@ -798,6 +977,22 @@ def main(argv=None):
     st.add_argument("slug")
     st.add_argument("status", choices=["active", "parked", "done"])
     sub.add_parser("drift").add_argument("--session", required=True)
+    ia = sub.add_parser("item-add")
+    ia.add_argument("slug")
+    ia.add_argument("kind", choices=ITEM_KINDS)
+    ia.add_argument("title")
+    ia.add_argument("--under", default="root")
+    ia.add_argument("--link", default="")
+    ia.add_argument("--session", default="")
+    ist = sub.add_parser("item-status")
+    ist.add_argument("slug")
+    ist.add_argument("id")
+    ist.add_argument("status", choices=ITEM_STATUSES)
+    im = sub.add_parser("item-move")
+    im.add_argument("slug")
+    im.add_argument("id")
+    im.add_argument("--under", required=True)
+    sub.add_parser("items").add_argument("slug")
     ex = sub.add_parser("export")
     ex.add_argument("slug")
     ex.add_argument("--no-gh", action="store_true")
@@ -869,6 +1064,31 @@ def run(a):
         out({"session": a.session, "topic": None})
         return 0
 
+    if a.cmd in ("item-add", "item-status", "item-move", "items"):
+        t = topic_or_die(reg.load(), a.slug)
+        store = Items(reg, a.slug)
+        if a.cmd == "items":
+            out({"slug": a.slug, "items": sorted(store.load()["items"].values(), key=lambda i: int(i["id"][1:]))})
+            return 0
+        with store.edit() as d:
+            if a.cmd == "item-add":
+                check_parent(d, t, a.under)
+                iid = new_item(d, a.kind, a.title, a.under, session=a.session, link=a.link)
+                result = {"id": iid, **d["items"][iid]}
+            else:
+                if a.id not in d["items"]:
+                    raise FocusError(f"no item '{a.id}' (stored items are i1, i2, ...)")
+                if a.cmd == "item-status":
+                    d["items"][a.id]["status"] = a.status
+                else:
+                    check_parent(d, t, a.under)
+                    if a.under == a.id or a.under in descendants(d, a.id):
+                        raise FocusError(f"cannot move {a.id} under its own descendant {a.under}")
+                    d["items"][a.id]["parent"] = a.under
+                result = d["items"][a.id]
+        out(result)
+        return 0
+
     if a.cmd in ("export", "render"):
         data = reg.load()
         t = topic_or_die(data, a.slug)
@@ -879,8 +1099,10 @@ def run(a):
         if a.cmd == "export":
             manifest = write_export(reg, a.slug, rows)
             errors = {d["pr"]: d["error"] for d in rows["prs"].values() if d.get("error")}
+            heads = {d["pr"]: d["head"] for d in rows["prs"].values() if d.get("head")}
             with reg.edit() as d2:
                 d2["topics"][a.slug]["refreshed"] = iso()
+                d2["topics"][a.slug].setdefault("pr_heads", {}).update(heads)
             out({"artifact_url": t.get("artifact_url", ""), "writes": manifest, "pr_errors": errors})
         else:
             html = render(rows, t.get("title", a.slug), a.local)
