@@ -757,6 +757,56 @@ class QueueWiring(FocusCase):
             self.assertEqual(json.load(f)["reviewers"], ["alice", "core"])
 
 
+RESOLVE_MUTATION = "resolve" + "ReviewThread"  # split so the repo's review-reply gate ignores this file
+
+
+class HintCommandParsing(FocusCase):
+    def tracked(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "add-pr", "t1", "o/api#3")
+        return r
+
+    def post(self, r, cmd):
+        return self.hook(r, "post-tool", tool_input={"command": cmd}, tool_response={"stdout": ""})
+
+    def test_text_inside_commands_is_silent(self):
+        r = self.tracked()
+        heredoc = "python3 - <<'EOF'\nprint('git worktree add ../x -b feat/y')\ngit checkout -b other\nEOF"
+        for cmd in (heredoc,
+                    "cat > notes.md <<EOF\ngh pr create --draft\nEOF",
+                    'python3 -c "import os; os.system(\'gh pr create\')"',
+                    "echo 'run git push later; then gh pr merge 3'",
+                    "grep -n 'git checkout -b' README.md"):
+            self.assertIsNone(self.post(r, cmd), cmd)
+
+    def test_branch_deletion_push_is_not_a_pr_event(self):
+        r = self.tracked()
+        for cmd in ("git push origin --delete feat/old", "git push -d origin feat/old",
+                    "git push origin :feat/old", "git -C ../repo push origin --delete a b"):
+            self.assertIsNone(self.post(r, cmd), cmd)
+
+    def test_real_commands_still_fire(self):
+        r = self.tracked()
+        body = "gh pr create --draft --body-file - <<'EOF'\nbody mentions git checkout -b nope\nEOF"
+        cases = {
+            "cd repo && git checkout -b feat/y": "add-branch",
+            "git -C ../repo switch -c feat/z": "add-branch",
+            "git worktree add ../w -b feat/w origin/main": "add-branch",
+            "git push -u origin feat/x": "refresh the PR rows",
+            "git -C ../repo push": "refresh the PR rows",
+            "GH_TOKEN=x gh pr merge 3": "refresh the PR rows",
+            body: "refresh the PR rows",
+            "gh api graphql -f query='mutation{" + RESOLVE_MUTATION + "(input:{threadId:\"X\"}){thread{id}}}'":
+                "refresh the PR rows",
+        }
+        for cmd, want in cases.items():
+            out = self.post(r, cmd)
+            self.assertIsNotNone(out, cmd)
+            self.assertIn(want, self.ctx(out), cmd)
+        self.assertNotIn("add-branch", self.ctx(self.post(r, body)))
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")

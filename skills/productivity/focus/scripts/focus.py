@@ -552,14 +552,21 @@ def emit(event, context, message, cfg, show):
     print(json.dumps(out, ensure_ascii=False))
 
 
-GIT_NEW_BRANCH_RE = re.compile(r"\bgit\s+(?:checkout\s+-[bB]|switch\s+-[cC]|worktree\s+add\b.*\s-[bB])\s+(\S+)")
-PR_EVENT_RE = re.compile(
-    r"\bgh\s+pr\s+(create|merge|ready|review|comment|close|reopen|edit)\b"
-    r"|\bgit\s+push\b"
-    r"|\bgh\s+api\b.*\b(addPullRequestReviewThreadReply|resolveReviewThread|unresolveReviewThread)\b"
-    r"|\bgh\s+api\b.*\bpulls/\d+/comments/\d+/replies\b",
-    re.S,
-)
+# Each pattern must start a command segment (after optional VAR=value assignments), so the same words
+# inside a heredoc body, a quoted string or another program's arguments do not count.
+_ENV = r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*"
+_GIT = _ENV + r"git(?:\s+-C\s+\S+)*\s+"
+GIT_NEW_BRANCH_RE = re.compile(_GIT + r"(?:checkout\s+-[bB]|switch\s+-[cC]|worktree\s+add\b.*\s-[bB])\s+(\S+)")
+GIT_PUSH_RE = re.compile(_GIT + r"push\b(.*)$")
+GH_PR_RE = re.compile(_ENV + r"gh\s+pr\s+(create|merge|ready|review|comment|close|reopen|edit)\b")
+GH_API_RE = re.compile(_ENV + r"gh\s+api\b")
+GH_API_PR_WRITE_RE = re.compile(
+    r"\b(addPullRequestReviewThreadReply|resolveReviewThread|unresolveReviewThread)\b"
+    r"|\bpulls/\d+/comments/\d+/replies\b")
+PUSH_DELETE_RE = re.compile(r"(?:^|\s)(?:--delete|-d)(?=\s|$)|(?:^|\s):\S")
+HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+PLACEHOLDER_ID_RE = re.compile(r"\x00(\d+)\x00")
 
 
 # GitHub MCP server tools that change a PR. Keep in sync with the PostToolUse matcher in hooks/hooks.json.
@@ -583,9 +590,46 @@ NOOP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h|--dry-run|-n)(?=$|\s|[;|&>])")
 SEGMENT_RE = re.compile(r"&&|\|\||;|\n")
 
 
+def command_segments(cmd):
+    """[(masked, full)] per command segment. Heredoc bodies are dropped; quoted strings are masked in
+    `masked` (so their words neither split segments nor start a command) and restored in `full`."""
+    cmd = HEREDOC_RE.sub("<<heredoc", cmd)
+    held = []
+
+    def hold(m):
+        held.append(m.group(0))
+        return f"\x00{len(held) - 1}\x00"
+
+    masked = QUOTED_RE.sub(hold, cmd)
+    out = []
+    for seg in SEGMENT_RE.split(masked):
+        seg = seg.strip().lstrip("({ ").strip()
+        if seg:
+            out.append((seg, PLACEHOLDER_ID_RE.sub(lambda m: held[int(m.group(1))], seg)))
+    return out
+
+
 def pr_event_in(cmd):
-    """True when some segment of the command is a PR event that is not --help/-h/--dry-run/-n."""
-    return any(PR_EVENT_RE.search(seg) and not NOOP_FLAG_RE.search(seg) for seg in SEGMENT_RE.split(cmd))
+    """True when a command segment changes PR state: gh pr create/merge/..., a git push that is not a
+    branch deletion, or a gh api review-thread write. --help/-h/--dry-run/-n segments do not count."""
+    for masked, full in command_segments(cmd):
+        if NOOP_FLAG_RE.search(masked):
+            continue
+        push = GIT_PUSH_RE.match(masked)
+        if push and not PUSH_DELETE_RE.search(push.group(1)):
+            return True
+        if GH_PR_RE.match(masked) or (GH_API_RE.match(masked) and GH_API_PR_WRITE_RE.search(full)):
+            return True
+    return False
+
+
+def new_branch_in(cmd):
+    """The branch a command segment creates (git checkout -b / switch -c / worktree add -b), or None."""
+    for masked, _ in command_segments(cmd):
+        m = GIT_NEW_BRANCH_RE.match(masked)
+        if m and not NOOP_FLAG_RE.search(masked):
+            return m.group(1)
+    return None
 
 
 DRIFT_RE = re.compile(r"⚠\ufe0f?\s*Drift:\s*this looks like\s+(.+?)(?:,\s*not\s+[\"“].*)?$", re.M)
@@ -781,9 +825,7 @@ def hook(event, payload):
     else:
         cmd = str((payload.get("tool_input") or {}).get("command") or "")
         pr_event = pr_event_in(cmd)
-        new_branch = GIT_NEW_BRANCH_RE.search(cmd)
-        if new_branch and NOOP_FLAG_RE.search(cmd):
-            new_branch = None
+        new_branch = new_branch_in(cmd)
     if not (pr_event or new_branch):
         return None
     pr_urls = sorted(pr_urls)
@@ -793,7 +835,7 @@ def hook(event, payload):
         known = set(t.get("prs", []))
         new_prs = [p for p in pr_urls if p not in known]
         if new_branch:
-            nb = new_branch.group(1)
+            nb = new_branch
             lines.append(f"[focus] New branch {nb}. Ask whether it belongs to topic {slug}; if yes run "
                          f"{SELF} add-branch {slug} {repo}@{nb}.")
             msg = f"focus: new branch {nb} · /focus add-branch?"

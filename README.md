@@ -250,8 +250,11 @@ its topic board.
   to suggest `/focus join` or `/focus new`.
 - **`PostToolUse`** (Bash) reacts to `gh pr create|merge|ready|review|comment`,
   `git push`, thread replies and new branches: it asks to link a new PR or
-  branch to the topic, or to refresh the board. It ignores `--help`, `-h`,
-  `--dry-run`, `-n` and interrupted commands. A second `PostToolUse` entry
+  branch to the topic, or to refresh the board. It counts a command only when
+  `git` or `gh` starts a command segment, so the same words in a heredoc, a
+  quoted string or another program's arguments don't count. It ignores
+  `--help`, `-h`, `--dry-run`, `-n`, branch-deleting pushes and interrupted
+  commands. A second `PostToolUse` entry
   does the same for the GitHub MCP server's PR tools (`create_pull_request`,
   `merge_pull_request`, `update_pull_request`, `update_pull_request_branch`,
   `pull_request_review_write`, the `*_pull_request_review` tools and
