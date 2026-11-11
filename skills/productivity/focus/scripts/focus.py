@@ -1099,10 +1099,11 @@ def run(a):
         if a.cmd == "export":
             manifest = write_export(reg, a.slug, rows)
             errors = {d["pr"]: d["error"] for d in rows["prs"].values() if d.get("error")}
-            heads = {d["pr"]: d["head"] for d in rows["prs"].values() if d.get("head")}
-            with reg.edit() as d2:
-                d2["topics"][a.slug]["refreshed"] = iso()
-                d2["topics"][a.slug].setdefault("pr_heads", {}).update(heads)
+            if not a.no_gh:  # without gh nothing was refreshed; keep the stale-board hint honest
+                heads = {d["pr"]: d["head"] for d in rows["prs"].values() if d.get("head")}
+                with reg.edit() as d2:
+                    d2["topics"][a.slug]["refreshed"] = iso()
+                    d2["topics"][a.slug].setdefault("pr_heads", {}).update(heads)
             out({"artifact_url": t.get("artifact_url", ""), "writes": manifest, "pr_errors": errors})
         else:
             html = render(rows, t.get("title", a.slug), a.local)

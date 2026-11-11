@@ -487,6 +487,48 @@ class TreeItems(FocusCase):
         self.assertIn("✓ Done:", c)
 
 
+FAKE_GH = """#!/bin/sh
+cat <<'JSON'
+{"data":{"repository":{"pullRequest":{"number":7,"title":"T","url":"https://github.com/o/api/pull/7",
+"state":"OPEN","isDraft":true,"reviewDecision":null,"mergeStateStatus":"CLEAN","headRefName":"feat/x",
+"baseRefName":"main","updatedAt":"2026-11-11T00:00:00Z","commits":{"nodes":[]},"reviewThreads":{"nodes":[]}}}}}
+JSON
+"""
+
+
+class RefreshStamp(FocusCase):
+    def topic_json(self):
+        with open(os.path.join(self.focus_dir, "work", "topics.json")) as f:
+            return json.load(f)["topics"]["t1"]
+
+    def setup_topic(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "add-pr", "t1", "o/api#7")
+        return r
+
+    def test_no_gh_export_leaves_refreshed_alone(self):
+        r = self.setup_topic()
+        self.ok(r, "export", "t1", "--no-gh")
+        self.assertEqual(self.topic_json().get("refreshed", ""), "")
+        self.assertNotIn("pr_heads", self.topic_json())
+
+    def test_export_with_gh_stamps_refreshed_and_heads(self):
+        r = self.setup_topic()
+        bindir = os.path.join(self.base, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w") as f:
+            f.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        env = dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""))
+        res = self.run_focus(r, "export", "t1", env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["pr_errors"], {})
+        t = self.topic_json()
+        self.assertTrue(t["refreshed"])
+        self.assertEqual(t["pr_heads"], {"o/api#7": "feat/x"})
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")
