@@ -267,11 +267,11 @@ def pr_doc_id(pr):
 
 # --- topic tree items ----------------------------------------------------------
 
-ITEM_KINDS = ("followup", "branch", "parked", "question", "todo")
+ITEM_KINDS = ("followup", "branch", "parked", "question", "todo", "waiting")
 ITEM_STATUSES = ("open", "done", "moved", "parked")
-MARKER_KIND = {"follow-up": "followup", "branch": "branch", "parked": "parked"}
+MARKER_KIND = {"follow-up": "followup", "branch": "branch", "parked": "parked", "waiting": "waiting"}
 MARKER_RE = re.compile(
-    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?[ \t]*(?:↳|⑂|⏸|✓)\ufe0f?[ \t]*(Follow-up|Branch|Parked|Done)"
+    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?[ \t]*(?:↳|⑂|⏸|⏳|✓)\ufe0f?[ \t]*(Follow-up|Branch|Parked|Waiting|Done)"
     r"(?:[ \t]*\[under[ \t]+([A-Za-z0-9~._:@+-]+)\])?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(.+?)[ \t]*(?:\*\*)?[ \t]*$",
     re.M | re.I,
 )
@@ -281,6 +281,7 @@ MARKER_RULES = (
     "'↳ Follow-up: <title>' when you defer something or find follow-up work (write "
     "'↳ Follow-up [under <id>]: <title>' to nest it under an item); '⑂ Branch: <title>' when a side "
     "topic moves to its own session or topic; '⏸ Parked: <subject>' when the user parks something; "
+    "'⏳ Waiting: <who>: <what>' when the topic waits on someone else (a review, a mock, a ticket); "
     "'✓ Done: <id>' when an item is finished. A Stop hook adds them to the board's tree; run no command for them."
 )
 
@@ -720,6 +721,11 @@ def hook(event, payload):
             n_open = len(open_items(reg, slug))
             if n_open:
                 msg += f" · {n_open} open item{'s' if n_open > 1 else ''}"
+            top = (t.get("queue_top") or {}).get("needs_you") or []
+            if top:
+                ctx += "\nNext up, from the last refresh: " + "; ".join(
+                    f"{k}. {lead}" for k, lead in enumerate(top, 1)) + ". Mention the first one in your first reply."
+                msg += f" · next: {top[0]}"
         else:
             ctx = untracked_context(reg, data, sid, repo, branch, how, candidates, first=True)
             if how == "conflict":
@@ -812,7 +818,8 @@ def hook(event, payload):
 PR_QUERY = """query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){
 number title url state isDraft reviewDecision mergeStateStatus headRefName baseRefName updatedAt
 commits(last:1){nodes{commit{statusCheckRollup{state}}}}
-reviewThreads(first:100){nodes{isResolved isOutdated}}}}}"""
+reviewThreads(first:100){nodes{isResolved isOutdated}}
+reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Team{name} ... on Bot{login}}}}}}}"""
 
 
 def gh_pr(pr):
@@ -845,6 +852,9 @@ def gh_pr(pr):
         "threads_total": len(threads),
         "head": node.get("headRefName") or "", "base": node.get("baseRefName") or "",
         "pr_updated": node.get("updatedAt") or "",
+        "reviewers": [r for r in (((n.get("requestedReviewer") or {}).get("login") or
+                                   (n.get("requestedReviewer") or {}).get("name"))
+                                  for n in (node.get("reviewRequests") or {}).get("nodes") or []) if r],
     }
 
 
@@ -970,6 +980,104 @@ def item_docs(reg, t, slug, pr_rows):
     return out
 
 
+BLOCKED_CHECKS = ("FAILURE", "ERROR")
+RUNNING_CHECKS = ("PENDING", "EXPECTED")
+
+
+def stack_depth(rows):
+    """Depth of each open PR in its repo's stack: 0 sits on a branch no other open PR owns."""
+    open_rows = [r for r in rows if r.get("state") in ("OPEN", "DRAFT")]
+    by_head = {(r["repo"], r.get("head")): r for r in open_rows if r.get("head")}
+    depth = {}
+
+    def walk(r, seen):
+        key = r["pr"]
+        if key in depth:
+            return depth[key]
+        parent = by_head.get((r["repo"], r.get("base")))
+        d = 0 if not parent or parent["pr"] in seen else walk(parent, seen | {key}) + 1
+        depth[key] = d
+        return d
+
+    for r in open_rows:
+        walk(r, set())
+    return depth
+
+
+def build_queue(pr_rows, items):
+    """'Needs you' in suggested order, and 'waiting on others', from PR rows and tree items.
+
+    Needs-you ranks: 0 refresh failed, 1 blocked (failing checks, changes requested, conflicts),
+    2 open review threads, 3 behind its base, 4 draft ready to mark ready, 5 approved and clean (merge),
+    6 open questions, 7 open follow-ups and to-dos. Within a rank: lower in the PR stack first, then by number
+    or age. Waiting on others: reviews, running checks, `waiting` items. Branch-offs (`branch` items) are the
+    user's own work in another session, so they appear in neither list, only in the tree.
+    """
+    rows = list(pr_rows.values())
+    depth = stack_depth(rows)
+    needs, waiting = [], []
+
+    def add(lst, rank, lead, detail="", link="", ref="", order=(0, 0, "")):
+        lst.append({"rank": rank, "lead": lead, "detail": detail, "link": link, "ref": ref, "_o": order})
+
+    for r in rows:
+        ref = r.get("pr", "")
+        if r.get("error"):
+            add(needs, 0, f"Refresh failed for {ref}", r["error"], ref=ref, order=(0, 0, ref))
+            continue
+        if r.get("state") not in ("OPEN", "DRAFT"):
+            continue
+        n, link = r.get("number", 0), r.get("url", "")
+        o = (depth.get(ref, 0), n, "")
+        blocked = []
+        if r.get("checks") in BLOCKED_CHECKS:
+            blocked.append("failing checks")
+        if r.get("review") == "CHANGES_REQUESTED":
+            blocked.append("changes requested")
+        if r.get("merge_state") == "DIRTY":
+            blocked.append("conflicts")
+        if len(blocked) == 1 and blocked[0] == "failing checks":
+            add(needs, 1, f"Fix failing checks on #{n}", r.get("title", ""), link, ref, o)
+        elif blocked:
+            add(needs, 1, f"Unblock #{n}", ", ".join(blocked), link, ref, o)
+        if r.get("threads_open"):
+            k = r["threads_open"]
+            add(needs, 2, f"Answer {k} open thread{'s' if k > 1 else ''} on #{n}", "address-review", link, ref, o)
+        if r.get("merge_state") == "BEHIND":
+            add(needs, 3, f"Rebase #{n} onto {r.get('base') or 'its base'}", "", link, ref, o)
+        running = r.get("checks") in RUNNING_CHECKS
+        clear = not blocked and not r.get("threads_open")
+        if r.get("state") == "DRAFT":
+            if clear and not running:
+                add(needs, 4, f"Mark #{n} ready for review", r.get("title", ""), link, ref, o)
+        elif clear and r.get("review") == "APPROVED" and r.get("merge_state") == "CLEAN" and not running:
+            add(needs, 5, f"Merge #{n} (your call)", r.get("title", ""), link, ref, o)
+        elif clear and r.get("review") != "APPROVED":
+            who = r.get("reviewers") or []
+            add(waiting, 0, f"Review on #{n}", "from " + ", ".join(who) if who else "no reviewer requested",
+                link, ref, o)
+        if running:
+            add(waiting, 1, f"Checks running on #{n}", "", link, ref, o)
+
+    for i in items.values():
+        if i.get("status") != "open":
+            continue
+        o = (0, 0, i.get("at", ""))
+        if i.get("kind") == "question":
+            add(needs, 6, f"Decide: {i['title']}", i["id"], i.get("link", ""), i["id"], o)
+        elif i.get("kind") in ("followup", "todo"):
+            add(needs, 7, i["title"], i["id"], i.get("link", ""), i["id"], o)
+        elif i.get("kind") == "waiting":
+            add(waiting, 2, i["title"], i["id"], i.get("link", ""), i["id"], o)
+        # branch items are the user's own work in another session: they stay in the tree, not in the queue
+
+    for lst in (needs, waiting):
+        lst.sort(key=lambda e: (e["rank"],) + e["_o"])
+        for e in lst:
+            del e["_o"]
+    return {"needs_you": needs, "waiting": waiting, "at": iso()}
+
+
 def build_export(reg, data, slug, use_gh=True):
     t = topic_or_die(data, slug)
     rows = {"topic": {"main": topic_doc(slug, t, reg.bucket)}, "prs": {}, "sessions": session_docs(reg, slug),
@@ -980,6 +1088,7 @@ def build_export(reg, data, slug, use_gh=True):
         row["ledger"] = ledger_counts(pr)
         rows["prs"][pr_doc_id(pr)] = row
     rows["items"] = item_docs(reg, t, slug, rows["prs"])
+    rows["queue"] = {"main": build_queue(rows["prs"], Items(reg, slug).load()["items"])}
     return rows
 
 
@@ -1194,9 +1303,12 @@ def run(a):
             errors = {d["pr"]: d["error"] for d in rows["prs"].values() if d.get("error")}
             if not a.no_gh:  # without gh nothing was refreshed; keep the stale-board hint honest
                 heads = {d["pr"]: d["head"] for d in rows["prs"].values() if d.get("head")}
+                q = rows["queue"]["main"]
                 with reg.edit() as d2:
                     d2["topics"][a.slug]["refreshed"] = iso()
                     d2["topics"][a.slug].setdefault("pr_heads", {}).update(heads)
+                    d2["topics"][a.slug]["queue_top"] = {"at": q["at"],
+                                                         "needs_you": [e["lead"] for e in q["needs_you"][:3]]}
             out({"artifact_url": t.get("artifact_url", ""), "writes": manifest, "pr_errors": errors})
         else:
             html = render(rows, t.get("title", a.slug), a.local)

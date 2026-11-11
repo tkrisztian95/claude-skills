@@ -39,13 +39,24 @@ right board is updated and drift is called out.
   [`assets/topic-page.html`](assets/topic-page.html). Its data lives in the
   artifact's `db`, which you write with the `ArtifactData` tool, so you update
   rows and never republish the page to change data. Collections: `topic`
-  (doc `main`), `prs`, `items` (the topic tree), `sessions`, `drift`, and
+  (doc `main`), `queue` (doc `main`), `prs`, `items` (the topic tree),
+  `sessions`, `drift`, and
   `parked` (older boards only; parked items now live in the tree).
+- **Queue.** Two cards at the top of the board, rebuilt by every refresh.
+  **Needs you, in suggested order:** a PR whose refresh failed; a blocked PR
+  (failing checks, changes requested, conflicts); open review threads; a PR
+  behind its base; a green draft to mark ready; an approved, clean PR to
+  merge (the user's call); open questions; open follow-ups and to-dos, oldest
+  first. Within a step, the PR lowest in its stack comes first. **Waiting on
+  others:** reviews on ready PRs (with the requested reviewers), running
+  checks and `waiting` items. Side topics that branched off are your own work
+  in another session, so they stay in the tree only. Session start
+  shows the top three "needs you" entries from the last refresh.
 - **Topic tree.** Everything that hangs off the topic: the root, one node per
   linked PR, review follow-ups from each PR's address-review ledger (under
   their PR), and stored items (`i1`, `i2`, ...) of kind `followup`, `branch`
-  (a side topic moved to its own session or topic), `parked`, `question` or
-  `todo`. Each item has a parent, a status (`open`, `done`, `moved`,
+  (a side topic moved to its own session or topic), `parked`, `question`,
+  `todo` or `waiting` (something someone else owes the topic). Each item has a parent, a status (`open`, `done`, `moved`,
   `parked`) and an optional link. Stored items live in
   `~/.claude/focus/<bucket>/<slug>/items.json`. The board shows the tree with
   done branches hidden until the viewer ticks "Show done items".
@@ -123,7 +134,7 @@ drift check below yourself for the rest of the session.
    address-review ledger (`~/.claude/review-ledger/<owner>/<repo>/pr-<N>.md`,
    or `$CLAUDE_REVIEW_LEDGER_DIR`). It writes one JSON file per row and prints
    them as `writes`.
-3. `ArtifactData` `list` on `topic`, `prs`, `items`, `sessions` and `drift` to get each existing
+3. `ArtifactData` `list` on `topic`, `queue`, `prs`, `items`, `sessions` and `drift` to get each existing
    document's `version`.
 4. One `batch`: `set` each row from its `file_path`, with `if_version` when the
    document already exists. Add a `delete` for each `prs` document whose PR is
@@ -214,6 +225,7 @@ skips on purpose so that quoting the rules adds nothing.
 | `↳ Follow-up [under <id>]: <title>` | the follow-up belongs to a specific item or PR node | the same, under that node |
 | `⑂ Branch: <title>` | a side topic moves to its own session or topic | a `branch` node |
 | `⏸ Parked: <subject>` | the user parks something | a `parked` node |
+| `⏳ Waiting: <who>: <what>` | the topic waits on someone else: a review, a mock, a ticket | a `waiting` node, listed under "Waiting on others" |
 | `✓ Done: <id>[, <id>...]` | a stored item is finished | sets those items to `done` |
 
 The prompt context lists the open items with their ids, so you can close or
