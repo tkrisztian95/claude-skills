@@ -559,6 +559,48 @@ class FirstPromptAutoJoin(FocusCase):
         self.assertNotIn("joined this topic automatically", c)
 
 
+class SharedCheckout(FocusCase):
+    def other_session(self, sid, worktree, minutes_ago, topic=None):
+        d = os.path.join(self.focus_dir, "work", "sessions")
+        os.makedirs(d, exist_ok=True)
+        last = focus.iso(focus.now() - focus.dt.timedelta(minutes=minutes_ago))
+        with open(os.path.join(d, sid + ".json"), "w") as f:
+            json.dump({"topic": topic, "worktree": worktree, "branch": "feat/x", "repo": "o/api", "last": last}, f)
+
+    def test_live_session_in_same_checkout_warns(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.other_session("other-111", r, minutes_ago=5, topic="t1")
+        out = self.hook(r, "session-start", sid="me")
+        self.assertIn("Another session is active in this checkout: other-11", self.ctx(out))
+        self.assertIn("git worktree add", self.ctx(out))
+        self.assertIn("another session", out["systemMessage"])
+
+    def test_untracked_session_is_warned_too(self):
+        r = self.repo(self.work, "api", "main")
+        self.other_session("other-111", r, minutes_ago=1)
+        self.assertIn("Another session is active", self.ctx(self.hook(r, "session-start", sid="me")))
+
+    def test_stale_other_worktree_or_same_session_do_not_warn(self):
+        r = self.repo(self.work, "api", "feat/x")
+        elsewhere = self.repo(self.work, "web", "feat/x")
+        self.other_session("stale-1", r, minutes_ago=120)
+        self.other_session("elsewhere-1", elsewhere, minutes_ago=1)
+        self.other_session("me", r, minutes_ago=1)
+        self.assertNotIn("Another session", self.ctx(self.hook(r, "session-start", sid="me")))
+
+    def test_live_minutes_is_configurable(self):
+        self.config({"buckets": [{"name": "work", "paths": [self.work]}], "live_minutes": 200})
+        r = self.repo(self.work, "api", "main")
+        self.other_session("old-1", r, minutes_ago=120)
+        self.assertIn("Another session", self.ctx(self.hook(r, "session-start", sid="me")))
+
+    def test_session_start_records_worktree_for_the_next_session(self):
+        r = self.repo(self.work, "api", "main")
+        self.hook(r, "session-start", sid="first")
+        self.assertIn("Another session", self.ctx(self.hook(r, "session-start", sid="second")))
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")
