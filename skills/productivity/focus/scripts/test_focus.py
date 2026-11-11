@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Tests for focus.py. Run: python3 -m unittest discover -s <this dir> -v
+
+Each test gets its own CLAUDE_FOCUS_DIR and throwaway git repos, and runs the
+script as a subprocess, the way the skill and the hooks run it.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "focus.py")
+ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
+HOOKS_JSON = os.path.join(ROOT, "hooks", "hooks.json")
+
+sys.path.insert(0, HERE)
+import focus  # noqa: E402
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-C", cwd, *args], check=True, capture_output=True)
+
+
+class FocusCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = os.path.realpath(self.tmp.name)
+        self.focus_dir = os.path.join(self.base, "focus")
+        self.work = os.path.join(self.base, "work")
+        self.personal = os.path.join(self.base, "personal")
+        os.makedirs(self.focus_dir)
+        self.config({"buckets": [{"name": "work", "paths": [self.work]},
+                                 {"name": "personal", "paths": [self.personal]}]})
+        self.env = dict(os.environ, CLAUDE_FOCUS_DIR=self.focus_dir,
+                        CLAUDE_REVIEW_LEDGER_DIR=os.path.join(self.base, "ledger"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def config(self, cfg):
+        with open(os.path.join(self.focus_dir, "config.json"), "w") as f:
+            json.dump(cfg, f)
+
+    def repo(self, bucket_dir, name, branch, owner="o"):
+        path = os.path.join(bucket_dir, name)
+        os.makedirs(path)
+        git(path, "init", "-q", "-b", branch)
+        git(path, "remote", "add", "origin", f"git@github.com:{owner}/{name}.git")
+        return path
+
+    def run_focus(self, cwd, *args, stdin=None, env=None):
+        r = subprocess.run([sys.executable, SCRIPT, *args], cwd=cwd, input=stdin, text=True,
+                           capture_output=True, env=env or self.env)
+        return r
+
+    def ok(self, cwd, *args):
+        r = self.run_focus(cwd, *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def hook(self, cwd, event, sid="s1", **extra):
+        payload = {"session_id": sid, "cwd": cwd, **extra}
+        r = self.run_focus(cwd, "hook", event, stdin=json.dumps(payload))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip() else None
+
+    def ctx(self, out):
+        return out["hookSpecificOutput"]["additionalContext"]
+
+
+class Buckets(FocusCase):
+    def test_longest_prefix_wins_and_default_fallback(self):
+        cfg = {"buckets": [{"name": "a", "paths": ["/x"]}, {"name": "b", "paths": ["/x/y"]}]}
+        self.assertEqual(focus.bucket_for("/x/y/z", cfg), "b")
+        self.assertEqual(focus.bucket_for("/x/q", cfg), "a")
+        self.assertEqual(focus.bucket_for("/xy", cfg), "default")
+
+    def test_work_and_personal_topics_stay_apart(self):
+        w = self.repo(self.work, "api", "feat/a")
+        p = self.repo(self.personal, "blog", "feat/b")
+        self.ok(w, "new", "billing", "--title", "Billing", "--goal", "g")
+        self.assertEqual([t["slug"] for t in self.ok(w, "list")["topics"]], ["billing"])
+        self.assertEqual(self.ok(p, "list"), {"bucket": "personal", "topics": []})
+
+
+class Matching(FocusCase):
+    def test_new_claims_feature_branch_but_not_default_branch(self):
+        feat = self.repo(self.work, "api", "feat/x")
+        main = self.repo(self.work, "web", "main")
+        self.assertEqual(self.ok(feat, "new", "t1", "--title", "T", "--goal", "g")["claimed_branch"], "o/api@feat/x")
+        self.assertIsNone(self.ok(main, "new", "t2", "--title", "T", "--goal", "g")["claimed_branch"])
+
+    def test_branch_match_binds_session(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "Topic one", "--goal", "ship it")
+        out = self.hook(r, "session-start", sid="abc")
+        self.assertIn('on topic "Topic one"', self.ctx(out))
+        self.assertIn("🎯 focus: Topic one", out["systemMessage"])
+        self.assertEqual(self.ok(r, "where", "--session", "abc")["match"], "session")
+
+    def test_conflict_when_two_topics_claim_a_branch(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "new", "t2", "--title", "B", "--goal", "g", "--no-branch")
+        out = self.ok(r, "add-branch", "t2")
+        self.assertEqual(out["also_claimed_by"], ["t1"])
+        where = self.ok(r, "where")
+        self.assertEqual((where["topic"], where["match"], where["candidates"]), (None, "conflict", ["t1", "t2"]))
+        hook = self.hook(r, "session-start")
+        self.assertIn("Do not guess", self.ctx(hook))
+
+    def test_same_repo_other_branch_lists_candidates(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        git(r, "checkout", "-q", "-b", "feat/y")
+        where = self.ok(r, "where")
+        self.assertEqual((where["match"], where["candidates"]), ("repo", ["t1"]))
+
+    def test_done_topic_releases_branch(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "status", "t1", "done")
+        self.assertIsNone(self.ok(r, "where")["topic"])
+
+    def test_join_and_leave(self):
+        r = self.repo(self.work, "api", "main")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "join", "t1", "--session", "s9")
+        self.assertEqual(self.ok(r, "where", "--session", "s9")["topic"], "t1")
+        self.ok(r, "leave", "--session", "s9")
+        self.assertIsNone(self.ok(r, "where", "--session", "s9")["topic"])
+
+    def test_bad_slug_and_duplicate_are_errors(self):
+        r = self.repo(self.work, "api", "main")
+        self.assertEqual(self.run_focus(r, "new", "Bad Slug", "--title", "x", "--goal", "g").returncode, 1)
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        res = self.run_focus(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("already exists", res.stderr)
+
+
+class PromptHook(FocusCase):
+    def test_untracked_prompt_hints_and_lists_topics(self):
+        r = self.repo(self.work, "api", "main")
+        self.ok(r, "new", "billing", "--title", "Billing", "--goal", "invoices")
+        out = self.hook(r, "prompt", prompt="fix the login page")
+        self.assertIn("not linked to a topic", self.ctx(out))
+        self.assertIn("billing: Billing", self.ctx(out))
+        self.assertIn("/focus join", out["systemMessage"])
+
+    def test_untracked_with_no_topics(self):
+        r = self.repo(self.work, "api", "main")
+        out = self.hook(r, "prompt", prompt="hello")
+        self.assertIn("No topics exist", self.ctx(out))
+
+    def test_tracked_prompt_has_drift_rule_and_other_topics(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g", "--in", "API", "--out", "UI")
+        self.ok(r, "new", "t2", "--title", "B", "--goal", "other work", "--no-branch")
+        c = self.ctx(self.hook(r, "prompt", prompt="next"))
+        self.assertIn("Drift check", c)
+        self.assertIn("In scope: API", c)
+        self.assertIn("Out of scope: UI", c)
+        self.assertIn("t2: B", c)
+
+    def test_hints_off_hides_status_line_but_keeps_context(self):
+        self.config({"buckets": [{"name": "work", "paths": [self.work]}], "hints": "off"})
+        r = self.repo(self.work, "api", "main")
+        out = self.hook(r, "prompt", prompt="x")
+        self.assertNotIn("systemMessage", out)
+        self.assertIn("[focus]", self.ctx(out))
+
+    def test_hints_start_shows_only_at_session_start(self):
+        self.config({"buckets": [{"name": "work", "paths": [self.work]}], "hints": "start"})
+        r = self.repo(self.work, "api", "main")
+        self.assertIn("systemMessage", self.hook(r, "session-start"))
+        self.assertNotIn("systemMessage", self.hook(r, "prompt", prompt="x"))
+
+    def test_nudge_after_many_prompts(self):
+        self.config({"buckets": [{"name": "work", "paths": [self.work]}], "nudge_after_prompts": 3})
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        outs = [self.hook(r, "prompt", prompt=f"p{i}") for i in range(3)]
+        self.assertNotIn("Suggest wrapping up", self.ctx(outs[1]))
+        self.assertIn("Suggest wrapping up", self.ctx(outs[2]))
+
+    def test_drift_counter_and_every_third_nudge(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g", "--session", "s1")
+        for _ in range(3):
+            self.ok(r, "drift", "--session", "s1")
+        self.assertIn("3 drift warnings", self.ctx(self.hook(r, "prompt", prompt="x")))
+
+    def test_focus_command_gets_only_session_id(self):
+        r = self.repo(self.work, "api", "main")
+        out = self.hook(r, "prompt", sid="zz", prompt="/focus new thing")
+        self.assertEqual(self.ctx(out), "[focus] session id: zz (pass it as --session).")
+
+
+class PostToolHook(FocusCase):
+    def test_unrelated_command_is_silent(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.assertIsNone(self.hook(r, "post-tool", tool_name="Bash", tool_input={"command": "ls -la"}))
+
+    def test_new_pr_in_tracked_session_asks_to_link(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        out = self.hook(r, "post-tool", tool_input={"command": "gh pr create --draft"},
+                        tool_response={"stdout": "https://github.com/o/api/pull/12\n"})
+        self.assertIn("o/api#12 is not linked", self.ctx(out))
+
+    def test_linked_pr_event_asks_for_board_update(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "add-pr", "t1", "https://github.com/o/api/pull/12")
+        out = self.hook(r, "post-tool", tool_input={"command": "git push origin feat/x"}, tool_response={})
+        self.assertIn("refresh the PR rows", self.ctx(out))
+
+    def test_new_branch_asks_to_claim(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        out = self.hook(r, "post-tool", tool_input={"command": "git checkout -b feat/y"}, tool_response={})
+        self.assertIn("add-branch t1 o/api@feat/y", self.ctx(out))
+
+    def test_untracked_pr_work_hints(self):
+        r = self.repo(self.work, "api", "main")
+        out = self.hook(r, "post-tool", tool_input={"command": "gh pr merge 3"}, tool_response={})
+        self.assertIn("untracked", self.ctx(out))
+
+
+class Failures(FocusCase):
+    def test_corrupt_registry_never_blocks(self):
+        r = self.repo(self.work, "api", "main")
+        os.makedirs(os.path.join(self.focus_dir, "work"))
+        with open(os.path.join(self.focus_dir, "work", "topics.json"), "w") as f:
+            f.write("{not json")
+        res = self.run_focus(r, "hook", "prompt", stdin=json.dumps({"session_id": "s", "cwd": r}))
+        self.assertEqual(res.returncode, 1)  # non-blocking error; 2 would block the prompt
+        self.assertIn("focus hook: cannot parse", res.stderr)
+
+    def test_bad_stdin_never_blocks(self):
+        res = self.run_focus(self.base, "hook", "session-start", stdin="nope")
+        self.assertEqual(res.returncode, 1)
+
+    def test_outside_git_works(self):
+        os.makedirs(self.work)
+        out = self.hook(self.work, "session-start")
+        self.assertIn("a folder outside git", self.ctx(out))
+
+
+class HooksJson(FocusCase):
+    def commands(self):
+        with open(HOOKS_JSON) as f:
+            hooks = json.load(f)["hooks"]
+        out = {}
+        for event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
+            out[event] = [h["command"] for e in hooks[event] for h in e["hooks"] if "focus.py" in h["command"]]
+            self.assertEqual(len(out[event]), 1, event)
+        return out
+
+    def shell(self, command, env_extra, stdin="{}"):
+        env = dict(self.env, CLAUDE_PLUGIN_ROOT=ROOT)
+        env.pop("TKRISZTIAN95_FOCUS", None)
+        env.update(env_extra)
+        return subprocess.run(["bash", "-c", command], input=stdin, text=True, capture_output=True, env=env,
+                              cwd=self.base)
+
+    def test_off_without_env_flag(self):
+        for cmds in self.commands().values():
+            r = self.shell(cmds[0], {})
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_on_with_env_flag(self):
+        cmd = self.commands()["SessionStart"][0]
+        r = self.shell(cmd, {"TKRISZTIAN95_FOCUS": "1"}, stdin=json.dumps({"session_id": "s", "cwd": self.base}))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("[focus]", r.stdout)
+
+    def test_missing_script_says_so(self):
+        cmd = self.commands()["UserPromptSubmit"][0]
+        r = self.shell(cmd, {"TKRISZTIAN95_FOCUS": "1", "CLAUDE_PLUGIN_ROOT": "/nowhere"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("focus hook: script not found", r.stderr)
+
+
+class Data(FocusCase):
+    def test_norm_pr(self):
+        self.assertEqual(focus.norm_pr("https://github.com/a/b/pull/7/files"), "a/b#7")
+        self.assertEqual(focus.norm_pr("a/b.c#7"), "a/b.c#7")
+        self.assertEqual(focus.pr_doc_id("a/b.c#7"), "a~b.c~7")
+        with self.assertRaises(focus.FocusError):
+            focus.norm_pr("#7")
+
+    def test_ledger_counts(self):
+        d = os.path.join(self.base, "ledger", "o", "api")
+        os.makedirs(d)
+        with open(os.path.join(d, "pr-5.md"), "w") as f:
+            f.write("# ledger\n<!--\n## PRRT_comment — ignored\n- Verdict: real\n-->\n"
+                    "## PRRT_1 — bot — a.py:1\n- Verdict: real — yes\n- Fix: abc1234 fix it\n"
+                    "- Posted: 2026-11-10T10:00Z, reply only\n"
+                    "## PRRT_2 — bot — a.py:2\n- Verdict: reviewer-wrong — guard\n"
+                    "## PRRT_3 — bot — a.py:3\n- Verdict: <real | not-reproducible>\n"
+                    "## PRRT_4 — bot — a.py:4\n- Verdict: real\n- Follow-up: https://x/1\n")
+        os.environ["CLAUDE_REVIEW_LEDGER_DIR"] = os.path.join(self.base, "ledger")
+        try:
+            c = focus.ledger_counts("o/api#5")
+        finally:
+            os.environ.pop("CLAUDE_REVIEW_LEDGER_DIR")
+        self.assertEqual(c, {"threads": 4, "probed": 3, "real": 2, "not_real": 1, "discuss": 0,
+                             "fixed": 1, "followup": 1, "posted": 1})
+        self.assertIsNone(focus.ledger_counts("o/api#6"))
+
+    def test_export_without_gh_and_render(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A </script> & B", "--goal", "g", "--session", "s1")
+        self.ok(r, "add-pr", "t1", "o/api#1", "o/web#2")
+        out = self.ok(r, "export", "t1", "--no-gh")
+        docs = {(w["collection"], w["doc_id"]) for w in out["writes"]}
+        self.assertEqual(docs, {("topic", "main"), ("prs", "o~api~1"), ("prs", "o~web~2"), ("sessions", "s1")})
+        self.assertEqual(set(out["pr_errors"]), {"o/api#1", "o/web#2"})
+        page = os.path.join(self.base, "page.html")
+        self.ok(r, "render", "t1", "--out", page, "--local", "--no-gh")
+        html = open(page).read()
+        self.assertIn("<title>A &lt;/script&gt; &amp; B</title>", html)
+        seed = html.split('<script type="application/json" id="seed">')[1].split("</script>")[0]
+        self.assertEqual(json.loads(seed.replace("<\\/", "</"))["topic"]["main"]["title"], "A </script> & B")
+        self.ok(r, "render", "t1", "--out", page)
+        self.assertIn('id="seed">{}</script>', open(page).read())
+
+
+if __name__ == "__main__":
+    unittest.main()

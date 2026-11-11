@@ -54,6 +54,8 @@ jobs:
           python-version: "3.x"
       - name: address-review hook tests
         run: python3 -m unittest discover -s skills/productivity/address-review/scripts -v
+      - name: focus registry and hook tests
+        run: python3 -m unittest discover -s skills/productivity/focus/scripts -v
       - name: pr-quiz resolver tests
         run: python3 -m unittest discover -s skills/productivity/pr-quiz/scripts -v
       - name: session-retro extractor tests

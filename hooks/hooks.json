@@ -41,6 +41,40 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook session-start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook prompt",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook post-tool",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

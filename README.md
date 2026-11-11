@@ -117,6 +117,7 @@ fails CI when a PR forgets. After the merge, installed users run
 | Skill | What it does |
 |-------|--------------|
 | [address-review](./skills/productivity/address-review/SKILL.md) | Address review feedback on your PR with evidence: probe each claim (reproduce it and try to disprove it), fix with red→green plus an inverse check, move pre-existing issues to a follow-up unless the PR needs the fix. Keeps a per-PR ledger; an optional PreToolUse hook blocks thread replies/resolves until the ledger holds the evidence. Shows every reply as one batch and posts only after you name the action. |
+| [focus](./skills/productivity/focus/SKILL.md) | Keep track of what you are working on: one private Claude artifact board per topic (a project or problem domain) with its goal, in/out of scope, every linked PR across repos (checks, review decision, open threads, address-review ledger progress), the sessions on it, parked side topics and a drift log. Topics are grouped into buckets by folder, so work and personal never mix. Sessions on a topic's branch join it and update its board; opt-in hooks (`TKRISZTIAN95_FOCUS=1`) give hints in untracked sessions and warn on every off-topic prompt. |
 | [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
 | [pr-quiz](./skills/productivity/pr-quiz/SKILL.md) | Check that you understand a PR before you mark it ready or approve it: a "3 truths and 1 lie" quiz on its behaviour, scope and risk, decisions, and verification, built from the diff, the PR body, the linked ticket, the review threads and the session's decisions. A read-only subagent verifies every statement before you see it; the reveal shows the evidence, and a miss brings a harder round. A per-repo gate (off / soft / hard, with rules on size, paths and labels) offers or requires it; results go to a local log that `session-retro` reads. Never posted. |
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | How to leave PR review comments and follow through: shows findings and draft comments for approval before posting anything (drafts only from findings `self-review` re-checked at confidence 80 or more), attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
@@ -234,6 +235,38 @@ from `hooks/hooks.json` into its own `settings.json`. To check that it is
 live, look for it in `/hooks`. Then, in a repo with `PR_QUIZ_MODE=hard`, ask
 Claude to run `gh pr ready` on an unquizzed draft PR: it must be blocked.
 
+### Focus hints (opt-in)
+
+The hook side of the `focus` skill: three hooks that keep each session tied to
+its topic board.
+
+- **`SessionStart`** names the session's topic and board, or says the session
+  is untracked and lists the bucket's topics.
+- **`UserPromptSubmit`** restates the topic's goal and scope on every prompt,
+  so Claude can warn when a request drifts off-topic, and suggests a fresh
+  session after many prompts or drifts. In an untracked session it asks Claude
+  to suggest `/focus join` or `/focus new`.
+- **`PostToolUse`** (Bash) reacts to `gh pr create|merge|ready|review|comment`,
+  `git push`, thread replies and new branches: it asks to link a new PR or
+  branch to the topic, or to refresh the board.
+
+How much shows depends on `hints` in `~/.claude/focus/config.json`: `all`
+(default) shows a status line on every prompt, `start` only at session start,
+and `off` shows nothing and only adds context.
+
+It is off by default. **Enable** it with `TKRISZTIAN95_FOCUS=1` in `env` of
+`~/.claude/settings.json` (or a project's `.claude/settings.local.json`), then
+start a new session. It needs `python3` and `git`.
+
+**Failure.** The hooks never block. A broken config or registry shows
+`focus hook: <reason>, hints are OFF for this call`. A missing script shows
+`focus hook: script not found at <path>, hints are OFF`.
+
+The hooks ship in [`hooks/hooks.json`](./hooks/hooks.json) and run
+[`skills/productivity/focus/scripts/focus.py`](./skills/productivity/focus/scripts/focus.py).
+A `link-skills.sh` symlink install must copy the three focus entries into its
+own `settings.json`, as for the gates above.
+
 ## Recommended companions
 
 These pair well with this plugin, but are not bundled with it.
@@ -254,7 +287,7 @@ These pair well with this plugin, but are not bundled with it.
 .claude-plugin/plugin.json   # plugin manifest — lists every shipped skill
 .claude-plugin/marketplace.json # one-plugin marketplace pointing at this repo
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
-hooks/hooks.json              # plugin hooks (the opt-in consent gate)
+hooks/hooks.json              # plugin hooks (consent gate, pr-quiz gate, focus hints)
 docs/usage.md                 # usage guide: entry points, PR lifecycle, hooks, cheat sheet
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
 scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)

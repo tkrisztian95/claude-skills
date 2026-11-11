@@ -1,0 +1,9 @@
+{
+  "buckets": [
+    { "name": "work", "paths": ["~/code/work"] },
+    { "name": "personal", "paths": ["~/code/personal"] }
+  ],
+  "hints": "all",
+  "nudge_after_prompts": 40,
+  "stale_hours": 24
+}

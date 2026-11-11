@@ -1,0 +1,413 @@
+<title>{{TOPIC_TITLE}}</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Layout: a work board read top-down: topic and goal, a summary line,
+     scope, then PR strips grouped by repo, then sessions and side topics. */
+  :root {
+    --bg: #f4f6f8;
+    --surface: #ffffff;
+    --fg: #17212b;
+    --muted: #5a6573;
+    --line: #dde2e8;
+    --accent: #0e6b73;
+    --accent-soft: #e3f1f2;
+    --ok: #1d7446;
+    --ok-soft: #e4f3ea;
+    --warn: #9a6200;
+    --warn-soft: #fbf0db;
+    --bad: #b3261e;
+    --bad-soft: #fbe5e3;
+    --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11161b; --surface: #182029; --fg: #e4e9ef; --muted: #96a2b0; --line: #29323d;
+      --accent: #5cb8c0; --accent-soft: #163236; --ok: #57c48a; --ok-soft: #15301f;
+      --warn: #e2a93e; --warn-soft: #33270f; --bad: #f2776c; --bad-soft: #3a1a17;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #11161b; --surface: #182029; --fg: #e4e9ef; --muted: #96a2b0; --line: #29323d;
+    --accent: #5cb8c0; --accent-soft: #163236; --ok: #57c48a; --ok-soft: #15301f;
+    --warn: #e2a93e; --warn-soft: #33270f; --bad: #f2776c; --bad-soft: #3a1a17;
+    color-scheme: dark;
+  }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--font-body); }
+  .wrap {
+    max-width: 1080px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 28px 48px;
+    display: grid; gap: 28px;
+  }
+  h1, h2 { margin: 0; text-wrap: balance; }
+  h1 { font-size: 1.9rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+  h2 { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  .mono { font-family: var(--font-mono); font-size: 0.86em; }
+  .muted { color: var(--muted); }
+  section { display: grid; gap: 12px; min-width: 0; }
+
+  header { display: grid; gap: 10px; }
+  .eyebrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); font-size: 0.85rem; }
+  .goal { max-width: 68ch; font-size: 1.05rem; margin: 0; }
+  .meta { font-size: 0.85rem; color: var(--muted); }
+
+  .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+          font-size: 0.75rem; font-weight: 500; line-height: 1.6; white-space: nowrap;
+          background: var(--accent-soft); color: var(--accent); }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .pill.plain { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+
+  .summary { display: flex; flex-wrap: wrap; gap: 8px 28px; padding-block: 12px;
+             border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .stat { display: grid; }
+  .stat b { font-size: 1.4rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 0.8rem; color: var(--muted); }
+  .stat.alert b { color: var(--bad); }
+  .stat.caution b { color: var(--warn); }
+
+  .scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .scope ul { margin: 0; padding-left: 1.1em; display: grid; gap: 2px; }
+  .scope h3 { margin: 0 0 4px; font-size: 0.9rem; font-weight: 600; }
+
+  .repo { display: grid; gap: 8px; }
+  .repo-name { font-family: var(--font-mono); font-size: 0.85rem; color: var(--muted); }
+  .strip { display: grid; grid-template-columns: 6px 1fr; background: var(--surface);
+           border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .strip .rail { background: var(--accent); }
+  .strip.ok .rail { background: var(--ok); }
+  .strip.warn .rail { background: var(--warn); }
+  .strip.bad .rail { background: var(--bad); }
+  .strip.done .rail { background: var(--line); }
+  .strip-body { padding: 10px 14px; display: grid; gap: 8px; min-width: 0; }
+  .strip-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  .strip-head a { font-weight: 500; text-decoration: none; color: var(--fg); overflow-wrap: anywhere; }
+  .strip-head a:hover { text-decoration: underline; }
+  .strip-head .num { font-family: var(--font-mono); color: var(--muted); }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ledger { display: grid; gap: 4px; font-size: 0.82rem; color: var(--muted); }
+  .meter { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); max-width: 360px; }
+  .meter i { display: block; height: 100%; }
+  .meter .m-posted { background: var(--ok); }
+  .meter .m-fixed { background: var(--accent); }
+  .meter .m-probed { background: var(--warn); }
+  .strip-foot { font-size: 0.78rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .error { color: var(--bad); font-size: 0.85rem; }
+
+  .lower { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-weight: 500; color: var(--muted); font-size: 0.78rem; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .log li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .log .when { font-size: 0.78rem; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 0.9rem; margin: 0; }
+  .notice { padding: 10px 14px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 0.9rem; }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow"><span id="bucket">Topic board</span><span id="status" class="pill plain">loading</span></div>
+    <h1 id="title">{{TOPIC_TITLE}}</h1>
+    <p id="goal" class="goal muted">The goal, scope and PRs for this topic appear here once the board data loads.</p>
+    <div id="meta" class="meta"></div>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <div class="summary" id="summary" aria-label="Summary"></div>
+
+  <section aria-labelledby="scope-h">
+    <h2 id="scope-h">Scope</h2>
+    <div class="scope">
+      <div><h3>In scope</h3><ul id="scope-in"></ul></div>
+      <div><h3>Out of scope</h3><ul id="scope-out"></ul></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="prs-h">
+    <h2 id="prs-h">Pull requests</h2>
+    <div id="prs"><p class="empty">No PRs linked yet. In a session on this topic, run <span class="mono">/focus add-pr &lt;url&gt;</span>, or open one and Claude offers to link it.</p></div>
+  </section>
+
+  <div class="lower">
+    <section aria-labelledby="sessions-h">
+      <h2 id="sessions-h">Sessions</h2>
+      <div id="sessions"><p class="empty">Sessions that join this topic show up here with their repo, branch and drift count.</p></div>
+    </section>
+    <section aria-labelledby="parked-h">
+      <h2 id="parked-h">Parked</h2>
+      <ul class="log" id="parked"></ul>
+      <h2 id="drift-h">Drift log</h2>
+      <ul class="log" id="drift"></ul>
+    </section>
+  </div>
+</div>
+
+<script type="application/json" id="seed">{{SEED_JSON}}</script>
+<script>
+(function () {
+  "use strict";
+  var state = { topic: null, prs: [], sessions: [], parked: [], drift: [] };
+  var STALE_H = 24;
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function ago(s) {
+    var t = Date.parse(s || "");
+    if (isNaN(t)) return "";
+    var m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return m + " min ago";
+    var h = Math.round(m / 60);
+    if (h < 48) return h + " h ago";
+    return Math.round(h / 24) + " days ago";
+  }
+  function hoursSince(s) {
+    var t = Date.parse(s || "");
+    return isNaN(t) ? Infinity : (Date.now() - t) / 3600000;
+  }
+  function pill(text, kind) { return el("span", "pill " + (kind || ""), text); }
+  function byTime(field) {
+    return function (a, b) { return String(b[field] || "").localeCompare(String(a[field] || "")); };
+  }
+  function mapToList(m) {
+    return Object.keys(m || {}).map(function (k) { var o = Object.assign({}, m[k]); o._id = k; return o; });
+  }
+
+  function prKind(p) {
+    if (p.error) return "warn";
+    if (p.state === "MERGED" || p.state === "CLOSED") return "done";
+    if (p.checks === "FAILURE" || p.checks === "ERROR" || p.review === "CHANGES_REQUESTED" || p.merge_state === "DIRTY") return "bad";
+    if (p.threads_open > 0 || p.checks === "PENDING" || p.checks === "EXPECTED") return "warn";
+    return "ok";
+  }
+
+  function renderHeader() {
+    var t = state.topic;
+    document.getElementById("bucket").textContent = t ? "Topic board · " + (t.bucket || "default") + " bucket" : "Topic board";
+    var st = document.getElementById("status");
+    st.textContent = t ? (t.status || "active") : "loading";
+    st.className = "pill " + (!t ? "plain" : t.status === "done" ? "plain" : t.status === "parked" ? "warn" : "ok");
+    if (!t) return;
+    document.getElementById("title").textContent = t.title || t.slug;
+    var g = document.getElementById("goal");
+    g.textContent = t.goal || "No goal written yet. Run /focus edit to add one.";
+    g.className = "goal" + (t.goal ? "" : " muted");
+    var bits = [];
+    if (t.slug) bits.push("slug " + t.slug);
+    if (t.branches && t.branches.length) bits.push(t.branches.length + " branch" + (t.branches.length > 1 ? "es" : ""));
+    if (t.updated) bits.push("board updated " + ago(t.updated));
+    document.getElementById("meta").textContent = bits.join(" · ");
+    if (document.title !== (t.title || document.title)) document.title = t.title;
+  }
+
+  function renderScope() {
+    var t = state.topic || {};
+    [["scope-in", t.scope_in, "Nothing listed. Add with /focus edit --in."],
+     ["scope-out", t.scope_out, "Nothing listed. Add with /focus edit --out."]].forEach(function (x) {
+      var ul = document.getElementById(x[0]);
+      clear(ul);
+      (x[1] && x[1].length ? x[1] : [null]).forEach(function (s) {
+        ul.appendChild(el("li", s ? "" : "muted", s || x[2]));
+      });
+    });
+  }
+
+  function renderSummary() {
+    var box = document.getElementById("summary");
+    clear(box);
+    var open = state.prs.filter(function (p) { return p.state === "OPEN" || p.state === "DRAFT"; });
+    var failing = open.filter(function (p) { return p.checks === "FAILURE" || p.checks === "ERROR"; }).length;
+    var threads = open.reduce(function (n, p) { return n + (p.threads_open || 0); }, 0);
+    var drift = state.sessions.reduce(function (n, s) { return n + (s.drift || 0); }, 0);
+    [[open.length, "open PRs", ""],
+     [failing, "failing checks", failing ? "alert" : ""],
+     [threads, "unresolved threads", threads ? "caution" : ""],
+     [state.parked.length, "parked topics", ""],
+     [drift, "drift warnings", drift ? "caution" : ""]].forEach(function (s) {
+      var d = el("div", "stat " + s[2]);
+      d.appendChild(el("b", "", String(s[0])));
+      d.appendChild(el("span", "", s[1]));
+      box.appendChild(d);
+    });
+  }
+
+  function ledgerBlock(l) {
+    var wrap = el("div", "ledger");
+    var total = l.threads || 0;
+    var meter = el("div", "meter");
+    meter.setAttribute("role", "img");
+    meter.setAttribute("aria-label", "Review ledger progress");
+    function seg(n, cls) { if (!total || !n) return; var i = el("i", cls); i.style.width = (100 * n / total) + "%"; meter.appendChild(i); }
+    var posted = Math.min(l.posted || 0, total);
+    var fixed = Math.max(0, Math.min((l.fixed || 0) + (l.followup || 0) + (l.not_real || 0), total) - posted);
+    var probed = Math.max(0, Math.min(l.probed || 0, total) - posted - fixed);
+    seg(posted, "m-posted"); seg(fixed, "m-fixed"); seg(probed, "m-probed");
+    wrap.appendChild(meter);
+    var parts = [total + " thread" + (total === 1 ? "" : "s") + " in ledger", (l.probed || 0) + " probed",
+                 (l.fixed || 0) + " fixed", (l.followup || 0) + " follow-up", (l.posted || 0) + " replied"];
+    if (l.discuss) parts.push(l.discuss + " need discussion");
+    wrap.appendChild(el("div", "", parts.join(" · ")));
+    return wrap;
+  }
+
+  function renderPRs() {
+    var box = document.getElementById("prs");
+    if (!state.prs.length) return;
+    clear(box);
+    var groups = {};
+    state.prs.forEach(function (p) { (groups[p.repo || "unknown"] = groups[p.repo || "unknown"] || []).push(p); });
+    Object.keys(groups).sort().forEach(function (repo) {
+      var g = el("div", "repo");
+      g.appendChild(el("div", "repo-name", repo));
+      groups[repo].sort(function (a, b) { return (b.number || 0) - (a.number || 0); }).forEach(function (p) {
+        var s = el("article", "strip " + prKind(p));
+        s.appendChild(el("div", "rail"));
+        var body = el("div", "strip-body");
+        var head = el("div", "strip-head");
+        head.appendChild(el("span", "num", "#" + (p.number || (p.pr || "").split("#")[1] || "?")));
+        var a = el("a", "", p.title || p.pr);
+        a.href = p.url || ("https://github.com/" + (p.pr || "").replace("#", "/pull/"));
+        a.target = "_blank"; a.rel = "noopener";
+        head.appendChild(a);
+        body.appendChild(head);
+        if (p.error) {
+          body.appendChild(el("div", "error", "Could not refresh: " + p.error));
+        } else {
+          var pills = el("div", "pills");
+          var stateKind = { OPEN: "", DRAFT: "plain", MERGED: "ok", CLOSED: "plain" }[p.state] || "plain";
+          pills.appendChild(pill((p.state || "unknown").toLowerCase(), stateKind));
+          var ck = { SUCCESS: ["checks pass", "ok"], FAILURE: ["checks fail", "bad"], ERROR: ["checks error", "bad"],
+                     PENDING: ["checks running", "warn"], EXPECTED: ["checks waiting", "warn"], NONE: ["no checks", "plain"] }[p.checks] || ["checks " + p.checks, "plain"];
+          pills.appendChild(pill(ck[0], ck[1]));
+          var rv = { APPROVED: ["approved", "ok"], CHANGES_REQUESTED: ["changes requested", "bad"], REVIEW_REQUIRED: ["review needed", "warn"] }[p.review];
+          if (rv) pills.appendChild(pill(rv[0], rv[1]));
+          if (p.threads_total) pills.appendChild(pill(p.threads_open + "/" + p.threads_total + " threads open", p.threads_open ? "warn" : "ok"));
+          if (p.merge_state === "DIRTY") pills.appendChild(pill("conflicts", "bad"));
+          if (p.merge_state === "BEHIND") pills.appendChild(pill("behind base", "warn"));
+          body.appendChild(pills);
+        }
+        if (p.ledger) body.appendChild(ledgerBlock(p.ledger));
+        var foot = el("div", "strip-foot");
+        if (p.head) foot.appendChild(el("span", "mono", p.head + " → " + (p.base || "?")));
+        var stale = hoursSince(p.refreshed) > STALE_H;
+        var fr = el("span", "", p.refreshed ? "refreshed " + ago(p.refreshed) : "never refreshed");
+        foot.appendChild(fr);
+        if (stale) foot.appendChild(pill("stale, run /focus", "warn"));
+        body.appendChild(foot);
+        s.appendChild(body);
+        g.appendChild(s);
+      });
+      box.appendChild(g);
+    });
+  }
+
+  function renderSessions() {
+    var box = document.getElementById("sessions");
+    if (!state.sessions.length) return;
+    clear(box);
+    var wrap = el("div", "table-wrap");
+    var table = el("table");
+    var thead = el("thead"); var hr = el("tr");
+    ["Session", "Repo @ branch", "Prompts", "Drift", "Last seen"].forEach(function (h) { hr.appendChild(el("th", "", h)); });
+    thead.appendChild(hr); table.appendChild(thead);
+    var tb = el("tbody");
+    state.sessions.slice().sort(byTime("last")).forEach(function (s) {
+      var tr = el("tr");
+      tr.appendChild(el("td", "mono", s.session || s._id.slice(0, 8)));
+      tr.appendChild(el("td", "mono", (s.repo || "?") + (s.branch ? " @ " + s.branch : "")));
+      tr.appendChild(el("td", "num", String(s.prompts || 0)));
+      tr.appendChild(el("td", "num", String(s.drift || 0)));
+      tr.appendChild(el("td", "", ago(s.last)));
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb); wrap.appendChild(table); box.appendChild(wrap);
+  }
+
+  function renderLog(id, rows, empty, line) {
+    var ul = document.getElementById(id);
+    clear(ul);
+    if (!rows.length) { ul.appendChild(el("li", "empty", empty)); return; }
+    rows.slice().sort(byTime("at")).slice(0, 30).forEach(function (r) {
+      var li = el("li");
+      li.appendChild(el("span", "", line(r)));
+      li.appendChild(el("span", "when", ago(r.at) + (r.session ? " · session " + String(r.session).slice(0, 8) : "")));
+      ul.appendChild(li);
+    });
+  }
+
+  function render() {
+    renderHeader(); renderSummary(); renderScope(); renderPRs(); renderSessions();
+    renderLog("parked", state.parked, "Nothing parked. Side topics you set aside with /focus park land here.",
+      function (r) { return r.subject + (r.note ? ": " + r.note : ""); });
+    renderLog("drift", state.drift, "No drift warnings yet.",
+      function (r) { return (r.subject || "Off-topic request") + (r.choice ? " → " + r.choice : ""); });
+  }
+
+  function notice(text) {
+    var n = document.getElementById("notice");
+    n.textContent = text; n.hidden = !text;
+  }
+
+  // Seed: a snapshot embedded by `focus.py render --local` (no db needed).
+  var seed = {};
+  try { seed = JSON.parse(document.getElementById("seed").textContent || "{}"); } catch (e) { seed = {}; }
+  var seeded = !!(seed && seed.topic);
+  if (seeded) {
+    state.topic = (seed.topic || {}).main || null;
+    state.prs = mapToList(seed.prs);
+    state.sessions = mapToList(seed.sessions);
+    state.parked = mapToList(seed.parked);
+    state.drift = mapToList(seed.drift);
+    notice("Local snapshot. Ask Claude to run /focus to rebuild it with fresh data.");
+  }
+  render();
+
+  var loaded = false;
+  var timer = setTimeout(function () {
+    if (!loaded && !seeded) notice("Can't reach the board data. Reload the page; if it stays empty, run /focus in a session on this topic.");
+  }, 10000);
+
+  if (!window.claude || typeof window.claude.use !== "function") return;
+  window.claude.use("db").then(function (db) {
+    if (!db) {
+      if (!seeded) { clearTimeout(timer); notice("Board data is not available in this view. Open the page on claude.ai."); }
+      return;
+    }
+    function onErr(e) {
+      clearTimeout(timer);
+      if (e && e.code === "revoked") return notice("Board data is no longer available in this view.");
+      notice("Board data failed to load (" + (e && e.code || "unknown") + "). Reload the page to try again.");
+    }
+    function list(snap) {
+      return snap.docs.filter(function (d) { return d.exists; }).map(function (d) {
+        var o = Object.assign({}, d.data()); o._id = d.id; return o;
+      });
+    }
+    function done() { if (!loaded) { loaded = true; clearTimeout(timer); if (!seeded) notice(""); } }
+    db.doc("topic/main").onSnapshot(function (d) {
+      if (d.exists) { state.topic = d.data(); done(); render(); }
+    }, onErr);
+    ["prs", "sessions", "parked", "drift"].forEach(function (c) {
+      db.collection(c).onSnapshot(function (snap) { state[c] = list(snap); done(); render(); }, onErr);
+    });
+  }, function () { /* no viewer: keep the seed or the empty state */ });
+})();
+</script>

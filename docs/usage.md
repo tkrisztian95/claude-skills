@@ -49,6 +49,7 @@ flowchart LR
   quiz --> ready["you mark ready"]
 
   Q -->|"review feedback landed"| addr["/address-review"]
+  Q -->|"lost track, many PRs or sessions"| focus["/focus<br/>one board per topic"]
 
   Q -->|"reviewing someone else's PR"| prrev["/pr-review<br/>shows findings first"]
   prrev -->|"quiz gate, before an approve"| quizrev["/pr-quiz N review"]
@@ -193,7 +194,7 @@ Two transitions need more words:
 
 Three lanes: the commands you type, the skills Claude reaches for on its own
 (by their description, or because another skill calls them), and the hooks
-that block a tool call.
+that block a tool call or, for the focus hints, add context to it.
 
 ```mermaid
 flowchart LR
@@ -203,6 +204,7 @@ flowchart LR
     ship["/ship-stack<br/>personal, not shipped"]
     wrap["/wrap"]
     retro["/session-retro"]
+    focusc["/focus"]
   end
 
   subgraph CLAUDE["Claude invokes"]
@@ -224,6 +226,7 @@ flowchart LR
     consent{{"consent gate<br/>outward actions"}}
     quizgate{{"pr-quiz gate<br/>ready, approve"}}
     replygate{{"review-reply gate<br/>thread replies"}}
+    focushints{{"focus hints<br/>topic, drift, PR events"}}
   end
 
   ship --> openpr
@@ -246,6 +249,8 @@ flowchart LR
   quiz -->|"writes"| qlog
 
   addr ==>|"registers on invoke"| replygate
+  focusc -.->|"done: hands off"| wrap
+  focushints -.->|"asks for a board refresh"| focusc
   addr -.->|"replies, resolves"| consent
   qlog -.->|"pass or skip read"| quizgate
   qcfg -.->|"mode read"| quizgate
@@ -298,6 +303,8 @@ The calls, with their source:
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
 | `session-retro` | quiz log | pass rate, skips, ready or approve with no quiz | `session-retro` section 1 |
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
+| `focus` | `wrap` | `/focus done` runs `wrap` first, if installed | `focus` "Other commands" |
+| `focus` | review ledger | reads each linked PR's `address-review` ledger for the board's progress bar | `focus` "/focus (no arguments)" |
 | `sonar-gate` | none | not a skill call: it offers to write `.claude/sonar.md`, or tells you to run `/tkrisztian95-skills-setup` | `sonar-gate` "Configuration" |
 
 ### The hooks
@@ -308,7 +315,9 @@ The calls, with their source:
 | **pr-quiz gate** (`scripts/pr-quiz-gate.py`) | `gh pr ready` and approving reviews (CLI, GraphQL, REST, GitHub MCP tools), when the resolver says the PR's mode is hard and the quiz is not satisfied: no pass on the current head commit, and no logged skip where skips are allowed | always registered with the plugin. It does real work only when `PR_QUIZ_MODE=hard`, or when `~/.claude/pr-quiz.json` or `<repo>/.claude/pr-quiz.json` contains the text "hard" (the key name `allow_skip_in_hard` counts). Otherwise it exits without a `gh` call. | Fails open with the notice `pr-quiz gate: <reason>, gate is OFF for this call`. Never blocks on its own error. |
 | **Review-reply gate** (`address-review/scripts/review-reply-gate.py`) | replying to or resolving a review thread until its ledger record holds the evidence; also the REST `/replies` route and `addPullRequestReviewComment(inReplyTo)`. It does not see GitHub MCP tools or top-level PR comments. | invoking `address-review` (a skill hook, on for the rest of the session); optionally always-on through `~/.claude/settings.json` | Fails open without a notice: a missing script or unreadable input allows the call. Run `/hooks` to see whether it is registered. |
 
-The consent and pr-quiz gates ship in `hooks/hooks.json` and load only with the
+| **Focus hints** (`focus/scripts/focus.py hook`) | nothing: `SessionStart`, `UserPromptSubmit` and `PostToolUse` (Bash) add context and a status line. They name the session's topic and board, restate its scope for the drift check, hint in untracked sessions, and ask to link new PRs and branches or refresh the board | `TKRISZTIAN95_FOCUS=1`, like the consent gate. `hints` in `~/.claude/focus/config.json` sets how much shows: `all`, `start` or `off` | Never blocks. Shows `focus hook: <reason>, hints are OFF for this call`, or `focus hook: script not found at <path>, hints are OFF`. |
+
+The consent and pr-quiz gates and the focus hints ship in `hooks/hooks.json` and load only with the
 plugin. A `link-skills.sh --all` install must copy them into its own
 `settings.json`, as the [README hooks section](../README.md#hooks) shows. The
 review-reply gate is part of the skill, so it works for both installs.
@@ -329,6 +338,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "review this PR" | `pr-review` | posting before you see it, comments without attribution, comments drafted from unchecked findings, threads nobody follows | none; needs `gh` |
 | "self review", "review my PR but don't comment", "/self-review 123 all" | `self-review` | asking humans to review an unreviewed PR, false positives that a second agent would refute | none; needs `gh`. `all` adds findings at confidence 50–79 |
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
+| "/focus", "what am I working on", "I lost track" | `focus` | losing the thread across sessions, repos and PRs; drifting off-topic in one session | `~/.claude/focus/config.json` (buckets by folder, hint level), or `CLAUDE_FOCUS_DIR`; `TKRISZTIAN95_FOCUS=1` for the hooks |
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks | none |
 | "ship it", "it's merged, clean up" | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |
