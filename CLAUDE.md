@@ -75,3 +75,7 @@ When asked how something could, should or would be done, answer with a plan
 stop. Create no branches, files, PRs or other outward actions until approved,
 even if the same message also asks to build. A direct "do it" / "build X" is
 not a how-question.
+
+The same goes for "what now?", "what's next?" or "merged, what now?": list the
+next steps and stop. Don't pull, clean up, update or install anything until one
+is picked.

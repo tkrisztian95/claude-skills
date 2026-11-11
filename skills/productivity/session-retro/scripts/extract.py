@@ -68,11 +68,20 @@ EXPLICIT = re.compile(
 # wants a plan, not a build. Anything Claude builds or sends before the user
 # answers is acting on a question.
 HOW_Q = re.compile(r"\bhow\s+(could|should|would|can|do|might)\s+(we|i|you|this|that|it)\b", re.IGNORECASE)
+# A question about next steps: "what now?", "what's next?", "merged, what now?".
+# The user wants the list of options, not for Claude to start on them.
+NEXT_Q = re.compile(
+    r"\bwhat(?:'s|\s+is|\s+are)?\s+(?:now|next)\b|\bnow\s+what\b"
+    r"|\bwhat\s+(?:should|do|can)\s+(?:i|we)\s+do\s+(?:now|next)\b|\bnext\s+steps?\s*\?",
+    re.IGNORECASE)
 # The same message also says to go ahead, so acting at once is fine.
 GO_AHEAD = re.compile(r"\b(go ahead|do it|just do|proceed|ship it|start (building|on it))\b", re.IGNORECASE)
 # Tools that change files or branches on the user's machine.
 BUILD_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "EnterWorktree"}
-BUILD_BASH = re.compile(r"\bgit\s+(worktree\s+add|checkout\s+-[bB]|switch\s+-[cC])\b")
+BUILD_BASH = re.compile(
+    r"\bgit\s+(?:-C\s+\S+\s+)?(?:worktree\s+(?:add|remove)|checkout\s+-[bB]|switch\s+-[cC]|pull|merge|rebase"
+    r"|reset\s+--hard|branch\s+-[dD]|stash\s+(?:drop|pop|clear))\b"
+    r"|\bclaude\s+plugin\s+(?:install|update|uninstall|marketplace\s+(?:add|update|remove))\b")
 # Writes that are part of showing a plan, not building: plan files and scratch.
 PLAN_PATHS = re.compile(r"/\.claude/plans/|/scratchpad/|^/(private/)?tmp/")
 # Tools that put a plan or a question in front of the user.
@@ -419,8 +428,9 @@ def scan(path, cutoff, tz):
                     )
                     if queued:
                         current["queued"] = True
-                    if HOW_Q.search(own):
-                        current.update(how_q=True, go_ahead=bool(GO_AHEAD.search(own)),
+                    kind = "how" if HOW_Q.search(own) else "next" if NEXT_Q.search(own) else None
+                    if kind:
+                        current.update(how_q=True, q_kind=kind, go_ahead=bool(GO_AHEAD.search(own)),
                                        acted_before_plan=[], asked_first=False, gated=False)
                     s["human"].append(current)
                 else:
@@ -536,11 +546,12 @@ def build_stats(sessions, cutoff, args, quiz_log=None):
                                for m in implicit[:15]]),
         how_questions=dict(
             count=len(how_q), acted_before_plan=len(acted),
+            by_kind=dict(Counter(m.get("q_kind", "how") for m in how_q)),
             acted_pct=pct(len(acted), len(how_q)),
             asked_first=sum(1 for m in how_q if m["asked_first"]),
             go_ahead_in_same_message=sum(1 for m in how_q if m["go_ahead"]),
             caught_next_message=sum(1 for _, _, nxt in acted if CAUGHT.search(nxt)),
-            examples=[dict(ts=m["ts"], title=s["title"], text=m["text"][:120],
+            examples=[dict(ts=m["ts"], title=s["title"], kind=m.get("q_kind", "how"), text=m["text"][:120],
                            actions=Counter(m["acted_before_plan"]).most_common(5),
                            next_text=nxt[:120], caught=bool(CAUGHT.search(nxt)))
                       for s, m, nxt in acted[:15]]),

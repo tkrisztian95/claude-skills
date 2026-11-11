@@ -4,8 +4,8 @@ description: >-
   Run a retrospective on your own recent Claude Code sessions (default: the last
   10 days). Reads the local transcripts in ~/.claude/projects, extracts what you
   typed, how fast you approved, which outward actions (reviews, comments,
-  merges, tickets, messages) ran on implicit consent, "how could we …"
-  questions Claude answered by building instead of planning, your decisions,
+  merges, tickets, messages) ran on implicit consent, "how could we …" and
+  "what now?" questions Claude answered by acting instead of planning, your decisions,
   interrupts, denials and compactions. Then it scores your interactions 1–5 on
   an 8-dimension rubric with evidence, finds what slipped (open PRs, stale
   follow-ups, unverified merges), lists learnings, and proposes concrete fixes
@@ -58,7 +58,8 @@ The script is read-only and uses only the standard library. It writes:
   with `reply_s` (seconds after Claude's last message), `prev_words` (length of
   that message), `answered_ask`, and `outward_high` / `outward_low` (actions
   Claude took next). `queued: true` marks a message typed while Claude was
-  still working. A message that asks "how could/should we …" has `how_q: true`
+  still working. A message that asks "how could/should we …" or "what now / what's next" has
+  `how_q: true`, `q_kind` (`how` or `next`)
   and `acted_before_plan`: the files, branches, worktrees and outward actions
   Claude made before it showed a plan or asked. The corpus also holds
   AskUserQuestion answers, denials, interrupts, compactions, PR links and

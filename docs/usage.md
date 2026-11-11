@@ -91,7 +91,9 @@ Notes on the branches:
   a pass on the current head commit.
 - **New ticket.** The "plan first" step is the optional plan-first rule that
   `/tkrisztian95-skills-setup` offers for `~/.claude/CLAUDE.md`. It is a rule,
-  not a skill. Without it, ask for a plan yourself.
+  not a skill. It also makes "what now?" / "what's next?" return the list of
+  next steps instead of Claude starting on them. Without it, ask for a plan
+  yourself.
 - **Reviewing someone else's PR.** `pr-review` gets findings (through
   `self-review`, which re-checks each one and scores its confidence), drafts
   comments only from re-checked findings at confidence 80 or more, shows them,

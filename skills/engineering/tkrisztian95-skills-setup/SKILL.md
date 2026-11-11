@@ -210,7 +210,8 @@ explainer.
 **I — Plan-first rule** (optional, global — not tied to a skill)
 
 > An always-on rule for `~/.claude/CLAUDE.md`: when the user asks *how*
-> something could, should or would be done, Claude answers with a plan and stops,
+> something could, should or would be done, or asks "what now?" / "what's
+> next?", Claude answers with a plan or the list of next steps and stops,
 > instead of starting to build. The plan also says how a failure would be
 > noticed and which alerts to set up.
 
@@ -218,8 +219,9 @@ explainer.
    `grep -n -i "how-question" ~/.claude/CLAUDE.md`. Also skim the file for a rule
    that says the same thing in other words. If either is there, check that it
    also asks for monitoring and alerts (`grep -n -i "alert" ~/.claude/CLAUDE.md`
-   near the rule). If it does, say so and skip. If it doesn't, offer only the
-   monitoring bullet from the block below, to add under the existing rule.
+   near the rule) and covers next-step questions (`grep -n -i "what now"
+   ~/.claude/CLAUDE.md`). If both are there, say so and skip. Otherwise offer
+   only the missing bullets from the block below, to add under the existing rule.
 2. **Offer.** Show the block below and ask whether to add it. Write it only if
    the user says yes. Append it to the end of `~/.claude/CLAUDE.md` (create the
    file if it doesn't exist); never rewrite the rest of the file.
@@ -236,6 +238,9 @@ explainer.
    - This holds even when the same message also asks to build something. The
      plan comes first.
    - A direct imperative ("do it", "build X") is not a how-question. Act on it.
+   - "What now?", "what's next?" and "merged, what now?" ask for options. List
+     the next steps and stop; don't pull, clean up, update or install anything
+     until the user picks one.
    ```
 
 **J — Consent gate** (optional, plugin-wide)
