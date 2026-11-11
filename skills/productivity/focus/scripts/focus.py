@@ -1,0 +1,868 @@
+#!/usr/bin/env python3
+"""Topic registry and hook helper for the `focus` skill.
+
+A topic is one problem domain or project you work on across sessions, repos and
+PRs. Each topic has its own Claude artifact (a page backed by the artifact's
+`db`). Topics are grouped into buckets (work, personal, ...) chosen from the
+session's working directory, so topics of one bucket never show up in another.
+
+Storage (root: $CLAUDE_FOCUS_DIR, default ~/.claude/focus):
+
+  config.json                         buckets (path prefixes), hint level, nudges
+  <bucket>/topics.json                topics: goal, scope, branches, PRs, artifact URL
+  <bucket>/sessions/<session_id>.json which topic a session is on, prompt/drift counts
+  <bucket>/<slug>/export/...          JSON rows ready for ArtifactData writes
+
+Commands (the skill runs these; see SKILL.md):
+
+  where [--session ID]                 bucket, repo, branch, matched topic (JSON)
+  list [--all]                         topics in this bucket
+  show SLUG                            one topic (JSON)
+  new SLUG --title T --goal G [--in X]... [--out X]... [--session ID] [--no-branch]
+  edit SLUG [--title T] [--goal G] [--in X]... [--out X]...
+  set-url SLUG URL                     store the topic's artifact URL
+  join SLUG [--session ID] [--no-branch]
+  leave [--session ID]
+  add-branch SLUG [REPO@BRANCH]        default: this repo and branch
+  add-pr SLUG PR...                    owner/repo#N or a PR URL
+  remove-pr SLUG PR...
+  status SLUG active|parked|done
+  drift --session ID                   count one drift warning for this session
+  export SLUG [--no-gh]                write topic/PR/session rows for ArtifactData
+  render SLUG --out FILE [--local]     page HTML; --local embeds the data snapshot
+  hook session-start|prompt|post-tool  Claude Code hook (payload JSON on stdin)
+
+Hooks never block: any error prints one line to stderr and exits 1, which
+Claude Code treats as a non-blocking error. Exit 2 is never used.
+"""
+
+import argparse
+import contextlib
+import datetime as dt
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+try:
+    import fcntl
+except ImportError:  # Windows: no lock, writes stay atomic
+    fcntl = None
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SELF = "python3 " + shlex.quote(os.path.abspath(__file__))  # how hook text tells Claude to run this script
+TEMPLATE = os.path.join(HERE, "..", "assets", "topic-page.html")
+DEFAULT_BRANCHES = {"main", "master", "develop", "development", "trunk"}
+HINT_LEVELS = ("all", "start", "off")
+DEFAULT_CONFIG = {"buckets": [], "hints": "all", "nudge_after_prompts": 40, "stale_hours": 24}
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+PR_URL_RE = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
+PR_REF_RE = re.compile(r"^([^/\s#]+)/([^/\s#]+)#(\d+)$")
+
+
+# --- time and files ----------------------------------------------------------
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def iso(t=None):
+    return (t or now()).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def parse_iso(s):
+    try:
+        return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def root_dir():
+    return os.path.expanduser(os.environ.get("CLAUDE_FOCUS_DIR") or "~/.claude/focus")
+
+
+def read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def write_json(path, data):
+    """Atomic write: temp file in the same folder, then rename."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def locked(path):
+    """Exclusive lock beside `path`, so two sessions don't lose each other's writes."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".lock", "w") as lock:
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+# --- config and bucket -------------------------------------------------------
+
+
+def load_config():
+    cfg = dict(DEFAULT_CONFIG)
+    path = os.path.join(root_dir(), "config.json")
+    try:
+        data = read_json(path, {})
+    except json.JSONDecodeError as e:
+        raise FocusError(f"cannot parse {path}: {e}")
+    cfg.update({k: v for k, v in data.items() if k in DEFAULT_CONFIG})
+    if cfg["hints"] not in HINT_LEVELS:
+        cfg["hints"] = "all"
+    return cfg
+
+
+def bucket_for(cwd, cfg):
+    """Longest matching path prefix wins. No match: 'default'."""
+    cwd = os.path.realpath(os.path.expanduser(cwd))
+    best, best_len = "default", -1
+    for b in cfg.get("buckets") or []:
+        name = b.get("name")
+        if not name or not re.match(r"^[A-Za-z0-9_-]+$", name):
+            continue
+        for p in b.get("paths") or []:
+            p = os.path.realpath(os.path.expanduser(p)).rstrip(os.sep)
+            if (cwd == p or cwd.startswith(p + os.sep)) and len(p) > best_len:
+                best, best_len = name, len(p)
+    return best
+
+
+# --- git ---------------------------------------------------------------------
+
+
+def git(cwd, *args):
+    try:
+        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def repo_from_remote(url):
+    m = re.search(r"[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$", url or "")
+    return f"{m.group(1)}/{m.group(2)}" if m else ""
+
+
+def repo_info(cwd):
+    """(repo, branch, is_default_branch). repo is owner/name from origin, else the folder name."""
+    top = git(cwd, "rev-parse", "--show-toplevel")
+    if not top:
+        return "", "", False
+    repo = repo_from_remote(git(cwd, "remote", "get-url", "origin"))
+    if not repo:
+        common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        base = os.path.dirname(common) if common.endswith(os.sep + ".git") else top
+        repo = os.path.basename(base)
+    branch = git(cwd, "symbolic-ref", "--short", "-q", "HEAD")  # empty when detached
+    origin_head = git(cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").split("/", 1)[-1]
+    is_default = branch in DEFAULT_BRANCHES or (branch and branch == origin_head)
+    return repo, branch, bool(is_default)
+
+
+# --- registry ----------------------------------------------------------------
+
+
+class FocusError(Exception):
+    pass
+
+
+class Registry:
+    def __init__(self, bucket):
+        self.bucket = bucket
+        self.dir = os.path.join(root_dir(), bucket)
+        self.path = os.path.join(self.dir, "topics.json")
+
+    def load(self):
+        try:
+            data = read_json(self.path, {"version": 1, "topics": {}})
+        except json.JSONDecodeError as e:
+            raise FocusError(f"cannot parse {self.path}: {e}")
+        data.setdefault("topics", {})
+        return data
+
+    def save(self, data):
+        write_json(self.path, data)
+
+    @contextlib.contextmanager
+    def edit(self):
+        with locked(self.path):
+            data = self.load()
+            yield data
+            self.save(data)
+
+    def session_path(self, sid):
+        safe = re.sub(r"[^A-Za-z0-9_-]", "_", sid)
+        return os.path.join(self.dir, "sessions", safe + ".json")
+
+    def session(self, sid):
+        if not sid:
+            return {}
+        try:
+            return read_json(self.session_path(sid), {})
+        except json.JSONDecodeError:
+            return {}
+
+    def save_session(self, sid, data):
+        if sid:
+            write_json(self.session_path(sid), data)
+
+
+def topic_or_die(data, slug):
+    t = data["topics"].get(slug)
+    if not t:
+        known = ", ".join(sorted(data["topics"])) or "none"
+        raise FocusError(f"no topic '{slug}' in this bucket (known: {known})")
+    return t
+
+
+def norm_pr(ref):
+    ref = ref.strip()
+    m = PR_URL_RE.search(ref)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}#{m.group(3)}"
+    m = PR_REF_RE.match(ref)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}#{m.group(3)}"
+    raise FocusError(f"not a PR reference: {ref!r} (use owner/repo#N or a PR URL)")
+
+
+def pr_doc_id(pr):
+    owner_repo, n = pr.split("#")
+    owner, repo = owner_repo.split("/")
+    return f"{owner}~{repo}~{n}"
+
+
+def active_topics(data):
+    return {s: t for s, t in data["topics"].items() if t.get("status", "active") == "active"}
+
+
+def resolve(reg, data, sid, repo, branch):
+    """Which topic is this session on?
+
+    Returns (slug or None, how, candidates). how: 'session' (joined before),
+    'branch' (repo@branch is claimed by exactly one active topic), 'conflict'
+    (claimed by several; candidates lists them), 'repo' (no claim, but topics
+    work in this repo; candidates lists them), or 'none'.
+    """
+    sess = reg.session(sid)
+    slug = sess.get("topic")
+    if slug and data["topics"].get(slug, {}).get("status", "active") != "done":
+        return slug, "session", []
+    active = active_topics(data)
+    key = f"{repo}@{branch}" if repo and branch else ""
+    claimed = sorted(s for s, t in active.items() if key and key in t.get("branches", []))
+    if len(claimed) == 1:
+        return claimed[0], "branch", []
+    if len(claimed) > 1:
+        return None, "conflict", claimed
+    same_repo = sorted(
+        s for s, t in active.items()
+        if repo and any(b.split("@")[0] == repo for b in t.get("branches", []))
+        or repo and any(p.split("#")[0] == repo for p in t.get("prs", []))
+    )
+    return None, ("repo" if same_repo else "none"), same_repo
+
+
+def bind_session(reg, sid, slug, repo, branch):
+    if not sid:
+        return
+    sess = reg.session(sid)
+    if sess.get("topic") != slug:
+        sess.update({"topic": slug, "joined": iso(), "drift": 0})
+    sess.setdefault("prompts", 0)
+    sess.update({"repo": repo, "branch": branch, "last": iso()})
+    reg.save_session(sid, sess)
+
+
+# --- context for hooks --------------------------------------------------------
+
+
+def short(text, n=160):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def topic_line(slug, t):
+    return f"- {slug}: {t.get('title', slug)} — {short(t.get('goal'), 120)}"
+
+
+def stale_hours(t, cfg):
+    last = parse_iso(t.get("refreshed"))
+    if not last:
+        return None
+    h = (now() - last).total_seconds() / 3600
+    return int(h) if h >= cfg["stale_hours"] else None
+
+
+def matched_context(reg, data, slug, sid, how, cfg, first):
+    t = data["topics"][slug]
+    others = [topic_line(s, o) for s, o in sorted(active_topics(data).items()) if s != slug]
+    url = t.get("artifact_url") or ""
+    lines = [
+        f"[focus] Session {sid} is on topic \"{t.get('title', slug)}\" (slug {slug}, bucket {reg.bucket}"
+        + (", joined automatically because this branch belongs to it" if how == "branch" else "") + ").",
+        f"Goal: {short(t.get('goal'), 300)}",
+    ]
+    if t.get("scope_in"):
+        lines.append("In scope: " + "; ".join(t["scope_in"]))
+    if t.get("scope_out"):
+        lines.append("Out of scope: " + "; ".join(t["scope_out"]))
+    if t.get("prs"):
+        lines.append("PRs: " + ", ".join(t["prs"]))
+    lines.append("Artifact: " + (url or "none yet. Offer to publish it with the focus skill."))
+    if others:
+        lines.append("Other active topics in this bucket:")
+        lines.extend(others)
+    lines.append(
+        "Drift check: if the user's message is outside this topic's goal and scope, start your reply "
+        "with one line: '⚠ Drift: this looks like <other topic or new subject>, not "
+        f"\"{t.get('title', slug)}\".' Then offer: finish this topic first, park it "
+        "(/focus park <subject>), or start a new session for it (and /focus join <slug> there "
+        "when it matches another topic). Do not start the off-topic work until the user picks. "
+        f"Count each warning with: {SELF} drift --session {sid}, and log it on the board (focus skill)."
+    )
+    if first:
+        lines.append(
+            "In your first reply, open with one line: "
+            f"'🎯 {t.get('title', slug)}' plus "
+            + ("the artifact link." if url else "the hint that /focus publishes its board.")
+        )
+    h = stale_hours(t, cfg)
+    if h is not None:
+        lines.append(f"The board data is {h} h old. Suggest /focus to refresh it.")
+    return "\n".join(lines)
+
+
+def untracked_context(reg, data, sid, repo, branch, how, candidates, first):
+    where = f"{repo}@{branch}" if repo else "a folder outside git"
+    active = active_topics(data)
+    lines = [f"[focus] Session {sid} is not linked to a topic (bucket {reg.bucket}, {where})."]
+    if how == "conflict":
+        lines.append("This branch is claimed by several topics: " + ", ".join(candidates)
+                     + ". Ask the user which one (/focus join <slug>). Do not guess.")
+    elif how == "repo":
+        lines.append("Topics that already work in this repo: " + ", ".join(candidates) + ".")
+    if active:
+        lines.append("Active topics in this bucket:")
+        lines.extend(topic_line(s, t) for s, t in sorted(active.items()))
+        lines.append(
+            "If the user's message fits one of these topics, say which one and suggest "
+            "'/focus join <slug>'. Otherwise end your reply with one line: "
+            "'💡 Untracked session. /focus new <name> starts a topic with its own board.'"
+        )
+    else:
+        lines.append(
+            "No topics exist in this bucket yet. End your reply with one line: "
+            "'💡 Untracked session. /focus new <name> starts a topic with its own board.'"
+        )
+    if first:
+        lines.append("Mention this in your first reply even if the request is unrelated.")
+    return "\n".join(lines)
+
+
+def nudge(sess, cfg):
+    n = sess.get("prompts", 0)
+    limit = cfg.get("nudge_after_prompts") or 0
+    parts = []
+    if limit and n >= limit and (n - limit) % 10 == 0:
+        parts.append(f"This session has had {n} prompts. Suggest wrapping up: finish the open item, "
+                     "run /focus done or /wrap, and continue in a fresh session.")
+    d = sess.get("drift", 0)
+    if d and d % 3 == 0:
+        parts.append(f"{d} drift warnings so far in this session. Suggest a new session for the side topics.")
+    return " ".join(parts)
+
+
+def emit(event, context, message, cfg, show):
+    out = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
+    if message and show:
+        out["systemMessage"] = message
+    print(json.dumps(out, ensure_ascii=False))
+
+
+GIT_NEW_BRANCH_RE = re.compile(r"\bgit\s+(?:checkout\s+-[bB]|switch\s+-[cC]|worktree\s+add\b.*\s-[bB])\s+(\S+)")
+PR_EVENT_RE = re.compile(
+    r"\bgh\s+pr\s+(create|merge|ready|review|comment|close|reopen|edit)\b"
+    r"|\bgit\s+push\b"
+    r"|\bgh\s+api\b.*\b(addPullRequestReviewThreadReply|resolveReviewThread|unresolveReviewThread)\b"
+    r"|\bgh\s+api\b.*\bpulls/\d+/comments/\d+/replies\b",
+    re.S,
+)
+
+
+def hook(event, payload):
+    cfg = load_config()
+    cwd = payload.get("cwd") or os.getcwd()
+    sid = payload.get("session_id") or ""
+    reg = Registry(bucket_for(cwd, cfg))
+    data = reg.load()
+    repo, branch, _ = repo_info(cwd)
+    slug, how, candidates = resolve(reg, data, sid, repo, branch)
+    if slug and how == "branch":
+        bind_session(reg, sid, slug, repo, branch)
+    hints = cfg["hints"]
+    name = {"session-start": "SessionStart", "prompt": "UserPromptSubmit", "post-tool": "PostToolUse"}[event]
+
+    if event == "session-start":
+        if slug:
+            t = data["topics"][slug]
+            ctx = matched_context(reg, data, slug, sid, how, cfg, first=True)
+            msg = f"🎯 focus: {t.get('title', slug)}" + (f" · {t['artifact_url']}" if t.get("artifact_url") else
+                                                       " · no board yet (/focus)")
+        else:
+            ctx = untracked_context(reg, data, sid, repo, branch, how, candidates, first=True)
+            if how == "conflict":
+                msg = f"focus: branch claimed by {', '.join(candidates)} · /focus join <slug>"
+            elif active_topics(data):
+                msg = "focus: untracked session · /focus join <slug> or /focus new <name> · topics: " + \
+                      ", ".join(sorted(active_topics(data)))
+            else:
+                msg = "focus: untracked session · /focus new <name> starts a topic board"
+        return emit(name, ctx, msg, cfg, hints in ("all", "start"))
+
+    if event == "prompt":
+        prompt = str(payload.get("prompt") or "")
+        sess = reg.session(sid)
+        sess["prompts"] = sess.get("prompts", 0) + 1
+        sess["last"] = iso()
+        sess.setdefault("topic", slug)
+        sess.update({"repo": repo, "branch": branch})
+        reg.save_session(sid, sess)
+        if prompt.lstrip().startswith(("/focus", "/tkrisztian95-skills:focus")):
+            return emit(name, f"[focus] session id: {sid} (pass it as --session).", "", cfg, False)
+        first = sess["prompts"] == 1
+        if slug:
+            t = data["topics"][slug]
+            ctx = matched_context(reg, data, slug, sid, how, cfg, first=first)
+            msg = f"🎯 {t.get('title', slug)}"
+        else:
+            ctx = untracked_context(reg, data, sid, repo, branch, how, candidates, first=first)
+            msg = "focus: untracked · /focus join <slug> | /focus new <name>"
+        extra = nudge(sess, cfg)
+        if extra:
+            ctx += "\n" + extra
+            msg += " · " + ("long session, consider a fresh one" if "prompts" in extra else "many drifts")
+        return emit(name, ctx, msg, cfg, hints == "all")
+
+    # post-tool: only Bash commands that change PR or branch state
+    cmd = str((payload.get("tool_input") or {}).get("command") or "")
+    pr_event = PR_EVENT_RE.search(cmd)
+    new_branch = GIT_NEW_BRANCH_RE.search(cmd)
+    if not (pr_event or new_branch):
+        return None
+    response = json.dumps(payload.get("tool_response") or "", ensure_ascii=False)
+    pr_urls = sorted({norm_pr(m.group(0)) for m in PR_URL_RE.finditer(response)})
+    lines, msg = [], ""
+    if slug:
+        t = data["topics"][slug]
+        known = set(t.get("prs", []))
+        new_prs = [p for p in pr_urls if p not in known]
+        if new_branch:
+            nb = new_branch.group(1)
+            lines.append(f"[focus] New branch {nb}. Ask whether it belongs to topic {slug}; if yes run "
+                         f"{SELF} add-branch {slug} {repo}@{nb}.")
+            msg = f"focus: new branch {nb} · /focus add-branch?"
+        if pr_event:
+            if new_prs:
+                lines.append(f"[focus] PR {', '.join(new_prs)} is not linked to topic {slug}. Ask whether to "
+                             f"link it ({SELF} add-pr {slug} {' '.join(new_prs)}), then update its row on the board.")
+                msg = f"focus: link {', '.join(new_prs)} to {slug}?"
+            else:
+                lines.append(f"[focus] PR state changed in topic {slug}. Before you end this turn, refresh "
+                             "the PR rows on the topic board (focus skill: export, then ArtifactData batch).")
+                msg = msg or f"focus: PR changed · board update due for {slug}"
+    else:
+        lines.append("[focus] This session is untracked, so the PR or branch you just touched is on no topic "
+                     "board. End your reply with one line suggesting /focus new <name> or /focus join <slug>.")
+        msg = "focus: untracked PR/branch work · /focus new | /focus join"
+    return emit(name, "\n".join(lines), msg, cfg, hints == "all")
+
+
+# --- PR status and review ledger ----------------------------------------------
+
+PR_QUERY = """query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){
+number title url state isDraft reviewDecision mergeStateStatus headRefName baseRefName updatedAt
+commits(last:1){nodes{commit{statusCheckRollup{state}}}}
+reviewThreads(first:100){nodes{isResolved isOutdated}}}}}"""
+
+
+def gh_pr(pr):
+    owner_repo, n = pr.split("#")
+    owner, repo = owner_repo.split("/")
+    try:
+        r = subprocess.run(
+            ["gh", "api", "graphql", "-f", f"owner={owner}", "-f", f"repo={repo}", "-F", f"n={n}",
+             "-f", f"query={PR_QUERY}"],
+            capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"error": f"gh failed: {e}"}
+    if r.returncode != 0:
+        return {"error": short(r.stderr or r.stdout or "gh failed", 200)}
+    try:
+        node = json.loads(r.stdout)["data"]["repository"]["pullRequest"]
+    except (ValueError, KeyError, TypeError):
+        return {"error": "unexpected gh output"}
+    if not node:
+        return {"error": "PR not found"}
+    commits = (node.get("commits") or {}).get("nodes") or []
+    rollup = ((commits[0].get("commit") or {}).get("statusCheckRollup") or {}) if commits else {}
+    threads = (node.get("reviewThreads") or {}).get("nodes") or []
+    return {
+        "number": node["number"], "title": node["title"], "url": node["url"],
+        "state": "DRAFT" if node["isDraft"] and node["state"] == "OPEN" else node["state"],
+        "review": node.get("reviewDecision") or "", "merge_state": node.get("mergeStateStatus") or "",
+        "checks": rollup.get("state") or "NONE",
+        "threads_open": sum(1 for t in threads if not t.get("isResolved")),
+        "threads_total": len(threads),
+        "head": node.get("headRefName") or "", "base": node.get("baseRefName") or "",
+        "pr_updated": node.get("updatedAt") or "",
+    }
+
+
+FIELD_RE = re.compile(r"^- ([A-Za-z ()-]+):\s*(.*)$")
+PLACEHOLDER_RE = re.compile(r"^<.*>$")
+
+
+def ledger_counts(pr):
+    """Counts from the address-review ledger for this PR, or None if there is none."""
+    owner_repo, n = pr.split("#")
+    base = os.path.expanduser(os.environ.get("CLAUDE_REVIEW_LEDGER_DIR") or "~/.claude/review-ledger")
+    path = os.path.join(base, owner_repo, f"pr-{n}.md")
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    counts = {"threads": 0, "probed": 0, "real": 0, "not_real": 0, "discuss": 0,
+              "fixed": 0, "followup": 0, "posted": 0}
+    for section in re.split(r"^## ", text, flags=re.M)[1:]:
+        counts["threads"] += 1
+        fields = {}
+        for line in section.splitlines():
+            m = FIELD_RE.match(line.strip())
+            if m and not PLACEHOLDER_RE.match(m.group(2).strip()) and m.group(2).strip():
+                fields[m.group(1).strip()] = m.group(2).strip()
+        verdict = fields.get("Verdict", "").split(" ")[0].lower()
+        if verdict:
+            counts["probed"] += 1
+            if verdict == "real":
+                counts["real"] += 1
+            elif verdict == "needs-discussion":
+                counts["discuss"] += 1
+            else:
+                counts["not_real"] += 1
+        if re.match(r"^[0-9a-f]{7,40}\b", fields.get("Fix", "")):
+            counts["fixed"] += 1
+        if fields.get("Follow-up"):
+            counts["followup"] += 1
+        if fields.get("Posted"):
+            counts["posted"] += 1
+    return counts
+
+
+# --- export and render --------------------------------------------------------
+
+
+def topic_doc(slug, t, bucket):
+    return {
+        "slug": slug, "bucket": bucket, "title": t.get("title", slug), "goal": t.get("goal", ""),
+        "scope_in": t.get("scope_in", []), "scope_out": t.get("scope_out", []),
+        "status": t.get("status", "active"), "branches": t.get("branches", []),
+        "prs": t.get("prs", []), "tickets": t.get("tickets", []),
+        "created": t.get("created", ""), "updated": iso(),
+    }
+
+
+def session_docs(reg, slug):
+    out = {}
+    sdir = os.path.join(reg.dir, "sessions")
+    for name in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+        if not name.endswith(".json"):
+            continue
+        s = read_json(os.path.join(sdir, name), {})
+        if s.get("topic") == slug:
+            sid = name[:-5]
+            out[sid] = {"session": sid[:8], "repo": s.get("repo", ""), "branch": s.get("branch", ""),
+                        "prompts": s.get("prompts", 0), "drift": s.get("drift", 0),
+                        "joined": s.get("joined", ""), "last": s.get("last", "")}
+    return out
+
+
+def build_export(reg, data, slug, use_gh=True):
+    t = topic_or_die(data, slug)
+    rows = {"topic": {"main": topic_doc(slug, t, reg.bucket)}, "prs": {}, "sessions": session_docs(reg, slug)}
+    for pr in t.get("prs", []):
+        row = {"pr": pr, "repo": pr.split("#")[0], "refreshed": iso()}
+        row.update(gh_pr(pr) if use_gh else {"error": "not refreshed (--no-gh)"})
+        row["ledger"] = ledger_counts(pr)
+        rows["prs"][pr_doc_id(pr)] = row
+    return rows
+
+
+def write_export(reg, slug, rows):
+    out_dir = os.path.join(reg.dir, slug, "export")
+    manifest = []
+    for coll, docs in rows.items():
+        cdir = os.path.join(out_dir, coll)
+        if os.path.isdir(cdir):
+            for old in os.listdir(cdir):
+                os.remove(os.path.join(cdir, old))
+        for doc_id, doc in docs.items():
+            path = os.path.join(cdir, doc_id + ".json")
+            write_json(path, doc)
+            manifest.append({"collection": coll, "doc_id": doc_id, "file_path": path})
+    return manifest
+
+
+def render(rows, title, local):
+    with open(TEMPLATE, encoding="utf-8") as f:
+        html = f.read()
+    esc = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    html = html.replace("{{TOPIC_TITLE}}", esc)
+    seed = json.dumps(rows if local else {}, ensure_ascii=False).replace("</", "<\\/")
+    return html.replace("{{SEED_JSON}}", seed)
+
+
+# --- CLI ------------------------------------------------------------------------
+
+
+def context(args):
+    cfg = load_config()
+    cwd = os.getcwd()
+    reg = Registry(bucket_for(cwd, cfg))
+    repo, branch, is_default = repo_info(cwd)
+    return cfg, reg, repo, branch, is_default
+
+
+def claim_branch(t, repo, branch, is_default):
+    if repo and branch and not is_default:
+        key = f"{repo}@{branch}"
+        if key not in t.setdefault("branches", []):
+            t["branches"].append(key)
+            return key
+    return None
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="focus.py")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    w = sub.add_parser("where")
+    w.add_argument("--session", default="")
+    ls = sub.add_parser("list")
+    ls.add_argument("--all", action="store_true")
+    sub.add_parser("show").add_argument("slug")
+    n = sub.add_parser("new")
+    n.add_argument("slug")
+    n.add_argument("--title", required=True)
+    n.add_argument("--goal", required=True)
+    n.add_argument("--in", dest="scope_in", action="append", default=[])
+    n.add_argument("--out", dest="scope_out", action="append", default=[])
+    n.add_argument("--session", default="")
+    n.add_argument("--no-branch", action="store_true")
+    e = sub.add_parser("edit")
+    e.add_argument("slug")
+    e.add_argument("--title")
+    e.add_argument("--goal")
+    e.add_argument("--in", dest="scope_in", action="append")
+    e.add_argument("--out", dest="scope_out", action="append")
+    u = sub.add_parser("set-url")
+    u.add_argument("slug")
+    u.add_argument("url")
+    j = sub.add_parser("join")
+    j.add_argument("slug")
+    j.add_argument("--session", default="")
+    j.add_argument("--no-branch", action="store_true")
+    sub.add_parser("leave").add_argument("--session", default="")
+    ab = sub.add_parser("add-branch")
+    ab.add_argument("slug")
+    ab.add_argument("ref", nargs="?")
+    ap = sub.add_parser("add-pr")
+    ap.add_argument("slug")
+    ap.add_argument("prs", nargs="+")
+    rp = sub.add_parser("remove-pr")
+    rp.add_argument("slug")
+    rp.add_argument("prs", nargs="+")
+    st = sub.add_parser("status")
+    st.add_argument("slug")
+    st.add_argument("status", choices=["active", "parked", "done"])
+    sub.add_parser("drift").add_argument("--session", required=True)
+    ex = sub.add_parser("export")
+    ex.add_argument("slug")
+    ex.add_argument("--no-gh", action="store_true")
+    rd = sub.add_parser("render")
+    rd.add_argument("slug")
+    rd.add_argument("--out", required=True)
+    rd.add_argument("--local", action="store_true")
+    rd.add_argument("--no-gh", action="store_true")
+    hk = sub.add_parser("hook")
+    hk.add_argument("event", choices=["session-start", "prompt", "post-tool"])
+    a = p.parse_args(argv)
+
+    if a.cmd == "hook":
+        try:
+            hook(a.event, json.load(sys.stdin))
+            return 0
+        except Exception as err:  # never block a prompt or a session on our own error
+            print(f"focus hook: {err}, hints are OFF for this call", file=sys.stderr)
+            return 1
+
+    try:
+        return run(a)
+    except FocusError as err:
+        print(f"focus: {err}", file=sys.stderr)
+        return 1
+
+
+def out(obj):
+    print(json.dumps(obj, indent=2, ensure_ascii=False))
+
+
+def run(a):
+    cfg, reg, repo, branch, is_default = context(a)
+
+    if a.cmd == "where":
+        data = reg.load()
+        slug, how, cands = resolve(reg, data, a.session, repo, branch)
+        out({"bucket": reg.bucket, "registry": reg.path, "repo": repo, "branch": branch,
+             "default_branch": is_default, "topic": slug, "match": how, "candidates": cands,
+             "artifact_url": data["topics"].get(slug, {}).get("artifact_url", "") if slug else "",
+             "active_topics": sorted(active_topics(data))})
+        return 0
+
+    if a.cmd == "list":
+        data = reg.load()
+        rows = [{"slug": s, "title": t.get("title", s), "status": t.get("status", "active"),
+                 "prs": len(t.get("prs", [])), "branches": t.get("branches", []),
+                 "artifact_url": t.get("artifact_url", ""), "refreshed": t.get("refreshed", "")}
+                for s, t in sorted(data["topics"].items()) if a.all or t.get("status", "active") != "done"]
+        out({"bucket": reg.bucket, "topics": rows})
+        return 0
+
+    if a.cmd == "show":
+        data = reg.load()
+        out({"slug": a.slug, "bucket": reg.bucket, **topic_or_die(data, a.slug)})
+        return 0
+
+    if a.cmd == "drift":
+        sess = reg.session(a.session)
+        sess["drift"] = sess.get("drift", 0) + 1
+        reg.save_session(a.session, sess)
+        out({"session": a.session, "drift": sess["drift"], "topic": sess.get("topic")})
+        return 0
+
+    if a.cmd == "leave":
+        sess = reg.session(a.session)
+        sess["topic"] = None
+        reg.save_session(a.session, sess)
+        out({"session": a.session, "topic": None})
+        return 0
+
+    if a.cmd in ("export", "render"):
+        data = reg.load()
+        t = topic_or_die(data, a.slug)
+        if a.cmd == "render" and not a.local:
+            rows = {}
+        else:
+            rows = build_export(reg, data, a.slug, use_gh=not a.no_gh)
+        if a.cmd == "export":
+            manifest = write_export(reg, a.slug, rows)
+            errors = {d["pr"]: d["error"] for d in rows["prs"].values() if d.get("error")}
+            with reg.edit() as d2:
+                d2["topics"][a.slug]["refreshed"] = iso()
+            out({"artifact_url": t.get("artifact_url", ""), "writes": manifest, "pr_errors": errors})
+        else:
+            html = render(rows, t.get("title", a.slug), a.local)
+            os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write(html)
+            out({"file": os.path.abspath(a.out), "local": a.local})
+        return 0
+
+    with reg.edit() as data:
+        if a.cmd == "new":
+            if not SLUG_RE.match(a.slug):
+                raise FocusError("slug must be lowercase letters, digits and hyphens (max 48)")
+            if a.slug in data["topics"]:
+                raise FocusError(f"topic '{a.slug}' already exists; use join or edit")
+            t = {"title": a.title, "goal": a.goal, "scope_in": a.scope_in, "scope_out": a.scope_out,
+                 "status": "active", "branches": [], "prs": [], "tickets": [], "artifact_url": "",
+                 "created": iso(), "refreshed": ""}
+            claimed = None if a.no_branch else claim_branch(t, repo, branch, is_default)
+            data["topics"][a.slug] = t
+            result = {"created": a.slug, "bucket": reg.bucket, "claimed_branch": claimed}
+        elif a.cmd == "edit":
+            t = topic_or_die(data, a.slug)
+            for k in ("title", "goal", "scope_in", "scope_out"):
+                v = getattr(a, k)
+                if v is not None:
+                    t[k] = v
+            result = {"edited": a.slug}
+        elif a.cmd == "set-url":
+            topic_or_die(data, a.slug)["artifact_url"] = a.url
+            result = {"slug": a.slug, "artifact_url": a.url}
+        elif a.cmd == "join":
+            t = topic_or_die(data, a.slug)
+            if t.get("status") == "done":
+                raise FocusError(f"topic '{a.slug}' is done; set it active first")
+            claimed = None if a.no_branch else claim_branch(t, repo, branch, is_default)
+            result = {"joined": a.slug, "claimed_branch": claimed}
+        elif a.cmd == "add-branch":
+            t = topic_or_die(data, a.slug)
+            ref = a.ref or (f"{repo}@{branch}" if repo and branch else "")
+            if not re.match(r"^[^@\s]+@\S+$", ref or ""):
+                raise FocusError("give REPO@BRANCH, or run inside a git checkout")
+            if ref not in t.setdefault("branches", []):
+                t["branches"].append(ref)
+            others = [s for s, o in active_topics(data).items() if s != a.slug and ref in o.get("branches", [])]
+            result = {"slug": a.slug, "branch": ref, "also_claimed_by": others}
+        elif a.cmd == "add-pr":
+            t = topic_or_die(data, a.slug)
+            added = []
+            for ref in a.prs:
+                pr = norm_pr(ref)
+                if pr not in t.setdefault("prs", []):
+                    t["prs"].append(pr)
+                    added.append(pr)
+            result = {"slug": a.slug, "added": added, "prs": t["prs"]}
+        elif a.cmd == "remove-pr":
+            t = topic_or_die(data, a.slug)
+            gone = {norm_pr(r) for r in a.prs}
+            t["prs"] = [p for p in t.get("prs", []) if p not in gone]
+            result = {"slug": a.slug, "removed": sorted(gone), "prs": t["prs"],
+                      "delete_rows": [pr_doc_id(p) for p in sorted(gone)]}
+        elif a.cmd == "status":
+            topic_or_die(data, a.slug)["status"] = a.status
+            result = {"slug": a.slug, "status": a.status}
+        else:
+            raise FocusError(f"unknown command {a.cmd}")
+
+    if a.cmd in ("new", "join"):
+        bind_session(reg, a.session, a.slug, repo, branch)
+    out(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
