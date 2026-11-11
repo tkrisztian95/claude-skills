@@ -60,6 +60,45 @@ It warns when a settings file still runs a hook script through a link it removed
 because a missing hook script can block tool calls. Run `./scripts/list-skills.sh`
 to see every skill.
 
+### Install modes and updates
+
+| Mode | Loads in | Picks up changes | Use it when |
+| --- | --- | --- | --- |
+| Marketplace install | every session: any terminal, the desktop app, IDEs | after a version bump, on `/plugin marketplace update tkrisztian95` | you use the skills |
+| Working copy (`CLAUDE_CODE_PLUGIN_DIRS` or `--plugin-dir`) | only sessions started from a shell that sets it | on `/reload-plugins` | you develop the skills |
+
+**Both at once** (for maintainers): install from the marketplace, and also set
+the working copy in your shell profile:
+
+```bash
+echo 'export CLAUDE_CODE_PLUGIN_DIRS="$HOME/path/to/claude-skills"' >> ~/.zshrc
+```
+
+Terminal sessions then run your working copy, which replaces the installed
+plugin of the same name, while the desktop app and IDEs run the installed release.
+
+**Which copy is loaded:** `/plugin` (Installed tab) or `claude plugin list`
+shows the installed version. Start with `claude --debug` to see
+`Plugin "tkrisztian95-skills" from --plugin-dir overrides installed version` in
+the debug log when the working copy wins.
+
+**Private repository or fork:** adding the marketplace clones it with the git
+credentials already on your machine and never prompts. Over HTTPS your credential
+helper applies (`gh auth login`, macOS Keychain); over SSH the key must work
+without a passphrase prompt and the host must be in `known_hosts`. The
+`owner/repo` shorthand tries SSH first; set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` to
+always use HTTPS. Background auto-update authenticates differently (see
+[Add a private marketplace](https://code.claude.com/docs/en/plugins/install.md#add-a-private-marketplace)
+and the linked page on auto-update credentials); if it fails, run
+`/plugin marketplace update tkrisztian95` by hand.
+
+**Releasing (maintainers):** a marketplace install is pinned to `version` in
+`.claude-plugin/plugin.json`. Bump it in every PR that changes what the plugin
+ships (`skills/engineering/`, `skills/productivity/`, `hooks/`,
+`.claude-plugin/`, the hook scripts `scripts/*.py`); `scripts/check-version-bump.sh`
+fails CI when a PR forgets. After the merge, installed users run
+`/plugin marketplace update tkrisztian95`.
+
 ## Skills
 
 ### Engineering
