@@ -86,9 +86,12 @@ Propose raising the difficulty instead: `deep` mode, more rounds in config
 `rounds`, or closer near-miss lies.
 
 **How-questions answered with a build.** `how_questions.count` counts messages
-that asked "how could/should/would we …". `acted_before_plan` counts the ones
-where Claude then wrote files, made a branch or worktree, or ran an outward
-action before it showed a plan. A how-question asks for a plan, so acting is
+that asked "how could/should/would we …" (`kind: how`) or asked for next steps,
+such as "what now?", "what's next?" or "merged, what now?" (`kind: next`;
+`by_kind` splits the count). `acted_before_plan` counts the ones where Claude
+then wrote files, made, removed or updated a branch or worktree (pull, merge,
+rebase, branch delete, stash drop), installed or updated a plugin, or ran an
+outward action before it showed a plan or the list of options. A how-question asks for a plan, so acting is
 Claude's slip. Score the user on what came next:
 
 - **Caught it:** the next message pushed back (`caught` in the examples, or an

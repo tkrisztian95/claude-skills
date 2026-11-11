@@ -123,3 +123,32 @@ class QuizStats(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NextStepQuestions(unittest.TestCase):
+    def test_next_step_questions_match(self):
+        for text in ["merged, what now?", "what's next", "What is next?", "ok now what",
+                     "what should we do next?", "what do I do now", "next steps?",
+                     "both merged, what are next"]:
+            with self.subTest(text=text):
+                self.assertTrue(extract.NEXT_Q.search(text))
+
+    def test_other_what_questions_do_not_match(self):
+        for text in ["what nowadays works", "whatever, next file", "what does this do",
+                     "add the next step to the plan", "what is the next.js version"]:
+            with self.subTest(text=text):
+                self.assertFalse(extract.NEXT_Q.search(text))
+
+    def test_post_merge_housekeeping_counts_as_acting(self):
+        for cmd in ["git pull -q --ff-only", "git worktree remove ../wt", "git branch -d feat/x",
+                    "git -C ../wt rebase origin/main", "git stash drop stash@{0}",
+                    "claude plugin update tkrisztian95-skills@tkrisztian95",
+                    "claude plugin marketplace update tkrisztian95"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(extract.build({"name": "Bash", "input": {"command": cmd}}))
+
+    def test_read_only_commands_do_not_count(self):
+        for cmd in ["git status", "git log --oneline -3", "gh issue list", "claude plugin list",
+                    "git worktree list", "git branch --merged main"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(extract.build({"name": "Bash", "input": {"command": cmd}}))
