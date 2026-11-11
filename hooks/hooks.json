@@ -74,6 +74,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*__(create_pull_request|merge_pull_request|update_pull_request|update_pull_request_branch|pull_request_review_write|create_pull_request_review|create_and_submit_pull_request_review|submit_pending_pull_request_review|add_reply_to_pull_request_comment)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook post-tool",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Stop": [

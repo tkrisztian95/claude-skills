@@ -253,6 +253,11 @@ say so once.
   nothing else.
 - **Board stale:** each PR strip shows when it was refreshed, and anything
   older than a day says "stale".
+- **PR made through an MCP tool:** the link and refresh hints cover `gh` and
+  the GitHub MCP server's PR tools (`create_pull_request`,
+  `merge_pull_request`, `update_pull_request`, `pull_request_review_write`
+  and the other review-write tools). A PR changed through another MCP server
+  gives no hint. Link it with `add-pr` and refresh by hand.
 - **Hook problems:** a broken config or registry prints
   `focus hook: <reason>, hints are OFF for this call` and the prompt goes
   through. A missing script prints

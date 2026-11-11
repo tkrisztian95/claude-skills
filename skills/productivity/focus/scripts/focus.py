@@ -561,6 +561,23 @@ PR_EVENT_RE = re.compile(
 )
 
 
+# GitHub MCP server tools that change a PR. Keep in sync with the PostToolUse matcher in hooks/hooks.json.
+MCP_PR_TOOLS = ("create_pull_request|merge_pull_request|update_pull_request|update_pull_request_branch|"
+                "pull_request_review_write|create_pull_request_review|create_and_submit_pull_request_review|"
+                "submit_pending_pull_request_review|add_reply_to_pull_request_comment")
+MCP_PR_TOOL_RE = re.compile(r"^mcp__.*__(" + MCP_PR_TOOLS + r")$")
+
+
+def mcp_pr_refs(tool_input):
+    """owner/repo#N from a GitHub MCP tool's input, if it names one."""
+    ti = tool_input or {}
+    owner, repo_name = ti.get("owner"), ti.get("repo")
+    n = ti.get("pullNumber") or ti.get("pull_number") or ti.get("pullRequestNumber")
+    if owner and repo_name and str(n or "").isdigit():
+        return [f"{owner}/{repo_name}#{n}"]
+    return []
+
+
 NOOP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h|--dry-run|-n)(?=$|\s|[;|&>])")
 SEGMENT_RE = re.compile(r"&&|\|\||;|\n")
 
@@ -743,19 +760,27 @@ def hook(event, payload):
             msg += " · " + ("long session, consider a fresh one" if "prompts" in extra else "many drifts")
         return emit(name, ctx, msg, cfg, hints == "all")
 
-    # post-tool: only Bash commands that change PR or branch state
-    cmd = str((payload.get("tool_input") or {}).get("command") or "")
+    # post-tool: Bash commands or GitHub MCP tools that change PR or branch state
+    tool_name = str(payload.get("tool_name") or "")
     response_obj = payload.get("tool_response")
-    if isinstance(response_obj, dict) and response_obj.get("interrupted"):
+    if isinstance(response_obj, dict) and (response_obj.get("interrupted") or response_obj.get("isError")):
         return None
-    pr_event = pr_event_in(cmd)
-    new_branch = GIT_NEW_BRANCH_RE.search(cmd)
-    if new_branch and NOOP_FLAG_RE.search(cmd):
-        new_branch = None
+    response = json.dumps(response_obj or "", ensure_ascii=False)
+    pr_urls = {norm_pr(m.group(0)) for m in PR_URL_RE.finditer(response)}
+    if tool_name.startswith("mcp__"):
+        if not MCP_PR_TOOL_RE.match(tool_name):
+            return None
+        pr_event, new_branch = True, None
+        pr_urls |= set(mcp_pr_refs(payload.get("tool_input")))
+    else:
+        cmd = str((payload.get("tool_input") or {}).get("command") or "")
+        pr_event = pr_event_in(cmd)
+        new_branch = GIT_NEW_BRANCH_RE.search(cmd)
+        if new_branch and NOOP_FLAG_RE.search(cmd):
+            new_branch = None
     if not (pr_event or new_branch):
         return None
-    response = json.dumps(payload.get("tool_response") or "", ensure_ascii=False)
-    pr_urls = sorted({norm_pr(m.group(0)) for m in PR_URL_RE.finditer(response)})
+    pr_urls = sorted(pr_urls)
     lines, msg = [], ""
     if slug:
         t = data["topics"][slug]

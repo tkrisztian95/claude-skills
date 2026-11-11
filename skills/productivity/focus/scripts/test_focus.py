@@ -601,6 +601,57 @@ class SharedCheckout(FocusCase):
         self.assertIn("Another session", self.ctx(self.hook(r, "session-start", sid="second")))
 
 
+class McpPrTools(FocusCase):
+    def tracked(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        return r
+
+    def mcp(self, r, tool, tool_input, tool_response):
+        return self.hook(r, "post-tool", tool_name=f"mcp__github__{tool}", tool_input=tool_input,
+                         tool_response=tool_response)
+
+    def test_create_pull_request_asks_to_link(self):
+        r = self.tracked()
+        out = self.mcp(r, "create_pull_request", {"owner": "o", "repo": "api", "title": "x", "head": "feat/x"},
+                       [{"type": "text", "text": json.dumps({"html_url": "https://github.com/o/api/pull/31"})}])
+        self.assertIn("o/api#31 is not linked", self.ctx(out))
+
+    def test_merge_on_linked_pr_asks_for_refresh(self):
+        r = self.tracked()
+        self.ok(r, "add-pr", "t1", "o/api#31")
+        out = self.mcp(r, "merge_pull_request", {"owner": "o", "repo": "api", "pullNumber": 31},
+                       [{"type": "text", "text": "merged"}])
+        self.assertIn("refresh the PR rows", self.ctx(out))
+
+    def test_review_on_unlinked_pr_by_input_asks_to_link(self):
+        r = self.tracked()
+        out = self.mcp(r, "pull_request_review_write", {"owner": "o", "repo": "web", "pullNumber": 4, "method": "create"},
+                       [{"type": "text", "text": "ok"}])
+        self.assertIn("o/web#4 is not linked", self.ctx(out))
+
+    def test_unrelated_mcp_tool_is_silent(self):
+        r = self.tracked()
+        self.assertIsNone(self.mcp(r, "get_me", {}, [{"type": "text", "text": "https://github.com/o/api/pull/31"}]))
+
+    def test_failed_mcp_call_is_silent(self):
+        r = self.tracked()
+        self.assertIsNone(self.mcp(r, "merge_pull_request", {"owner": "o", "repo": "api", "pullNumber": 31},
+                                   {"isError": True, "content": [{"type": "text", "text": "not mergeable"}]}))
+
+    def test_hooks_json_routes_github_mcp_pr_tools(self):
+        with open(HOOKS_JSON) as f:
+            entries = json.load(f)["hooks"]["PostToolUse"]
+        matchers = [e.get("matcher", "") for e in entries if any("focus.py" in h["command"] for h in e["hooks"])]
+        mcp = [m for m in matchers if m.startswith("mcp__")]
+        self.assertEqual(len(mcp), 1)
+        import re as _re
+        for tool in ("create_pull_request", "merge_pull_request", "pull_request_review_write"):
+            self.assertTrue(_re.fullmatch(mcp[0], f"mcp__github__{tool}"), tool)
+        self.assertFalse(_re.fullmatch(mcp[0], "mcp__github__get_me"))
+        self.assertEqual(mcp[0], "mcp__.*__(" + focus.MCP_PR_TOOLS + ")$")  # matcher and script stay in sync
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")
@@ -628,7 +679,7 @@ class HooksJson(FocusCase):
         out = {}
         for event in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"):
             out[event] = [h["command"] for e in hooks[event] for h in e["hooks"] if "focus.py" in h["command"]]
-            self.assertEqual(len(out[event]), 1, event)
+            self.assertEqual(len(out[event]), 2 if event == "PostToolUse" else 1, event)
         return out
 
     def shell(self, command, env_extra, stdin="{}"):
