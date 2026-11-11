@@ -5,7 +5,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
   /* Layout: a work board read top-down: topic and goal, a summary line,
-     scope, then PR strips grouped by repo, then sessions and side topics. */
+     the topic tree (what branched off, what needs follow-up), scope, PR strips
+     grouped by repo, then sessions and the drift log. */
   :root {
     --bg: #f4f6f8;
     --surface: #ffffff;
@@ -103,6 +104,26 @@
   .strip-foot { font-size: 0.78rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .error { color: var(--bad); font-size: 0.85rem; }
 
+  .tree-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+  .tree-toggle { font-size: 0.82rem; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+  .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+  .tree ul { margin-left: 9px; padding-left: 16px; border-left: 1px solid var(--line); }
+  .tree li { position: relative; }
+  .tree ul > li::before { content: ""; position: absolute; left: -16px; top: 1.05em; width: 12px; border-top: 1px solid var(--line); }
+  .tree details > summary { list-style: none; cursor: pointer; }
+  .tree details > summary::-webkit-details-marker { display: none; }
+  .tree summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .node { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 4px 0; min-width: 0; }
+  .node .glyph { font-family: var(--font-mono); color: var(--muted); width: 1.4em; flex: none; text-align: center; }
+  .node .kind { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .node .label { overflow-wrap: anywhere; min-width: 0; }
+  .node a.label { color: var(--fg); }
+  .node .id { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); }
+  .node.is-root .label { font-weight: 600; }
+  .node.is-done .label { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+  .tree .caret { font-family: var(--font-mono); color: var(--muted); font-size: 0.75rem; }
+  .tree-more { font-size: 0.82rem; color: var(--muted); padding: 4px 0; }
+
   .lower { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
@@ -128,6 +149,14 @@
 
   <div class="summary" id="summary" aria-label="Summary"></div>
 
+  <section aria-labelledby="tree-h">
+    <div class="tree-head">
+      <h2 id="tree-h">Topic tree</h2>
+      <label class="tree-toggle" for="show-done"><input type="checkbox" id="show-done"> Show done items</label>
+    </div>
+    <ul class="tree" id="tree"><li class="empty">The tree fills in as you work: PRs, follow-ups Claude records with a "↳ Follow-up:" line, side topics that branched off, and parked items.</li></ul>
+  </section>
+
   <section aria-labelledby="scope-h">
     <h2 id="scope-h">Scope</h2>
     <div class="scope">
@@ -146,9 +175,7 @@
       <h2 id="sessions-h">Sessions</h2>
       <div id="sessions"><p class="empty">Sessions that join this topic show up here with their repo, branch and drift count.</p></div>
     </section>
-    <section aria-labelledby="parked-h">
-      <h2 id="parked-h">Parked</h2>
-      <ul class="log" id="parked"></ul>
+    <section aria-labelledby="drift-h">
       <h2 id="drift-h">Drift log</h2>
       <ul class="log" id="drift"></ul>
     </section>
@@ -159,7 +186,10 @@
 <script>
 (function () {
   "use strict";
-  var state = { topic: null, prs: [], sessions: [], parked: [], drift: [] };
+  var state = { topic: null, prs: [], sessions: [], parked: [], drift: [], items: [] };
+  var MAX_NODES = 300;
+  var showDone = false;
+  try { showDone = localStorage.getItem("focus-show-done") === "1"; } catch (e) { showDone = false; }
   var STALE_H = 24;
 
   function el(tag, cls, text) {
@@ -240,7 +270,8 @@
     [[open.length, "open PRs", ""],
      [failing, "failing checks", failing ? "alert" : ""],
      [threads, "unresolved threads", threads ? "caution" : ""],
-     [state.parked.length, "parked topics", ""],
+     [openFollowups(), "open follow-ups", openFollowups() ? "caution" : ""],
+     [parkedCount(), "parked", ""],
      [drift, "drift warnings", drift ? "caution" : ""]].forEach(function (s) {
       var d = el("div", "stat " + s[2]);
       d.appendChild(el("b", "", String(s[0])));
@@ -326,7 +357,7 @@
     var wrap = el("div", "table-wrap");
     var table = el("table");
     var thead = el("thead"); var hr = el("tr");
-    ["Session", "Repo @ branch", "Prompts", "Drift", "Last seen"].forEach(function (h) { hr.appendChild(el("th", "", h)); });
+    ["Session", "Repo @ branch", "Prompts", "Drift", "Items", "Last seen"].forEach(function (h) { hr.appendChild(el("th", "", h)); });
     thead.appendChild(hr); table.appendChild(thead);
     var tb = el("tbody");
     state.sessions.slice().sort(byTime("last")).forEach(function (s) {
@@ -335,6 +366,7 @@
       tr.appendChild(el("td", "mono", (s.repo || "?") + (s.branch ? " @ " + s.branch : "")));
       tr.appendChild(el("td", "num", String(s.prompts || 0)));
       tr.appendChild(el("td", "num", String(s.drift || 0)));
+      tr.appendChild(el("td", "num", String(s.items || 0)));
       tr.appendChild(el("td", "", ago(s.last)));
       tb.appendChild(tr);
     });
@@ -353,10 +385,112 @@
     });
   }
 
+  // Tree: items rows (root, PR nodes, follow-ups, branch-offs, parked) plus
+  // older "parked" rows, which hang under the root.
+  function treeNodes() {
+    var nodes = state.items.map(function (i) { return Object.assign({}, i, { id: i.id || i._id }); });
+    state.parked.forEach(function (p) {
+      nodes.push({ id: "parked~" + p._id, kind: "parked", status: "parked", parent: "root",
+                   title: p.subject + (p.note ? ": " + p.note : ""), at: p.at });
+    });
+    if (!nodes.some(function (n) { return n.id === "root"; }) && (nodes.length || state.topic)) {
+      nodes.unshift({ id: "root", kind: "root", parent: "", title: state.topic ? state.topic.title : "Topic",
+                      status: state.topic ? state.topic.status : "active" });
+    }
+    return nodes;
+  }
+  function openFollowups() {
+    return state.items.filter(function (i) { return i.kind === "followup" && i.status === "open"; }).length;
+  }
+  function parkedCount() {
+    return state.items.filter(function (i) { return i.status === "parked"; }).length + state.parked.length;
+  }
+  var GLYPH = { root: "◉", pr: "⇄", followup: "↳", branch: "⑂", parked: "⏸", question: "?", todo: "☐" };
+  var KIND = { root: "topic", pr: "PR", followup: "follow-up", branch: "branched off", parked: "parked", question: "question", todo: "to do" };
+
+  function renderTree() {
+    var box = document.getElementById("tree");
+    var nodes = treeNodes();
+    if (!nodes.length) return;
+    clear(box);
+    var byId = {}, kids = {};
+    nodes.forEach(function (n) { byId[n.id] = n; });
+    nodes.forEach(function (n) {
+      if (n.id === "root") return;
+      var parent = byId[n.parent] ? n.parent : "root";
+      (kids[parent] = kids[parent] || []).push(n);
+    });
+    var prByRef = {};
+    state.prs.forEach(function (p) { prByRef[p.pr] = p; });
+    function isDone(n) { return n.status === "done" || n.status === "moved"; }
+    function hasOpen(n) {
+      if (!isDone(n)) return true;
+      return (kids[n.id] || []).some(hasOpen);
+    }
+    var shown = 0, hidden = 0;
+    function row(n) {
+      var d = el("div", "node" + (n.id === "root" ? " is-root" : "") + (isDone(n) ? " is-done" : ""));
+      var g = el("span", "glyph", GLYPH[n.kind] || "•"); g.setAttribute("aria-hidden", "true"); d.appendChild(g);
+      d.appendChild(el("span", "kind", KIND[n.kind] || n.kind));
+      var lab;
+      if (n.link) { lab = el("a", "label", n.title); lab.href = n.link; lab.target = "_blank"; lab.rel = "noopener"; }
+      else lab = el("span", "label", n.title);
+      d.appendChild(lab);
+      if (n.kind === "pr" && prByRef[n.pr]) {
+        var p = prByRef[n.pr];
+        var k = prKind(p);
+        d.appendChild(pill((p.state || "").toLowerCase() || "unknown",
+          k === "done" ? "plain" : k === "bad" ? "bad" : k === "warn" ? "warn" : "ok"));
+      } else if (n.kind !== "root" && n.kind !== "pr") {
+        var sk = { open: n.kind === "followup" ? "warn" : "", done: "ok", parked: "warn", moved: "plain" }[n.status];
+        d.appendChild(pill(n.status || "open", sk == null ? "plain" : sk));
+      }
+      if (/^i\d+$/.test(n.id)) d.appendChild(el("span", "id", n.id));
+      if (n.ticket) d.appendChild(el("span", "id", n.ticket));
+      return d;
+    }
+    function build(n) {
+      var li = el("li");
+      shown++;
+      var children = (kids[n.id] || []).slice().sort(function (a, b) {
+        return (isDone(a) - isDone(b)) || String(a.at || "").localeCompare(String(b.at || ""));
+      }).filter(function (c) {
+        if (showDone || hasOpen(c)) return true;
+        hidden++; return false;
+      });
+      if (!children.length) { li.appendChild(row(n)); return li; }
+      var det = el("details");
+      det.open = n.id === "root" || hasOpen(n);
+      var sum = el("summary");
+      var r = row(n);
+      var caret = el("span", "caret", "(" + children.length + ")");
+      r.appendChild(caret);
+      sum.appendChild(r);
+      det.appendChild(sum);
+      var ul = el("ul");
+      children.forEach(function (c) {
+        if (shown >= MAX_NODES) { hidden++; return; }
+        ul.appendChild(build(c));
+      });
+      det.appendChild(ul);
+      li.appendChild(det);
+      return li;
+    }
+    box.appendChild(build(byId.root));
+    if (hidden) box.appendChild(el("li", "tree-more", hidden + " item" + (hidden === 1 ? "" : "s") +
+      (showDone ? " not shown (limit " + MAX_NODES + ")" : " done and hidden. Tick \"Show done items\" to see them.")));
+  }
+
+  var toggle = document.getElementById("show-done");
+  toggle.checked = showDone;
+  toggle.addEventListener("change", function () {
+    showDone = toggle.checked;
+    try { localStorage.setItem("focus-show-done", showDone ? "1" : "0"); } catch (e) { /* per-viewer only */ }
+    renderTree();
+  });
+
   function render() {
-    renderHeader(); renderSummary(); renderScope(); renderPRs(); renderSessions();
-    renderLog("parked", state.parked, "Nothing parked. Side topics you set aside with /focus park land here.",
-      function (r) { return r.subject + (r.note ? ": " + r.note : ""); });
+    renderHeader(); renderSummary(); renderTree(); renderScope(); renderPRs(); renderSessions();
     renderLog("drift", state.drift, "No drift warnings yet.",
       function (r) { return (r.subject || "Off-topic request") + (r.choice ? " → " + r.choice : ""); });
   }
@@ -376,6 +510,7 @@
     state.sessions = mapToList(seed.sessions);
     state.parked = mapToList(seed.parked);
     state.drift = mapToList(seed.drift);
+    state.items = mapToList(seed.items);
     notice("Local snapshot. Ask Claude to run /focus to rebuild it with fresh data.");
   }
   render();
@@ -405,7 +540,7 @@
     db.doc("topic/main").onSnapshot(function (d) {
       if (d.exists) { state.topic = d.data(); done(); render(); }
     }, onErr);
-    ["prs", "sessions", "parked", "drift"].forEach(function (c) {
+    ["prs", "sessions", "parked", "drift", "items"].forEach(function (c) {
       db.collection(c).onSnapshot(function (snap) { state[c] = list(snap); done(); render(); }, onErr);
     });
   }, function () { /* no viewer: keep the seed or the empty state */ });

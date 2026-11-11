@@ -4,8 +4,9 @@ description: >-
   Keep track of what you are working on across sessions, repos and PRs. Each
   topic (a project or problem domain) gets its own live Claude artifact board:
   goal, in/out of scope, every linked PR across repos with CI checks, review
-  decision, unresolved threads and address-review ledger progress, the sessions
-  working on it, parked side topics and a drift log. Topics are grouped into
+  decision, unresolved threads and address-review ledger progress, a topic tree
+  of what branched off and what needs follow-up, the sessions working on it and
+  a drift log. Topics are grouped into
   buckets by folder (work, personal, ...), so a work session never sees personal
   topics. A session on a topic's branch joins it automatically and updates its
   board; an untracked session gets hints to start or join one. With the opt-in
@@ -13,8 +14,9 @@ description: >-
   and the choice to finish, park it, or start a new session. Use for "/focus",
   "what am I working on", "I lost track", "give me an overview of this work",
   "make an artifact of my PRs", "start a topic for X", "link this PR to the
-  topic", "park this", "am I drifting", "which session was doing Y".
-argument-hint: "[new <name> | join <slug> | add-pr <url> | add-branch | park <subject> | list | done]"
+  topic", "park this", "add a follow-up", "what's still open on this topic",
+  "am I drifting", "which session was doing Y".
+argument-hint: "[new <name> | join <slug> | add-pr <url> | add-branch | park <subject> | item ... | list | done]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/focus.py *)
 ---
 
@@ -37,7 +39,16 @@ right board is updated and drift is called out.
   [`assets/topic-page.html`](assets/topic-page.html). Its data lives in the
   artifact's `db`, which you write with the `ArtifactData` tool, so you update
   rows and never republish the page to change data. Collections: `topic`
-  (doc `main`), `prs`, `sessions`, `parked`, `drift`.
+  (doc `main`), `prs`, `items` (the topic tree), `sessions`, `drift`, and
+  `parked` (older boards only; parked items now live in the tree).
+- **Topic tree.** Everything that hangs off the topic: the root, one node per
+  linked PR, review follow-ups from each PR's address-review ledger (under
+  their PR), and stored items (`i1`, `i2`, ...) of kind `followup`, `branch`
+  (a side topic moved to its own session or topic), `parked`, `question` or
+  `todo`. Each item has a parent, a status (`open`, `done`, `moved`,
+  `parked`) and an optional link. Stored items live in
+  `~/.claude/focus/<bucket>/<slug>/items.json`. The board shows the tree with
+  done branches hidden until the viewer ticks "Show done items".
 - **Session link.** A session is on a topic when it joined it (`join`, `new`),
   or when its repo and branch are claimed by exactly one active topic. A
   default branch (`main`, `master`, `develop`, ...) is never claimed, so many
@@ -108,7 +119,7 @@ drift check below yourself for the rest of the session.
    address-review ledger (`~/.claude/review-ledger/<owner>/<repo>/pr-<N>.md`,
    or `$CLAUDE_REVIEW_LEDGER_DIR`). It writes one JSON file per row and prints
    them as `writes`.
-3. `ArtifactData` `list` on `topic`, `prs`, `sessions` and `drift` to get each existing
+3. `ArtifactData` `list` on `topic`, `prs`, `items`, `sessions` and `drift` to get each existing
    document's `version`.
 4. One `batch`: `set` each row from its `file_path`, with `if_version` when the
    document already exists. Add a `delete` for each `prs` document whose PR is
@@ -131,9 +142,15 @@ this topic.
   refresh. PRs from any repo can join a topic.
 - **`add-branch [repo@branch]`**: claim another branch, for example one in a
   second repo.
-- **`park <subject> [note]`**: one `ArtifactData` `set` of a new document in
-  `parked`, with doc id `p-<UTC timestamp, digits only>` and data
-  `{subject, note, session, at}`. Confirm in one line.
+- **`park <subject>`**: write a `⏸ Parked: <subject>` line in your reply (see
+  "Topic tree markers"). Without the hooks, run
+  `focus.py item-add <slug> parked "<subject>"`. Confirm in one line.
+- **`item add|status|move`**: by hand, when a marker does not fit.
+  `focus.py item-add <slug> <kind> "<title>" [--under <id>] [--link <url>]`,
+  `focus.py item-status <slug> <id> open|done|moved|parked`,
+  `focus.py item-move <slug> <id> --under <id>` (refuses a move under the
+  item's own descendant). `focus.py items <slug>` lists the stored items.
+  Parents are `root`, a PR node `pr~<owner>~<repo>~<N>`, or an item id.
 - **`list`**: `focus.py list` (or `--all` for done topics), shown as a short
   table with the URLs.
 - **`edit`**: `focus.py edit <slug> --goal ... --in ... --out ...` (each
@@ -141,7 +158,9 @@ this topic.
 - **`leave`**: `focus.py leave --session <id>`. The session is untracked again.
 - **`done`**: run the `wrap` skill first if it is installed, so loose ends get
   picked up. Then `focus.py status <slug> done` and refresh once more. The
-  board stays as the record. `parked` works the same way with
+  board stays as the record. Before marking it done, list the open tree
+  items and ask what happens to each: done, moved to another topic, or
+  tracked in a ticket. `parked` works the same way with
   `status <slug> parked`, and `status <slug> active` brings a topic back. Only
   active topics claim branches, so a session on a done or parked topic's
   branch starts untracked.
@@ -155,9 +174,10 @@ and lists the bucket's other topics. Without hooks, use the topic you loaded.
   another topic. Start the reply with one line,
   `⚠ Drift: this looks like <subject or other topic>, not "<topic title>".`,
   then offer three choices: finish the current topic first, park the new
-  subject (`/focus park`), or start a new session for it, where
-  `/focus join <slug>` links that session to the matching topic. Do not start
-  the off-topic work until the user picks.
+  subject, or start a new session for it, where `/focus join <slug>` links
+  that session to the matching topic. Do not start the off-topic work until
+  the user picks. When they pick, record it with a marker: `⏸ Parked: <subject>`
+  or `⑂ Branch: <subject>`.
 - **Logging is automatic.** With the hooks on, a `Stop` hook finds the
   `⚠ Drift: this looks like <subject>, not ...` line in your reply, counts it
   for the session and logs the subject. The next refresh writes it to the
@@ -169,6 +189,27 @@ and lists the bucket's other topics. Without hooks, use the topic you loaded.
   When unsure, ask in one line rather than warn.
 - **Every third drift** in a session and every **long session** (the hook
   says so): suggest wrapping up and continuing in a fresh session.
+
+## Topic tree markers
+
+With the hooks on, a `Stop` hook reads these lines in your replies and adds
+them to the topic tree. No command, so no permission prompt. Each goes on its
+own line as plain text: never in backticks or a code block, which the hook
+skips on purpose so that quoting the rules adds nothing.
+
+| Line | When | Adds |
+| ---- | ---- | ---- |
+| `↳ Follow-up: <title>` | you defer something ("later", "out of scope for this PR", "follow-up"), or find work this topic still owes | an open `followup` under the PR of the current branch, else under the root |
+| `↳ Follow-up [under <id>]: <title>` | the follow-up belongs to a specific item or PR node | the same, under that node |
+| `⑂ Branch: <title>` | a side topic moves to its own session or topic | a `branch` node |
+| `⏸ Parked: <subject>` | the user parks something | a `parked` node |
+| `✓ Done: <id>[, <id>...]` | a stored item is finished | sets those items to `done` |
+
+The prompt context lists the open items with their ids, so you can close or
+nest under them. Each line is added once, even if the hook runs again. The
+next refresh writes the tree to the board. Review follow-ups recorded in an
+address-review ledger appear under their PR on their own; don't repeat them
+as markers.
 
 ## Hints in an untracked session
 
@@ -188,7 +229,7 @@ for them.
 `Artifact` and `ArtifactData` exist only for a claude.ai account. Without them,
 use a local file: `focus.py render <slug> --local --out <path>.html` embeds a
 snapshot of the data in the page. Give the user the path, and re-run the
-command to refresh it. Drift and parked entries are not stored in this mode;
+command to refresh it. Drift entries and markers are not recorded in this mode;
 say so once.
 
 ## Failure modes
@@ -213,7 +254,7 @@ say so once.
 
 - The board is private when published. Never share it or change who can open
   it unless the user asks.
-- Keep secrets, tokens and customer data out of the goal, scope, parked notes
+- Keep secrets, tokens and customer data out of the goal, scope, tree items
   and drift notes: anyone the board is shared with can read them.
 - Work and personal stay apart: never link a PR or branch from one bucket's
   folder to a topic in another bucket.
