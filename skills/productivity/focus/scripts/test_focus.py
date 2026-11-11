@@ -232,6 +232,129 @@ class PostToolHook(FocusCase):
         self.assertIn("untracked", self.ctx(out))
 
 
+class PostToolNoise(FocusCase):
+    def tracked(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        return r
+
+    def test_help_and_dry_run_are_silent(self):
+        r = self.tracked()
+        for cmd in ("gh pr edit --help", "gh pr create -h", "git push --dry-run origin feat/x",
+                    "git push -n", "gh pr merge --help > /dev/null"):
+            self.assertIsNone(self.hook(r, "post-tool", tool_input={"command": cmd}, tool_response={}), cmd)
+
+    def test_interrupted_command_is_silent(self):
+        r = self.tracked()
+        out = self.hook(r, "post-tool", tool_input={"command": "gh pr merge 3"},
+                        tool_response={"interrupted": True})
+        self.assertIsNone(out)
+
+    def test_real_pr_commands_still_fire(self):
+        r = self.tracked()
+        for cmd in ("gh pr merge 3 --squash", "git push origin feat/x", "gh pr ready 3", "gh pr edit 3 --title x"):
+            out = self.hook(r, "post-tool", tool_input={"command": cmd}, tool_response={"stdout": ""})
+            self.assertIsNotNone(out, cmd)
+
+
+def transcript(path, entries):
+    with open(path, "w") as f:
+        for e in entries:
+            f.write(json.dumps(e) + "\n")
+    return path
+
+
+def prompt_entry(text, uuid="u0"):
+    return {"type": "user", "uuid": uuid, "message": {"role": "user", "content": text}}
+
+
+def reply_entry(text, uuid):
+    return {"type": "assistant", "uuid": uuid, "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
+
+
+def tool_entries(uuid):
+    return [{"type": "assistant", "uuid": uuid + "t", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "ls"}}]}},
+            {"type": "user", "uuid": uuid + "r", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "x", "content": "ok"}]}}]
+
+
+class StopHook(FocusCase):
+    DRIFT = '⚠ Drift: this looks like a birthday poem for your cat, not "A".\nOptions: ...'
+
+    def setup_topic(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g", "--session", "s1")
+        return r
+
+    def stop(self, r, path, sid="s1"):
+        return self.hook(r, "stop", sid=sid, transcript_path=path, stop_hook_active=False)
+
+    def session(self, sid="s1"):
+        with open(os.path.join(self.focus_dir, "work", "sessions", sid + ".json")) as f:
+            return json.load(f)
+
+    def test_drift_reply_is_counted_and_logged(self):
+        r = self.setup_topic()
+        t = transcript(os.path.join(self.base, "t.jsonl"), [prompt_entry("write a cat poem"), reply_entry(self.DRIFT, "a1")])
+        self.assertIsNone(self.stop(r, t))
+        s = self.session()
+        self.assertEqual(s["drift"], 1)
+        self.assertEqual(s["drift_log"][0]["subject"], "a birthday poem for your cat")
+
+    def test_drift_line_after_tool_calls_in_same_turn_counts(self):
+        r = self.setup_topic()
+        t = transcript(os.path.join(self.base, "t.jsonl"),
+                       [prompt_entry("x"), reply_entry(self.DRIFT, "a1"), *tool_entries("a2"), reply_entry("done", "a3")])
+        self.stop(r, t)
+        self.assertEqual(self.session()["drift"], 1)
+
+    def test_same_reply_is_not_counted_twice(self):
+        r = self.setup_topic()
+        t = transcript(os.path.join(self.base, "t.jsonl"), [prompt_entry("x"), reply_entry(self.DRIFT, "a1")])
+        self.stop(r, t)
+        self.stop(r, t)
+        self.assertEqual(self.session()["drift"], 1)
+
+    def test_older_turn_drift_is_not_recounted(self):
+        r = self.setup_topic()
+        t = transcript(os.path.join(self.base, "t.jsonl"),
+                       [prompt_entry("x"), reply_entry(self.DRIFT, "a1"), prompt_entry("ok, finish first", "u1"),
+                        reply_entry("Back to the topic.", "a2")])
+        self.stop(r, t)
+        self.assertEqual(self.session().get("drift", 0), 0)
+
+    def test_no_drift_no_count(self):
+        r = self.setup_topic()
+        t = transcript(os.path.join(self.base, "t.jsonl"), [prompt_entry("x"), reply_entry("All good.", "a1")])
+        self.stop(r, t)
+        self.assertEqual(self.session().get("drift", 0), 0)
+
+    def test_untracked_session_is_not_counted(self):
+        r = self.repo(self.work, "api", "main")
+        t = transcript(os.path.join(self.base, "t.jsonl"), [prompt_entry("x"), reply_entry(self.DRIFT, "a1")])
+        self.assertIsNone(self.stop(r, t, sid="s2"))
+        self.assertFalse(os.path.exists(os.path.join(self.focus_dir, "work", "sessions", "s2.json")))
+
+    def test_unreadable_transcript_never_blocks(self):
+        r = self.setup_topic()
+        res = self.run_focus(r, "hook", "stop", stdin=json.dumps(
+            {"session_id": "s1", "cwd": r, "transcript_path": os.path.join(self.base, "missing.jsonl")}))
+        self.assertEqual(res.returncode, 1)  # 2 on Stop would force Claude to keep going
+        self.assertIn("focus hook:", res.stderr)
+
+    def test_export_writes_drift_rows(self):
+        r = self.setup_topic()
+        t = transcript(os.path.join(self.base, "t.jsonl"), [prompt_entry("x"), reply_entry(self.DRIFT, "a1")])
+        self.stop(r, t)
+        out = self.ok(r, "export", "t1", "--no-gh")
+        drift = [w for w in out["writes"] if w["collection"] == "drift"]
+        self.assertEqual(len(drift), 1)
+        with open(drift[0]["file_path"]) as f:
+            row = json.load(f)
+        self.assertEqual((row["subject"], row["session"]), ("a birthday poem for your cat", "s1"))
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")
@@ -257,7 +380,7 @@ class HooksJson(FocusCase):
         with open(HOOKS_JSON) as f:
             hooks = json.load(f)["hooks"]
         out = {}
-        for event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
+        for event in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"):
             out[event] = [h["command"] for e in hooks[event] for h in e["hooks"] if "focus.py" in h["command"]]
             self.assertEqual(len(out[event]), 1, event)
         return out
