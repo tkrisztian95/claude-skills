@@ -652,6 +652,111 @@ class McpPrTools(FocusCase):
         self.assertEqual(mcp[0], "mcp__.*__(" + focus.MCP_PR_TOOLS + ")$")  # matcher and script stay in sync
 
 
+def prow(n, **kw):
+    row = {"pr": f"o/api#{n}", "repo": "o/api", "number": n, "title": f"PR {n}", "url": f"https://github.com/o/api/pull/{n}",
+           "state": "OPEN", "review": "", "merge_state": "CLEAN", "checks": "SUCCESS", "threads_open": 0,
+           "head": f"b{n}", "base": "main", "reviewers": []}
+    row.update(kw)
+    return row
+
+
+def item(iid, kind, title, status="open", at="2026-11-11T10:00:00Z"):
+    return {"id": iid, "kind": kind, "title": title, "status": status, "parent": "root", "at": at}
+
+
+class Queue(unittest.TestCase):
+    def leads(self, rows, items=()):
+        q = focus.build_queue({focus.pr_doc_id(r["pr"]): r for r in rows}, {i["id"]: i for i in items})
+        return [e["lead"] for e in q["needs_you"]], [e["lead"] for e in q["waiting"]], q
+
+    def test_needs_you_order(self):
+        rows = [prow(1, state="DRAFT"), prow(2, review="APPROVED"), prow(3, merge_state="BEHIND"),
+                prow(4, threads_open=2), prow(5, checks="FAILURE"),
+                {"pr": "o/api#6", "repo": "o/api", "error": "gh failed: rate limit"}]
+        items = [item("i2", "followup", "write docs", at="2026-11-11T09:00:00Z"), item("i1", "question", "which API?")]
+        needs, _, _ = self.leads(rows, items)
+        self.assertEqual(needs, ["Refresh failed for o/api#6", "Fix failing checks on #5", "Answer 2 open threads on #4",
+                                 "Rebase #3 onto main", "Mark #1 ready for review", "Merge #2 (your call)",
+                                 "Decide: which API?", "write docs"])
+
+    def test_blocked_reasons_combine(self):
+        needs, _, q = self.leads([prow(7, review="CHANGES_REQUESTED", merge_state="DIRTY")])
+        self.assertEqual(needs, ["Unblock #7"])
+        self.assertIn("changes requested", q["needs_you"][0]["detail"])
+        self.assertIn("conflicts", q["needs_you"][0]["detail"])
+
+    def test_stack_bottom_first(self):
+        rows = [prow(10, state="DRAFT", head="top", base="mid"), prow(20, state="DRAFT", head="mid", base="low"),
+                prow(30, state="DRAFT", head="low", base="main")]
+        needs, _, _ = self.leads(rows)
+        self.assertEqual(needs, ["Mark #30 ready for review", "Mark #20 ready for review", "Mark #10 ready for review"])
+
+    def test_waiting_on_others(self):
+        rows = [prow(1, reviewers=["alice", "team-x"]), prow(2, state="DRAFT", checks="PENDING"), prow(3)]
+        items = [item("i1", "waiting", "Kris: mock of the banner"), item("i2", "branch", "pr-review thread resolution")]
+        needs, waiting, q = self.leads(rows, items)
+        self.assertEqual(waiting, ["Review on #1", "Review on #3", "Checks running on #2",
+                                   "Kris: mock of the banner", "pr-review thread resolution"])
+        self.assertEqual(q["waiting"][0]["detail"], "from alice, team-x")
+        self.assertEqual(q["waiting"][1]["detail"], "no reviewer requested")
+        self.assertEqual(needs, [])
+
+    def test_merged_closed_and_done_are_left_out(self):
+        rows = [prow(1, state="MERGED"), prow(2, state="CLOSED")]
+        items = [item("i1", "followup", "old", status="done"), item("i2", "parked", "later", status="parked")]
+        needs, waiting, _ = self.leads(rows, items)
+        self.assertEqual((needs, waiting), ([], []))
+
+
+class QueueWiring(FocusCase):
+    def test_waiting_marker_adds_waiting_item(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g", "--session", "s1")
+        t = transcript(os.path.join(self.base, "w.jsonl"), [prompt_entry("x"), reply_entry("⏳ Waiting: Kris: banner mock", "a1")])
+        self.hook(r, "stop", sid="s1", transcript_path=t)
+        (it,) = self.ok(r, "items", "t1")["items"]
+        self.assertEqual((it["kind"], it["status"], it["title"]), ("waiting", "open", "Kris: banner mock"))
+
+    def test_export_writes_queue_and_session_start_shows_next_up(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "add-pr", "t1", "o/api#7")
+        bindir = os.path.join(self.base, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w") as f:
+            f.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        env = dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""))
+        res = self.run_focus(r, "export", "t1", env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        w = [x for x in json.loads(res.stdout)["writes"] if x["collection"] == "queue"]
+        self.assertEqual([x["doc_id"] for x in w], ["main"])
+        with open(w[0]["file_path"]) as f:
+            q = json.load(f)
+        self.assertEqual(q["needs_you"][0]["lead"], "Mark #7 ready for review")
+        out = self.hook(r, "session-start", sid="s2")
+        self.assertIn("Next up", self.ctx(out))
+        self.assertIn("Mark #7 ready for review", self.ctx(out))
+        self.assertIn("next: Mark #7 ready for review", out["systemMessage"])
+
+    def test_gh_reviewers_are_parsed(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
+        self.ok(r, "add-pr", "t1", "o/api#7")
+        bindir = os.path.join(self.base, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w") as f:
+            f.write(FAKE_GH.replace('"reviewThreads":{"nodes":[]}',
+                                    '"reviewThreads":{"nodes":[]},"reviewRequests":{"nodes":['
+                                    '{"requestedReviewer":{"login":"alice"}},{"requestedReviewer":{"name":"core"}}]}'))
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        env = dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""))
+        res = self.run_focus(r, "export", "t1", env=env)
+        w = [x for x in json.loads(res.stdout)["writes"] if x["collection"] == "prs"][0]
+        with open(w["file_path"]) as f:
+            self.assertEqual(json.load(f)["reviewers"], ["alice", "core"])
+
+
 class Failures(FocusCase):
     def test_corrupt_registry_never_blocks(self):
         r = self.repo(self.work, "api", "main")
@@ -741,7 +846,8 @@ class Data(FocusCase):
         out = self.ok(r, "export", "t1", "--no-gh")
         docs = {(w["collection"], w["doc_id"]) for w in out["writes"]}
         self.assertEqual(docs, {("topic", "main"), ("prs", "o~api~1"), ("prs", "o~web~2"), ("sessions", "s1"),
-                                ("items", "root"), ("items", "pr~o~api~1"), ("items", "pr~o~web~2")})
+                                ("items", "root"), ("items", "pr~o~api~1"), ("items", "pr~o~web~2"),
+                                ("queue", "main")})
         self.assertEqual(set(out["pr_errors"]), {"o/api#1", "o/web#2"})
         page = os.path.join(self.base, "page.html")
         self.ok(r, "render", "t1", "--out", page, "--local", "--no-gh")

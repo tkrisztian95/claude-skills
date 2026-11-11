@@ -5,7 +5,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
   /* Layout: a work board read top-down: topic and goal, a summary line,
-     the topic tree (what branched off, what needs follow-up), scope, PR strips
+     what needs you and what waits on others, the topic tree (what branched off,
+     what needs follow-up), scope, PR strips
      grouped by repo, then sessions and the drift log. */
   :root {
     --bg: #f4f6f8;
@@ -104,6 +105,22 @@
   .strip-foot { font-size: 0.78rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .error { color: var(--bad); font-size: 0.85rem; }
 
+  .queue { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px;
+           display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .panel-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; }
+  .panel-head .when { font-size: 0.78rem; color: var(--muted); }
+  .q-list { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; }
+  ul.q-list { padding-left: 1.1em; }
+  .q-list li { padding-left: 2px; overflow-wrap: anywhere; }
+  .q-list li.empty { list-style: none; margin-left: -1.1em; }
+  ol.q-list li::marker { font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .q-list b { font-weight: 600; }
+  .q-list .detail { color: var(--muted); }
+  .q-list a { text-decoration: none; }
+  .q-list a:hover b { text-decoration: underline; }
+  @media (max-width: 760px) { .queue { grid-template-columns: minmax(0, 1fr); } }
+
   .tree-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
   .tree-toggle { font-size: 0.82rem; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
   .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
@@ -147,6 +164,17 @@
 
   <div id="notice" class="notice" hidden></div>
 
+  <div class="queue">
+    <section class="panel" aria-labelledby="needs-h">
+      <div class="panel-head"><h2 id="needs-h">Needs you, in suggested order</h2><span class="when" id="queue-when"></span></div>
+      <ol class="q-list" id="needs"><li class="empty">Nothing needs you yet. Run /focus after the next change to fill this in.</li></ol>
+    </section>
+    <section class="panel" aria-labelledby="waiting-h">
+      <div class="panel-head"><h2 id="waiting-h">Waiting on others</h2></div>
+      <ul class="q-list" id="waiting"><li class="empty">Nothing is waiting on others. Reviews, running checks and "⏳ Waiting:" items show up here.</li></ul>
+    </section>
+  </div>
+
   <div class="summary" id="summary" aria-label="Summary"></div>
 
   <section aria-labelledby="tree-h">
@@ -186,7 +214,7 @@
 <script>
 (function () {
   "use strict";
-  var state = { topic: null, prs: [], sessions: [], parked: [], drift: [], items: [] };
+  var state = { topic: null, prs: [], sessions: [], parked: [], drift: [], items: [], queue: null };
   var MAX_NODES = 300;
   var showDone = false;
   try { showDone = localStorage.getItem("focus-show-done") === "1"; } catch (e) { showDone = false; }
@@ -489,8 +517,35 @@
     renderTree();
   });
 
+  function renderQueueList(id, entries, empty) {
+    var list = document.getElementById(id);
+    clear(list);
+    if (!entries || !entries.length) { list.appendChild(el("li", "empty", empty)); return; }
+    entries.forEach(function (e) {
+      var li = el("li");
+      var lead = el("b", "", e.lead);
+      if (e.link) {
+        var a = el("a"); a.href = e.link; a.target = "_blank"; a.rel = "noopener";
+        a.appendChild(lead); li.appendChild(a);
+      } else li.appendChild(lead);
+      if (e.detail) li.appendChild(el("span", "detail", " · " + e.detail));
+      list.appendChild(li);
+    });
+  }
+
+  function renderQueue() {
+    var q = state.queue;
+    if (!q) return;
+    renderQueueList("needs", q.needs_you, "Nothing needs you right now.");
+    renderQueueList("waiting", q.waiting, "Nothing is waiting on others.");
+    var w = document.getElementById("queue-when");
+    clear(w);
+    w.appendChild(document.createTextNode(q.at ? "as of " + ago(q.at) : ""));
+    if (hoursSince(q.at) > STALE_H) { w.appendChild(document.createTextNode(" ")); w.appendChild(pill("stale, run /focus", "warn")); }
+  }
+
   function render() {
-    renderHeader(); renderSummary(); renderTree(); renderScope(); renderPRs(); renderSessions();
+    renderHeader(); renderQueue(); renderSummary(); renderTree(); renderScope(); renderPRs(); renderSessions();
     renderLog("drift", state.drift, "No drift warnings yet.",
       function (r) { return (r.subject || "Off-topic request") + (r.choice ? " → " + r.choice : ""); });
   }
@@ -511,6 +566,7 @@
     state.parked = mapToList(seed.parked);
     state.drift = mapToList(seed.drift);
     state.items = mapToList(seed.items);
+    state.queue = (seed.queue || {}).main || null;
     notice("Local snapshot. Ask Claude to run /focus to rebuild it with fresh data.");
   }
   render();
@@ -537,6 +593,9 @@
       });
     }
     function done() { if (!loaded) { loaded = true; clearTimeout(timer); if (!seeded) notice(""); } }
+    db.doc("queue/main").onSnapshot(function (d) {
+      if (d.exists) { state.queue = d.data(); done(); render(); }
+    }, onErr);
     db.doc("topic/main").onSnapshot(function (d) {
       if (d.exists) { state.topic = d.data(); done(); render(); }
     }, onErr);
