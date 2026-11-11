@@ -49,7 +49,8 @@ right board is updated and drift is called out.
   merge (the user's call); open questions; open follow-ups and to-dos, oldest
   first. Within a step, the PR lowest in its stack comes first. **Waiting on
   others:** reviews on ready PRs (with the requested reviewers), running
-  checks, `waiting` items, and side topics that branched off. Session start
+  checks and `waiting` items. Side topics that branched off are your own work
+  in another session, so they stay in the tree only. Session start
   shows the top three "needs you" entries from the last refresh.
 - **Topic tree.** Everything that hangs off the topic: the root, one node per
   linked PR, review follow-ups from each PR's address-review ledger (under

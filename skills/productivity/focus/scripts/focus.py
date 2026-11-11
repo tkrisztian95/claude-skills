@@ -1010,7 +1010,8 @@ def build_queue(pr_rows, items):
     Needs-you ranks: 0 refresh failed, 1 blocked (failing checks, changes requested, conflicts),
     2 open review threads, 3 behind its base, 4 draft ready to mark ready, 5 approved and clean (merge),
     6 open questions, 7 open follow-ups and to-dos. Within a rank: lower in the PR stack first, then by number
-    or age.
+    or age. Waiting on others: reviews, running checks, `waiting` items. Branch-offs (`branch` items) are the
+    user's own work in another session, so they appear in neither list, only in the tree.
     """
     rows = list(pr_rows.values())
     depth = stack_depth(rows)
@@ -1068,8 +1069,7 @@ def build_queue(pr_rows, items):
             add(needs, 7, i["title"], i["id"], i.get("link", ""), i["id"], o)
         elif i.get("kind") == "waiting":
             add(waiting, 2, i["title"], i["id"], i.get("link", ""), i["id"], o)
-        elif i.get("kind") == "branch":
-            add(waiting, 3, i["title"], "in its own session", i.get("link", ""), i["id"], o)
+        # branch items are the user's own work in another session: they stay in the tree, not in the queue
 
     for lst in (needs, waiting):
         lst.sort(key=lambda e: (e["rank"],) + e["_o"])

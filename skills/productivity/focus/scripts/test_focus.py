@@ -696,7 +696,7 @@ class Queue(unittest.TestCase):
         items = [item("i1", "waiting", "Kris: mock of the banner"), item("i2", "branch", "pr-review thread resolution")]
         needs, waiting, q = self.leads(rows, items)
         self.assertEqual(waiting, ["Review on #1", "Review on #3", "Checks running on #2",
-                                   "Kris: mock of the banner", "pr-review thread resolution"])
+                                   "Kris: mock of the banner"])  # a branch-off is your own work: tree only
         self.assertEqual(q["waiting"][0]["detail"], "from alice, team-x")
         self.assertEqual(q["waiting"][1]["detail"], "no reviewer requested")
         self.assertEqual(needs, [])
