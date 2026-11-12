@@ -13,7 +13,8 @@ description: >-
   unrelated PR/issue — use `#N` only for a genuine cross-reference, otherwise
   word it, escape it, or backtick it. Adds a mermaid diagram from the diff for
   database, data-flow, or state-machine changes, and can upload a screenshot
-  through the PR's comment box with browser automation.
+  through the PR's comment box with browser automation (see
+  `github-image-upload`).
 ---
 
 # Open a Pull Request
@@ -299,35 +300,22 @@ user marks it ready (rule in "After opening"). Then write the approved ticket ed
 ## Adding a screenshot through the browser
 
 `gh` cannot upload images, but GitHub's web comment box can. When the change has
-a UI surface and you have browser automation (for example Claude in Chrome or
-the Chrome DevTools MCP) in a browser where the user is signed in to GitHub, use
-the comment box as an uploader:
+a UI surface and you have browser automation in a browser signed in to GitHub,
+take the screenshot (a before/after pair for a bug fix) after `gh pr create`,
+then follow the **`github-image-upload`** skill: check the image for secrets,
+upload it through the PR's comment box, copy the `user-attachments` URL, clear
+the box without posting, and put the URL in the `## Screenshot` slot with the
+safe-edit flow in "Updating an existing PR body" below.
 
-1. **Take the screenshot** of the running change with the browser tool. For a
-   bug fix, take a before/after pair. Crop to the part that changed.
-2. **Check it before uploading.** Look at the image: no tokens, API keys,
-   passwords, personal data, customer content or internal URLs the PR does not
-   need. On a public repo the uploaded file is public. If in doubt, show it to
-   the user first.
-3. **Open the PR page** (after `gh pr create`, so the PR exists) and put the
-   image into the "Add a comment" box at the bottom: paste it, or set it on the
-   box's file input with the tool's file/image upload action.
-4. **Wait for the upload to finish.** GitHub first inserts an
-   `Uploading <name>…` placeholder, then replaces it with markdown like
-   `<img … src="https://github.com/user-attachments/assets/<id>" />` or
-   `![name](https://github.com/user-attachments/assets/<id>)`. Read the
-   textarea's value and take the URL from it.
-5. **Do not submit the comment.** Clear the textarea and leave the page without
-   clicking Comment. The upload stays valid without posting anything.
-6. **Put the URL in the description** with the safe-edit flow in "Updating an
-   existing PR body" below: fetch the body, replace only the `## Screenshot`
-   slot, `gh pr edit --body-file`. A fixed width keeps it readable, e.g.
-   `<img width="400" alt="Settings dialog after the fix" src="https://github.com/user-attachments/assets/<id>" />`.
+Short version, if that skill is not installed: put the file on the comment
+box's file input, wait until the `Uploading…` placeholder turns into a
+`https://github.com/user-attachments/assets/<id>` URL, copy it, clear the box,
+and never click Comment.
 
 If the browser tool is missing, the user is not signed in, or the upload fails,
-leave the slot for the author and say so. Never post a comment just to get an
-upload URL. If linking a tracked issue ("Closes #123"), that's a
-legitimate `#N` — keep it.
+leave the slot for the author and say so. Never invent an image URL, and never
+post a comment just to get one. If linking a tracked issue ("Closes #123"),
+that's a legitimate `#N` — keep it.
 
 ## Updating an existing PR body
 

@@ -297,6 +297,11 @@ mutation($threadId:ID!){ resolveReviewThread(input:{threadId:$threadId}){ thread
 The REST `/replies` route 404s in some setups and has no thread id for the
 gate, so don't use it.
 
+A reply that needs a screenshot as evidence (the fixed layout, the corrected
+output): `gh` cannot upload images. Get a `user-attachments` URL with the
+`github-image-upload` skill, put the `<img>` markup in the reply body, and
+show it in the batch like any other reply.
+
 What to draft, by outcome (the resolve calls below are what you propose in the
 batch; the user's approval decides what is posted):
 
