@@ -307,8 +307,9 @@ upload it through the PR's comment box, copy the `user-attachments` URL, clear
 the box without posting, and put the URL in the `## Screenshot` slot with the
 safe-edit flow in "Updating an existing PR body" below.
 
-Short version, if that skill is not installed: put the file on the comment
-box's file input, wait until the `Uploading…` placeholder turns into a
+Short version, if that skill is not installed: drop the file onto the comment
+textarea (never click "add files": it opens a native picker), wait until the
+`Uploading…` placeholder turns into a
 `https://github.com/user-attachments/assets/<id>` URL, copy it, clear the box,
 and never click Comment.
 
