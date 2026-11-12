@@ -150,7 +150,8 @@ and GraphQL mutations), `acli … create|edit|transition|comment`, `vercel`
 deploys, `npm publish`, `npm run deploy*`, `curl` writes to a non-local host,
 and MCP tools whose names contain save, create, update, delete, send, post,
 merge, submit, resolve, publish, share or mark. **Never gated:** `git push`,
-`gh pr edit`, reads, and local files.
+`gh pr edit`, reads, local files, and Claude in Chrome's `tabs_*` tools, which
+only open, close or switch a tab on your machine.
 
 It is off by default. It needs `python3`.
 

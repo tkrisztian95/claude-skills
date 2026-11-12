@@ -322,6 +322,23 @@ class GateTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertAllowed(self.run_gate({"tool_name": name, "tool_input": tool_input}, [human("ok")]))
 
+    def test_local_browser_tab_tools_are_never_blocked(self):
+        # Opening or closing a local browser tab posts nothing. "create" in the
+        # tool name must not ask for consent.
+        for name in ("mcp__claude-in-chrome__tabs_create_mcp", "mcp__claude-in-chrome__tabs_close_mcp",
+                     "mcp__claude-in-chrome__tabs_context_mcp", "mcp__plugin_x_claude-in-chrome__tabs_create_mcp",
+                     "mcp__chrome-devtools__new_page", "mcp__chrome-devtools__close_page"):
+            with self.subTest(name=name):
+                self.assertAllowed(self.run_gate(mcp(name), [human("open PR 111 and upload the screenshots")]))
+
+    def test_create_tools_outside_local_tabs_still_block(self):
+        # Inverse of the tab exception: other "create" tools, including ones on
+        # the same browser servers, still need the user's word.
+        for name in ("mcp__linear__create_attachment", "mcp__x__tabs_create_mcp",
+                     "mcp__claude-in-chrome__create_post", "mcp__chrome-devtools__create_comment"):
+            with self.subTest(name=name):
+                self.assertBlocked(self.run_gate(mcp(name), [human("ok")]))
+
     # --- fail open --------------------------------------------------------------
 
     def test_fail_open(self):
