@@ -1,0 +1,170 @@
+---
+name: github-image-upload
+description: >-
+  Attach an image, screenshot, GIF or short video to a GitHub pull request,
+  issue or comment. `gh` and the GitHub API cannot upload images, but the web
+  comment box can: with browser automation (Claude in Chrome or the Chrome
+  DevTools MCP) in a browser signed in to GitHub, put the file into the comment
+  box, wait for GitHub to turn it into a
+  https://github.com/user-attachments/assets/… URL, read that URL, clear the
+  box without posting, then use the URL in the PR or issue description, a
+  comment, or a review-thread reply. Checks the image for secrets first, never
+  invents a URL, and posts nothing without your OK. Use whenever the user says
+  "attach a screenshot to the PR", "add an image to PR 42", "put this
+  screenshot in the description", "reply with a screenshot", "post a GIF on
+  the issue", "upload an image to GitHub", "add before/after screenshots", or
+  whenever you are about to say that `gh` can't upload images or to leave an
+  image slot empty.
+---
+
+# Attach an image to a GitHub PR, issue or comment
+
+`gh` and the GitHub REST/GraphQL API have no endpoint for image uploads. The
+web UI does: any comment box on github.com uploads a dropped or pasted file and
+inserts a `https://github.com/user-attachments/assets/<id>` URL. That URL works
+anywhere in the same repo: PR or issue description, comment, review reply.
+
+So the comment box is an **uploader**, not a place to post. Upload there, take
+the URL, clear the box, then put the URL where it belongs with `gh`.
+
+## What you need
+
+- **A browser tool**: Claude in Chrome (`upload_image`, `file_upload`,
+  `javascript_tool`) or the Chrome DevTools MCP (`upload_file`,
+  `evaluate_script`, `take_snapshot`). Load the tools before you start.
+- **A browser signed in to GitHub** as the user, with access to the repo.
+- **The image as a file or a browser screenshot.** A file path the user gave,
+  a screenshot you took with the browser tool, or a file you rendered. An image
+  pasted into the chat may exist only in the conversation, not on disk; if you
+  can't find a file for it, ask the user for the path.
+
+If any of these is missing, stop and say which one. Leave the image slot for
+the user. Never write a guessed or placeholder `user-attachments` URL.
+
+## 1. Check the image before uploading
+
+Look at it. Uploads on a public repo are public, and on a private repo anyone
+with repo access can open them. Stop and show the image to the user if it
+contains any of:
+
+- tokens, API keys, passwords, session cookies;
+- personal data (emails, names, addresses) the change does not need;
+- customer content, internal URLs, or other tabs and windows.
+
+Crop to the part that matters. For a bug fix, prefer a before/after pair taken
+at the same URL, viewport and state. GitHub caps upload size (about 10 MB for
+an image); if the upload is refused, crop, resize or compress and try again.
+
+## 2. Upload through the comment box
+
+1. **Open a page in the same repo** that has a comment box: the PR or issue
+   you are attaching to. Use the "Add a comment" box at the bottom of the
+   Conversation tab. Uploading in the same repo keeps private-repo access the
+   same as the target.
+2. **Find the box's file input.** Take a snapshot or read the page and find the
+   `input[type="file"]` that belongs to the comment composer (near "Paste,
+   drop, or click to add files"). GitHub's markup changes, so look it up each
+   time; don't hardcode an id.
+3. **Put the file in it.** Use the tool's upload action on that input:
+   `upload_image` / `file_upload` (Claude in Chrome) or `upload_file` (Chrome
+   DevTools MCP). Pasting into the focused textarea also works when the tool
+   supports it.
+4. **Wait for the upload.** GitHub first inserts
+   `![Uploading <name>…]()`, then replaces it with one of:
+   - `<img width="…" alt="…" src="https://github.com/user-attachments/assets/<id>" />`
+   - `![name](https://github.com/user-attachments/assets/<id>)`
+   - a bare `https://github.com/user-attachments/assets/<id>` line (videos)
+
+   Read the textarea's `value` with a script and poll until the `Uploading`
+   placeholder is gone. If it is still there after about 30 seconds, or GitHub
+   shows an error, treat the upload as failed.
+5. **Copy the URL** from the textarea value. Take only what GitHub inserted.
+6. **Clear the box and do not click Comment.** Set the textarea to empty so
+   GitHub does not keep it as a draft. The uploaded file stays valid without
+   posting anything. Never post a comment just to get an upload URL.
+
+Repeat for each image. You can upload several into the same box and copy all
+the URLs at once.
+
+## 3. Put the URL where it belongs
+
+Write the markup yourself so the size and alt text are right:
+
+```html
+<img width="400" alt="Settings dialog after the fix" src="https://github.com/user-attachments/assets/<id>" />
+```
+
+`alt` says what the image shows. A fixed `width` keeps big screenshots
+readable. For a before/after pair, use a table:
+
+```markdown
+| Before | After |
+| ------ | ----- |
+| <img width="400" alt="Settings dialog before" src="https://github.com/user-attachments/assets/<id>" /> | <img width="400" alt="Settings dialog after" src="https://github.com/user-attachments/assets/<id>" /> |
+```
+
+A video URL goes on its own line, with no markup around it; GitHub renders a
+player.
+
+### Into a PR or issue description
+
+Never rewrite the description from scratch: the author may have added images,
+ticked boxes or written text by hand. Edit only the image section:
+
+1. Fetch the current body: `gh pr view <n> --json body -q .body > body.md`
+   (or `gh issue view <n> --json body -q .body`). Write it to a scratch
+   directory, not the repo.
+2. Replace only the image slot (for example the `## Screenshot` section). If
+   there is no slot, add a `## Screenshot` section after the summary. Keep
+   everything else exactly as it was.
+3. Write it back: `gh pr edit <n> --body-file body.md` (or `gh issue edit`).
+
+### Into a comment or a review-thread reply
+
+A comment goes out under the user's name. Show the exact text, with the image
+markup, and post only after the user says to post it. Then post through `gh`,
+not the browser's Comment button, so the text is exactly the one approved:
+
+- PR or issue comment: `gh pr comment <n> --body-file c.md` or
+  `gh issue comment <n> --body-file c.md`.
+- Reply in a review thread: use the GraphQL thread mutation with the thread's
+  `PRRT_…` id (the REST `/replies` route 404s in some setups):
+
+  ```bash
+  gh api graphql -f threadId=PRRT_xxx -F body=@c.md -f query='
+  mutation($threadId:ID!,$body:String!){
+    addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId, body:$body}){ comment{ url } } }'
+  ```
+
+Two rules for any text you post:
+
+<!-- shared:attribution -->
+- **Attribution.** Every comment posted under the user's account says it was
+  written by Claude Code: end it with the footer
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never add
+  the user's own @-handle — the comment is already posted under their account.
+  **Footer exception:** a reply that only confirms a fix to review feedback
+  ("Fixed in commit `<sha>` …") omits the footer — the SHA and reply context
+  already mark it as automated follow-up. Pushback, follow-up notes, and
+  questions keep it.
+<!-- /shared:attribution -->
+
+<!-- shared:auto-link -->
+- **`#N` and `@name` auto-link.** In GitHub markdown a bare `#` followed by a
+  number links to that issue/PR (`#2` → issue/PR 2), and a bare `@name` pings
+  that user. Write `#N` only for a genuine cross-reference. Otherwise word it
+  ("option 2"), escape it (`\#2`), or backtick it.
+<!-- /shared:auto-link -->
+
+## 4. Verify
+
+Open the PR, issue or comment in the browser and check that the image renders:
+it is visible, and the `img` element's `naturalWidth` is above 0. On a private
+repo, `curl` on the URL fails without the user's session, so check in the
+browser. If it does not render, say so and give the URL you used.
+
+## Report
+
+Tell the user where each image went (description section or comment link) and
+show the URL. If you could not upload, say which step failed and what the user
+needs to do: sign in, give a file path, or drag the image in by hand.

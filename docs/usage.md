@@ -210,6 +210,7 @@ flowchart LR
   subgraph CLAUDE["Claude invokes"]
     direction TB
     openpr["open-pr"]
+    imgup["github-image-upload"]
     pm["pre-mortem"]
     prrev["pr-review"]
     selfrev["self-review"]
@@ -240,6 +241,8 @@ flowchart LR
   setup -.->|"env var, on your yes"| consent
 
   openpr -.->|"risky change"| pm
+  openpr -.->|"screenshot"| imgup
+  ship -.->|"screenshots"| imgup
   openpr -.-> qrule
   openpr -.->|"post-merge checks"| tracker
   pm -.->|"reads the jira epic"| tracker
@@ -332,6 +335,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "is my server secure", "/server-audit" | `server-audit` | silent host changes, printed secrets, SSH lockout | none; asks host and report path |
 | "make sonar pass on this PR" | `sonar-gate` | fixing more than the gate asks for | `.claude/sonar.md`; `SONARQUBE_CLI_TOKEN`, `SONARQUBE_CLI_ORG`, `SONARQUBE_CLI_SERVER` |
 | "/tkrisztian95-skills-setup" (you only) | `tkrisztian95-skills-setup` | skills that run without their config | writes, each on your yes: `.claude/jira.md`, `.claude/sonar.md`; the plan-first and PR-norms blocks in `~/.claude/CLAUDE.md`; `~/.claude/pr-quiz.json` or the repo's `.claude/pr-quiz.json`; `TKRISZTIAN95_CONSENT_GATE` in `~/.claude/settings.json` or `.claude/settings.local.json`; the always-on review-reply hook in `~/.claude/settings.json` |
+| "attach this screenshot to PR 42", "reply with a screenshot" | `github-image-upload` | "`gh` can't upload images", an empty screenshot slot, a made-up image URL, a comment posted just to get an upload URL, secrets in a public screenshot | none; needs a browser tool (Claude in Chrome or the Chrome DevTools MCP) signed in to GitHub |
 | "address the review comments" | `address-review` | fixes on a hunch, pre-existing bugs folded in, replies without evidence, replies posted without your OK | ledger in `~/.claude/review-ledger/`, or `CLAUDE_REVIEW_LEDGER_DIR` |
 | "create a Jira bug for X", "move PROJ-12 to Done" | `jira` | Markdown in Jira fields, writes to read-only projects, a guessed project | `JIRA_SITE`, `JIRA_USER_EMAIL`, `JIRA_API_TOKEN`; `.claude/jira.md` |
 | "quiz me on this PR" | `pr-quiz` | marking ready or approving without understanding the change | `~/.claude/pr-quiz.json`, `<repo>/.claude/pr-quiz.json`, `PR_QUIZ_MODE`; `SESSION_RETRO_DIR` moves the log |

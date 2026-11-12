@@ -109,6 +109,9 @@ SYNONYMS = {
 }
 MCP_VERBS = ("save", "create", "update", "delete", "send", "post", "merge", "submit", "resolve", "publish", "share", "mark")
 READ_VERBS = ("get", "list", "search", "read", "find", "fetch", "view", "query", "show", "describe", "count")
+# Browser tools that only open, close or switch a tab on this machine. They post
+# nothing, so a gated verb in their name ("tabs_create") is not an outward act.
+LOCAL_TAB_TOOLS = re.compile(r"^mcp__(?:\w+_)?claude-in-chrome__tabs_[a-z_]+$")
 
 METHOD_FAMILY = {
     "POST": verbs("post", "send", "create", "comment", "reply", "submit", "publish", "approve", "resolve",
@@ -405,6 +408,8 @@ def classify_argv(argv):
 
 def classify_mcp(tool_name):
     if not tool_name.startswith("mcp__") or "__" not in tool_name[5:]:
+        return None
+    if LOCAL_TAB_TOOLS.match(tool_name):
         return None
     tool = tool_name.rsplit("__", 1)[1]
     words = []

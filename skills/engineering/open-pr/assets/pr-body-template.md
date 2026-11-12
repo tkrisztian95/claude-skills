@@ -34,7 +34,7 @@ Slot for the author to drop a screenshot or short screen recording (drag it into
 the PR on GitHub — uploads to a https://github.com/user-attachments/assets/… URL).
 With browser automation, an agent can paste the image into the PR's comment box,
 copy the URL GitHub inserts, clear the box without commenting, and put the URL
-here (see the skill's "Adding a screenshot through the browser").
+here (see the github-image-upload skill).
 For a bug fix, prefer a before/after pair.
 No UI surface (refactor, build/CI, docs-only)? Keep the heading, write: `N/A — <reason>`.
 -->

@@ -169,6 +169,10 @@ can; use a top-level comment for the summary. Keep each comment to its point.
   value that gets through (e.g. "a 300-character name passes the form and fails
   the `varchar(255)` insert"). Use a GitHub `suggestion` block when the fix is a
   one-line schema or attribute change.
+- **Screenshots in a comment** (a rendering bug, a broken layout): `gh` cannot
+  upload images. Use the `github-image-upload` skill to get a
+  `user-attachments` URL through the comment box, then post the comment through
+  `gh` like any other.
 
 After posting, **remember every thread you opened** — note each comment URL
 (`#issuecomment-<id>` for top-level, `#discussion_r<id>` for review threads) and

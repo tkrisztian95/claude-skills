@@ -25,7 +25,8 @@ page, and cleanup after merge. One PR is a stack of one.
 
 This skill reuses other skills instead of repeating them:
 
-- **`open-pr`**: screenshot capture and upload, and the safe way to edit a PR body.
+- **`open-pr`**: screenshot capture and the safe way to edit a PR body.
+- **`github-image-upload`**: uploading a screenshot through the PR's comment box.
 - **`self-review`**: the findings shown before a PR is marked ready.
 - **`jira`**, a Linear MCP server, or `gh issue`: ticket moves after merge.
 
@@ -242,9 +243,9 @@ For a UI-visible PR:
 2. Capture **before** on the PR's base branch and **after** on the PR branch,
    at the same URL, viewport, and state. If the page needs sign-in and the
    browser is not signed in, ask the user to sign in, then go on.
-3. Upload with `open-pr`'s "Adding a screenshot through the browser" flow. Check
-   each image for secrets, personal data, and customer content before upload.
-   Never post a comment to get the upload URL.
+3. Upload with the `github-image-upload` skill. Check each image for secrets,
+   personal data, and customer content before upload. Never post a comment to
+   get the upload URL.
 4. Edit the body with `open-pr`'s "Updating an existing PR body" flow: fetch
    the body, replace only the screenshot section, keep everything else
    (existing images, checkbox state, footer), then `gh pr edit --body-file`.
