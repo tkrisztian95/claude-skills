@@ -4,7 +4,7 @@ description: >-
   Attach an image, screenshot, GIF or short video to a GitHub pull request,
   issue or comment. `gh` and the GitHub API cannot upload images, but the web
   comment box can: with browser automation (Claude in Chrome or the Chrome
-  DevTools MCP) in a browser signed in to GitHub, put the file into the comment
+  DevTools MCP) in a browser signed in to GitHub, drop the file onto the comment
   box, wait for GitHub to turn it into a
   https://github.com/user-attachments/assets/… URL, read that URL, clear the
   box without posting, then use the URL in the PR or issue description, a
@@ -61,27 +61,51 @@ an image); if the upload is refused, crop, resize or compress and try again.
    you are attaching to. Use the "Add a comment" box at the bottom of the
    Conversation tab. Uploading in the same repo keeps private-repo access the
    same as the target.
-2. **Find the box's file input.** Take a snapshot or read the page and find the
-   `input[type="file"]` that belongs to the comment composer (near "Paste,
-   drop, or click to add files"). GitHub's markup changes, so look it up each
-   time; don't hardcode an id.
-3. **Put the file in it.** Use the tool's upload action on that input:
-   `upload_image` / `file_upload` (Claude in Chrome) or `upload_file` (Chrome
-   DevTools MCP). Pasting into the focused textarea also works when the tool
-   supports it.
-4. **Wait for the upload.** GitHub first inserts
+2. **Drop the image onto the comment textarea.** GitHub's current PR page has
+   no `input[type="file"]` in the page until you click "Paste, drop, or click
+   to add files", and that click opens a native file picker the browser tool
+   cannot use. **Never click that link.** Drop the file onto the textarea
+   instead:
+   - Find the textarea (placeholder "Leave a comment"), scroll it into view,
+     and read its centre with `getBoundingClientRect()`.
+   - **Convert to the screenshot's coordinate frame.** Claude in Chrome reports
+     a frame with each screenshot (for example `1512x789`), which can differ
+     from the page's CSS viewport (for example `2504x1307`). Scale:
+     `x * frameWidth / innerWidth`, `y * frameHeight / innerHeight`.
+   - Claude in Chrome: `upload_image` with that `coordinate` and the
+     screenshot's `imageId`. Its screenshots are JPEG, so name the file
+     `.jpg`; a `.png` name on JPEG bytes has failed. Take the screenshot right
+     before the drop: IDs expire after a few minutes, and a failed ID must not
+     be reused.
+   - A file on disk: drop it the same way if the tool supports a file drop, or
+     use a file-input upload (`file_upload`, Chrome DevTools `upload_file`)
+     only when an `input[type="file"]` for the comment box is already in the
+     page. If neither works, stop and ask the user to drag the file in.
+3. **Wait for the upload.** GitHub first inserts
    `![Uploading <name>…]()`, then replaces it with one of:
-   - `<img width="…" alt="…" src="https://github.com/user-attachments/assets/<id>" />`
+   - `<img width="…" height="…" alt="…" src="https://github.com/user-attachments/assets/<id>" />`
    - `![name](https://github.com/user-attachments/assets/<id>)`
    - a bare `https://github.com/user-attachments/assets/<id>` line (videos)
 
-   Read the textarea's `value` with a script and poll until the `Uploading`
-   placeholder is gone. If it is still there after about 30 seconds, or GitHub
-   shows an error, treat the upload as failed.
-5. **Copy the URL** from the textarea value. Take only what GitHub inserted.
-6. **Clear the box and do not click Comment.** Set the textarea to empty so
-   GitHub does not keep it as a draft. The uploaded file stays valid without
-   posting anything. Never post a comment just to get an upload URL.
+   Poll the textarea's `value` with a script (about once a second, up to 30
+   seconds). The upload **failed** when the value is
+   `<!-- Failed to upload "<name>" -->`, when it is still empty after 30
+   seconds (the drop did not land), or when `Uploading` is still there.
+   Clear the box, take a new screenshot, and retry once at most. Then stop and
+   tell the user.
+4. **Copy the URL** from the textarea value. Take only what GitHub inserted.
+5. **Clear the box and do not click Comment.** The textarea is a React field:
+   setting `.value` alone can leave GitHub's state (and its saved draft)
+   behind. Use the native setter and fire an `input` event:
+
+   ```js
+   const t = document.querySelector('textarea[placeholder="Leave a comment"]');
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '');
+   t.dispatchEvent(new Event('input', { bubbles: true }));
+   ```
+
+   The uploaded file stays valid without posting anything. Never post a
+   comment just to get an upload URL.
 
 Repeat for each image. You can upload several into the same box and copy all
 the URLs at once.
@@ -158,10 +182,15 @@ Two rules for any text you post:
 
 ## 4. Verify
 
-Open the PR, issue or comment in the browser and check that the image renders:
-it is visible, and the `img` element's `naturalWidth` is above 0. On a private
-repo, `curl` on the URL fails without the user's session, so check in the
-browser. If it does not render, say so and give the URL you used.
+Check in the browser, not with `curl`. An upload that is not yet in any posted
+text returns 404 to `curl` without the user's session, even on a public repo.
+
+- Right after the upload: load the URL as an image in the GitHub tab and check
+  that `naturalWidth` is above 0.
+- After the URL is in the description or a comment: open that page and check
+  the `img` renders.
+
+If it does not render, say so and give the URL you used.
 
 ## Report
 
