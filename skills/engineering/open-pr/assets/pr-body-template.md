@@ -14,13 +14,16 @@ Only for a structural change. Delete this whole section otherwise.
 - Database change → mermaid erDiagram of the tables/fields/keys/relations touched.
 - Data-flow change → mermaid sequenceDiagram (ordering) or flowchart (routing).
 - State machine / lifecycle change → mermaid stateDiagram-v2.
-Build it from the diff only, show before → after if an existing shape changes,
-and add one sentence under it saying what to look at.
-Small before → after diagrams (about 8 nodes or fewer each) go side by side in
-an HTML <table>: one <td> each, a blank line on both sides of each ```mermaid
-fence. A pipe table cannot hold a fenced block.
-More than one diagram? Keep the main one open; put each extra one in
-<details><summary>Diagram: …</summary> … </details>.
+Build it from the diff only. If an existing shape changes, draw the new state
+and mark the changed parts with a note or a "(new)" label; no before/after
+diagram pairs (before/after columns are for screenshots only). Add one
+sentence under it saying what to look at.
+Small diagrams (about 8 nodes or fewer each) of the same thing — different
+parts of it, or different views of it — go side by side in an HTML <table>:
+one <td> each, a column header naming the part or view, and a blank line on
+both sides of each ```mermaid fence. A pipe table cannot hold a fenced block.
+An extra diagram that is not part of the same thing? Keep the main one open;
+put the extra one in <details><summary>Diagram: …</summary> … </details>.
 -->
 
 ```mermaid

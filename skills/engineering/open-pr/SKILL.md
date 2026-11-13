@@ -15,8 +15,9 @@ description: >-
   database, data-flow, or state-machine changes, and can upload a screenshot
   through the PR's comment box with browser automation (see
   `github-image-upload`). Lays out screenshots and diagrams side by side in
-  tables (before/after in one row, variants as columns, extra diagrams
-  collapsed) so the body stays short.
+  tables (before/after screenshots in one row, variants as columns, related
+  diagrams as columns named by the part they show, extra diagrams collapsed)
+  so the body stays short.
 ---
 
 # Open a Pull Request
@@ -200,10 +201,11 @@ How to write the diagram:
    state must trace to a changed file. Do not draw parts of the system the PR
    does not touch, except as the minimum context to anchor the change (e.g. the
    existing table a new foreign key points to).
-2. **Show before → after when the PR alters an existing shape or path.** Two
-   small diagrams side by side in a table (see "Lay out images and diagrams
-   side by side"), or one diagram with the changed parts called out in a note
-   (`Note over API: new in this PR`), beat one diagram that hides what moved.
+2. **Draw the new state and mark what changed.** When the PR alters an existing
+   shape or path, draw it as it is after the PR and call out the changed parts
+   in a note (`Note over API: new in this PR`) or a label (`Q["Job queue (new)"]`).
+   Do not draw a before diagram next to an after diagram: before/after columns
+   are for screenshots only. The sentence under the diagram says what moved.
 3. **Keep it small.** Aim for under about 15 nodes or messages. If it is bigger,
    split by concern or leave out what did not change.
 4. **Add one sentence under it** that says what to look at, e.g. "Check results
@@ -268,8 +270,13 @@ in one table row, one column each, so they are seen together.
 | A before/after pair (bug fix, UI change) | one row, two columns: `Before`, `After` |
 | The same screen in two or three variants (light/dark, desktop/mobile, empty/filled, error/success) | one row, one column per variant, the variant as the column header |
 | Several screens or steps of a flow | a grid, at most 3 columns per row; a caption row or the column header says which step each is |
-| A before → after diagram, each small (about 8 nodes or fewer) | one row, two columns, in an HTML table (below) |
-| A large diagram, or more than one diagram | the main one open; each extra one in a `<details>` block |
+| Two or three small diagrams (about 8 nodes or fewer each) of the same thing: different parts of it (the upload request, the background job), or different views of it (the request flow, the states it drives) | one row, in an HTML table (below); each column header names the part or view the diagram shows |
+| A large diagram, or an extra diagram that is not part of the same thing | the main one open; each extra one in a `<details>` block |
+
+Before/after columns are for screenshots only. Never put an old diagram next to
+a new one to compare them: draw the new state and mark what changed (see
+"Diagrams for structural changes"). Diagrams share a row because they belong
+together, and the column header says which part or view each one is.
 
 Screenshots in a markdown table. Give every `<img>` a fixed `width` (400 for two
 columns, 260 for three) and an `alt` that says what it shows:
@@ -292,13 +299,13 @@ sides of each fence, or GitHub shows the raw code:
 
 ````markdown
 <table>
-<tr><th>Before</th><th>After</th></tr>
+<tr><th>Request: enqueue the report</th><th>Worker: build and notify</th></tr>
 <tr>
 <td>
 
 ```mermaid
 flowchart LR
-  UI --> API --> DB
+  UI --> API --> Q["Job queue (new)"]
 ```
 
 </td>
@@ -306,14 +313,16 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  UI --> API --> Q[Job queue] --> DB
+  Q[Job queue] --> W[Worker] --> DB
+  W --> UI["UI via SSE"]
 ```
 
 </td>
 </tr>
 </table>
 
-Report builds now go through the job queue.
+Report builds move to the job queue; the worker writes the result and notifies
+the UI.
 ````
 
 Extra or large diagrams collapse, so they do not push the test plan off the
@@ -335,14 +344,15 @@ stateDiagram-v2
 
 Rules:
 
-- **Tables only for related visuals.** Each row compares one thing. Do not put
-  unrelated screenshots in one row to save space.
-- **Never collapse the only diagram or the before/after pair.** Those are what
-  the reviewer came for. Collapse only extra views.
+- **Tables only for related visuals.** Each row shows one thing. Do not put
+  unrelated screenshots or diagrams in one row to save space.
+- **Column headers say what differs.** For screenshots: `Before` / `After`, or
+  the variant. For diagrams: the part or view, never `Before` / `After`.
+- **Never collapse the only diagram or the before/after screenshot pair.**
+  Those are what the reviewer came for. Collapse only extra views.
 - **Side by side only when it fits.** Two columns halve the width of each
   diagram. A wide `sequenceDiagram` or a diagram above about 8 nodes becomes
-  unreadable; stack it, or show only the after diagram and describe what
-  moved in the sentence under it.
+  unreadable; give it its own row, or collapse it if it is an extra view.
 - **Keep the sentence under the table.** The table shows the change, the
   sentence says where to look.
 - **Check that it renders.** After creating the PR, open it once (`gh pr view

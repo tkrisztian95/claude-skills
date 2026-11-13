@@ -22,7 +22,9 @@ checks that the PR description carries a picture of it. Have the agent:
    (data flow).
 4. **Offer a draft.** Build a starter diagram from the diff so the author corrects
    it instead of starting blank. Mark it as a draft, keep it to what the diff
-   shows, and show before → after when the change alters an existing shape.
+   shows, and when the change alters an existing shape, draw the new state
+   and mark the changed parts with a note or a "(new)" label. Do not draft a
+   before diagram next to an after diagram.
    Example for a data-flow change:
 
    ````markdown
