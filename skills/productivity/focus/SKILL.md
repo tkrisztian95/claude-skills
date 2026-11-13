@@ -16,7 +16,7 @@ description: >-
   "make an artifact of my PRs", "start a topic for X", "link this PR to the
   topic", "park this", "add a follow-up", "what's still open on this topic",
   "am I drifting", "which session was doing Y".
-argument-hint: "[new <name> | join <slug> | add-pr <url> | add-branch | park <subject> | item ... | list | done]"
+argument-hint: "[new [name] | join <slug> | add-pr <url> | add-branch | park <subject> | item ... | list | done]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/focus.py *)
 ---
 
@@ -101,12 +101,20 @@ future sessions on that branch, but this session's prompts are not counted.
 Without the hooks the skill still works, but only while it is loaded: do the
 drift check below yourself for the rest of the session.
 
-## `/focus new <name>`: start a topic
+## `/focus new [name]`: start a topic
+
+The name is optional. With no name, the topic starts from where the session
+is: you draft the slug and title from the conversation like the rest, and the
+user confirms them with the goal and scope. `focus.py new` still needs a slug,
+so never run it before the user has seen the draft. If the conversation does
+not yet say what the work is, ask in one line what the topic is about instead
+of drafting a vague one. Tracking starts at this prompt; earlier prompts in
+the session are not added.
 
 1. Run `focus.py where` to learn the bucket, repo, branch and the active
    topics. If one already covers this work, suggest `join` instead.
-2. Draft from the conversation: a slug (lowercase, hyphens), a title of two to
-   five words, a one- or two-sentence goal, and three to six in-scope and
+2. Draft from the conversation: a slug (lowercase, hyphens; from `<name>` when
+   given), a title of two to five words, a one- or two-sentence goal, and three to six in-scope and
    out-of-scope items. Show the draft and let the user change it.
 3. `focus.py new <slug> --title "..." --goal "..." --in "..." --out "..." --session <id>`.
    It claims the current branch unless it is a default branch or you pass
