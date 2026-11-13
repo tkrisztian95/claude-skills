@@ -16,6 +16,11 @@ Only for a structural change. Delete this whole section otherwise.
 - State machine / lifecycle change → mermaid stateDiagram-v2.
 Build it from the diff only, show before → after if an existing shape changes,
 and add one sentence under it saying what to look at.
+Small before → after diagrams (about 8 nodes or fewer each) go side by side in
+an HTML <table>: one <td> each, a blank line on both sides of each ```mermaid
+fence. A pipe table cannot hold a fenced block.
+More than one diagram? Keep the main one open; put each extra one in
+<details><summary>Diagram: …</summary> … </details>.
 -->
 
 ```mermaid
@@ -36,8 +41,18 @@ With browser automation, an agent can paste the image into the PR's comment box,
 copy the URL GitHub inserts, clear the box without commenting, and put the URL
 here (see the github-image-upload skill).
 For a bug fix, prefer a before/after pair.
+Two or more images go side by side in a table, never stacked:
+- before/after → one row, two columns;
+- variants (light/dark, desktop/mobile) → one column each;
+- steps of a flow → a grid, at most 3 columns per row.
+Give each <img> a fixed width (400 for two columns, 260 for three) and an alt.
+One image → a single <img>, no table.
 No UI surface (refactor, build/CI, docs-only)? Keep the heading, write: `N/A — <reason>`.
 -->
+
+| Before | After |
+| ------ | ----- |
+| <img width="400" alt="<what it shows, before>" src="https://github.com/user-attachments/assets/<id>" /> | <img width="400" alt="<what it shows, after>" src="https://github.com/user-attachments/assets/<id>" /> |
 
 ## Monitoring and alerts
 

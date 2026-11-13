@@ -14,7 +14,9 @@ description: >-
   word it, escape it, or backtick it. Adds a mermaid diagram from the diff for
   database, data-flow, or state-machine changes, and can upload a screenshot
   through the PR's comment box with browser automation (see
-  `github-image-upload`).
+  `github-image-upload`). Lays out screenshots and diagrams side by side in
+  tables (before/after in one row, variants as columns, extra diagrams
+  collapsed) so the body stays short.
 ---
 
 # Open a Pull Request
@@ -97,7 +99,8 @@ Structure:
   take the screenshot and upload it yourself; see "Adding a screenshot through
   the browser" below. Otherwise leave the slot for the author to fill. Never
   invent an image URL. If the change has no UI surface (refactor, build/CI,
-  docs-only), write `N/A — <reason>`.
+  docs-only), write `N/A — <reason>`. Lay out two or more images in a table,
+  not one under another; see "Lay out images and diagrams side by side".
 - **Monitoring and alerts** — required; see "Monitoring and alerts" below.
 - **Test plan** — how it was/should be verified. Use `- [ ]` checkboxes only for
   things genuinely meant to be tracked; otherwise plain bullets. An item that
@@ -198,7 +201,8 @@ How to write the diagram:
    does not touch, except as the minimum context to anchor the change (e.g. the
    existing table a new foreign key points to).
 2. **Show before → after when the PR alters an existing shape or path.** Two
-   small diagrams, or one diagram with the changed parts called out in a note
+   small diagrams side by side in a table (see "Lay out images and diagrams
+   side by side"), or one diagram with the changed parts called out in a note
    (`Note over API: new in this PR`), beat one diagram that hides what moved.
 3. **Keep it small.** Aim for under about 15 nodes or messages. If it is bigger,
    split by concern or leave out what did not change.
@@ -251,6 +255,99 @@ erDiagram
 
 Adds `orders.status` and a foreign key from `orders.customer_id` to `customers`.
 ````
+
+## Lay out images and diagrams side by side
+
+A reviewer compares images, not scrolls past them. Images or diagrams stacked
+one under another make a long body and hide the difference. Put related visuals
+in one table row, one column each, so they are seen together.
+
+| You have… | Layout |
+| --------- | ------ |
+| One screenshot | a single `<img>`, no table |
+| A before/after pair (bug fix, UI change) | one row, two columns: `Before`, `After` |
+| The same screen in two or three variants (light/dark, desktop/mobile, empty/filled, error/success) | one row, one column per variant, the variant as the column header |
+| Several screens or steps of a flow | a grid, at most 3 columns per row; a caption row or the column header says which step each is |
+| A before → after diagram, each small (about 8 nodes or fewer) | one row, two columns, in an HTML table (below) |
+| A large diagram, or more than one diagram | the main one open; each extra one in a `<details>` block |
+
+Screenshots in a markdown table. Give every `<img>` a fixed `width` (400 for two
+columns, 260 for three) and an `alt` that says what it shows:
+
+```markdown
+| Before | After |
+| ------ | ----- |
+| <img width="400" alt="Settings dialog before: Save button hidden" src="https://github.com/user-attachments/assets/<id>" /> | <img width="400" alt="Settings dialog after: Save button visible" src="https://github.com/user-attachments/assets/<id>" /> |
+```
+
+```markdown
+| Light | Dark | Mobile |
+| ----- | ---- | ------ |
+| <img width="260" alt="…" src="…" /> | <img width="260" alt="…" src="…" /> | <img width="260" alt="…" src="…" /> |
+```
+
+Diagrams in an HTML table. A markdown pipe table cannot hold a fenced
+```` ```mermaid ```` block, so use `<table>` and leave a blank line on both
+sides of each fence, or GitHub shows the raw code:
+
+````markdown
+<table>
+<tr><th>Before</th><th>After</th></tr>
+<tr>
+<td>
+
+```mermaid
+flowchart LR
+  UI --> API --> DB
+```
+
+</td>
+<td>
+
+```mermaid
+flowchart LR
+  UI --> API --> Q[Job queue] --> DB
+```
+
+</td>
+</tr>
+</table>
+
+Report builds now go through the job queue.
+````
+
+Extra or large diagrams collapse, so they do not push the test plan off the
+screen:
+
+````markdown
+<details>
+<summary>Diagram: full report lifecycle (stateDiagram)</summary>
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued
+  queued --> running
+  running --> done
+```
+
+</details>
+````
+
+Rules:
+
+- **Tables only for related visuals.** Each row compares one thing. Do not put
+  unrelated screenshots in one row to save space.
+- **Never collapse the only diagram or the before/after pair.** Those are what
+  the reviewer came for. Collapse only extra views.
+- **Side by side only when it fits.** Two columns halve the width of each
+  diagram. A wide `sequenceDiagram` or a diagram above about 8 nodes becomes
+  unreadable; stack it, or show only the after diagram and describe what
+  moved in the sentence under it.
+- **Keep the sentence under the table.** The table shows the change, the
+  sentence says where to look.
+- **Check that it renders.** After creating the PR, open it once (`gh pr view
+  <n> --web`, or the browser tool) and look at the tables. A missing blank line
+  around a fence, or a `|` inside an `alt` text, breaks the layout.
 
 ## Creating it
 
@@ -305,7 +402,8 @@ take the screenshot (a before/after pair for a bug fix) after `gh pr create`,
 then follow the **`github-image-upload`** skill: check the image for secrets,
 upload it through the PR's comment box, copy the `user-attachments` URL, clear
 the box without posting, and put the URL in the `## Screenshot` slot with the
-safe-edit flow in "Updating an existing PR body" below.
+safe-edit flow in "Updating an existing PR body" below. Two or more images go
+in a table (see "Lay out images and diagrams side by side").
 
 Short version, if that skill is not installed: drop the file onto the comment
 textarea (never click "add files": it opens a native picker), wait until the
@@ -334,7 +432,8 @@ When editing, **preserve**:
 - **Screenshots / recordings** — any `https://github.com/user-attachments/assets/…`
   URL under `## Screenshot` (or anywhere). These were uploaded by the author and
   cannot be regenerated; keep them verbatim, including the surrounding `<img>` /
-  `![]()` markup.
+  `![]()` markup and the table or `<details>` block they sit in. To add an
+  image to an existing table, add a cell or a row; do not rebuild the table.
 - **Checkbox progress** — the `[x]`/`[ ]` state in `## Test plan`, and the
   tracking link on each post-merge item.
 - **Footer references** — any auto-appended issue/tracker links.
