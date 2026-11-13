@@ -38,7 +38,8 @@ added them. So:
 - **No evidence, no fix.** Never change code only because it was flagged.
 - **Verify both directions.** Show the problem happens, and look hard for proof
   that it doesn't. After a fix, show it is gone *and* that the case the
-  reviewer didn't mention still works.
+  reviewer didn't mention still works — on your machine, before you push,
+  whenever a local run is feasible. CI is a backstop, not the verification.
 - **Fix only what this PR owns.** If the problem already exists on the base
   branch, it goes in a follow-up — unless this PR cannot work or be complete
   without it.
@@ -201,10 +202,22 @@ For `introduced` and `pre-existing-required`:
 1. Keep the failing probe from step 3 — ideally committed as a test. It must
    fail without the fix.
 2. Make the smallest fix for exactly the claim. No drive-by refactors.
-3. Re-run the probe → it passes. Record it in `Verify (after)`.
+3. Re-run the probe **locally, before you push** → it passes. Record the
+   command and result in `Verify (after)`. Pushing and waiting for CI is not
+   verification — CI runs after, as a backstop. Use the strongest rung of the
+   evidence ladder from step 3 that you can run here: if the claim was about a
+   real run (devenv, sideload, curl), re-run that, not only a unit test.
 4. Re-check the opposite case — the path the reviewer didn't mention, the
-   valid input, the existing behavior next to the fix. Record it in
-   `Inverse check`.
+   valid input, the existing behavior next to the fix — locally too. Record it
+   in `Inverse check`.
+
+   **When a local run is not feasible** (it needs production data, a real
+   device, a paid or third-party service, or a deploy): write
+   `not feasible locally: <why>` in `Verify (after)`, then the strongest local
+   evidence you could get instead (a closer unit test, a stub, a script). Name
+   the check still owed in the thread reply and add it to the PR test plan as
+   a post-merge or post-deploy item. "Not feasible" means you can't run it
+   here, not that it takes a few minutes.
 5. Run the repo's own checks (lint, type-check, tests) before pushing. If the
    branch is behind its base or conflicts with it (`gh pr view <n> --json
    mergeStateStatus` says `BEHIND` or `DIRTY`), rebase onto the base first,
@@ -401,6 +414,8 @@ commands above against each install layout.
 | "The reviewer is probably right, just fix it" | Probe first. Reviewers miss guards and context. |
 | "I read the code, it's clearly a bug" | Reading is the weakest probe. Run it. |
 | "The fix is obvious, skip the failing test" | Without red-before you can't show green-after means anything. |
+| "Push it, CI will tell me if it works" | Verify locally before pushing. CI is a backstop. If you can't run it locally, write down why and what you ran instead. |
+| "The unit test passes, that's enough" | If the claim came from a real run, re-run that too when you can. |
 | "While I'm here, I'll fix this old bug too" | Base-check it. Pre-existing → follow-up unless strictly required. |
 | "It's pre-existing, so not my problem" | It still gets a follow-up link. Nothing is dropped silently. |
 | "I'll fill the ledger after replying" | The gate exists because "after" doesn't happen. |

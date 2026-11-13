@@ -43,7 +43,7 @@ Consent (one line per record, written in step 7, not checked by the gate):
 - Required because: <only for pre-existing-required: why this PR cannot work or be complete without it>
 - Follow-up: <only for pre-existing-followup: issue/PR URL or ticket key, created after the user agreed>
 - Fix: <commit SHA> <one-line summary>
-- Verify (after): <same probe after the fix, and its result — e.g. same test → PASS>
+- Verify (after): <same probe, run locally after the fix and before the push, and its result — e.g. same test → PASS; or `not feasible locally: <why>` + the strongest local evidence you got instead + the check still owed>
 - Inverse check: <the case the reviewer did not mention still works — test/command and result>
 - Reply: <drafted | posted | not posted> — <one line of what the reply says; resolve or leave open>
 - Posted: <after it went out: ISO time, reply + resolve | reply only, approved by "<the user's exact words>" — e.g. 2026-11-10T14:03Z, reply + resolve, approved by "post and resolve 1, 3"; or 2026-11-10T14:03Z, reply only, approved by "post">
