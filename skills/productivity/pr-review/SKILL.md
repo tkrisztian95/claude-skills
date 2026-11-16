@@ -11,7 +11,9 @@ description: >-
   findings, it invokes `self-review` to generate them (parallel read-only lens
   agents, including spec compliance, diagrams for database and data-flow
   changes, and UI input validation, then a checker agent that re-checks each
-  finding and scores its confidence). It drafts comments only from re-checked
+  finding and scores its confidence). It shows what bots and reviewers already
+  flagged (a SonarCloud gate that passed with new issues, CodeRabbit or Copilot
+  threads) and never re-posts it. It drafts comments only from re-checked
   findings at confidence 80 or more, shows the findings and the exact draft
   comments, and posts nothing until the user explicitly approves.
 ---
@@ -85,10 +87,22 @@ Each `self-review` finding is one report line holding a seven-field row:
 - **Pre-existing findings** (the report's "Pre-existing (propose a follow-up)"
   section) are not this PR's findings. List them as follow-ups at the gate;
   never draft them as review comments on this PR.
+- **What is already on the PR** (the report's "Already on the PR" section: a
+  quality gate's counts, open Sonar issues, bot and human threads) is not a
+  set of new comments to post. Show it at the gate. Never open a new thread
+  that repeats one: a bot or a reviewer already said it. If a finding carries
+  "also flagged by <source>", draft it only when it adds something (a concrete
+  failing input, a fix the bot missed), and then as a reply in that thread.
+  Open signals worth fixing before merge get one sentence in the summary
+  comment's Overall (e.g. "Sonar's gate passed, but its 2 new issues on
+  `config.js` are worth fixing first"), with no list and no checkboxes.
 
 Findings from another source (your own read, `/code-review`, another reviewer)
 have no `self-review` re-check. Treat them as `UNCHECKED`: show them, and draft
 a comment only for those the user picks. Or hand them to `self-review` first.
+Either way, still read what is already on the PR: follow
+`../self-review/references/pr-signals.md` (relative to this skill's directory),
+so the gate shows the bot findings and you don't duplicate them.
 
 ## Approval gate — show findings before posting
 
@@ -114,6 +128,9 @@ Show, for each finding:
 Then show:
 
 - the draft top-level summary comment, in full;
+- what is already on the PR, from the report's "Already on the PR" section:
+  each quality gate's result and counts, and every open bot or human signal,
+  so the user sees a gate that passed with open issues;
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
   why. Never approve or request changes on your own; propose it and let the user
   choose;
@@ -189,6 +206,13 @@ A review isn't done when you post it. Track the PR until it merges:
    repos/<owner>/<repo>/pulls/<num>/comments` for review threads, `gh pr view
    <num> --comments` for top-level. Surface unread replies proactively; don't wait
    to be asked.
+
+   Re-read the bots too, on the current head commit (same commands as
+   `../self-review/references/pr-signals.md`). SonarCloud edits its one comment
+   in place on each analysis, so compare its `updated_at` and the Sonar check
+   run's commit, not the comment count. Report what changed: "Sonar: 2 new
+   issues before, 0 now", a new CodeRabbit or Copilot review, a thread that
+   got resolved.
 
 2. **Watch for commits that address feedback.** When new commits land, compare
    each commit's diff against the points you raised. For each point, report

@@ -98,7 +98,9 @@ Notes on the branches:
 - **Reviewing someone else's PR.** `pr-review` gets findings (through
   `self-review`, which re-checks each one and scores its confidence), drafts
   comments only from re-checked findings at confidence 80 or more, shows them,
-  and posts only what you approve. Before an
+  and posts only what you approve. It also shows what bots and reviewers
+  already flagged (a SonarCloud gate that passed with new issues, CodeRabbit or
+  Copilot threads) and does not re-post it. Before an
   approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
   hard mode. You can also run the quiz first to read the PR.
 - **Start of day.** `wrap` is an end-of-session sweep. Run in a fresh session,
