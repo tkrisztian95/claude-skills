@@ -84,7 +84,10 @@ DEPLOY = verbs("deploy", "redeploy", "publish", "release", "ship", "promote", "r
 # What a user may say to authorize a tool verb (from an MCP tool name, an acli
 # subcommand, or a GraphQL mutation name).
 SYNONYMS = {
-    "save": ("save", "create", "update", "edit", "post", "log"),
+    # save_* MCP tools create or update a record (Linear: status, assignee, labels), so status-change
+    # verbs name them too: "move INT-1 to In Progress", "mark it done", "assign it to me".
+    "save": ("save", "create", "update", "edit", "post", "log", "move", "mark", "set", "change", "assign",
+             "transition"),
     "create": ("create", "file", "raise", "log"),
     "add": ("add", "post", "reply", "comment", "attach"),
     "update": ("update", "edit", "change", "modify", "rename", "move", "assign", "mark"),

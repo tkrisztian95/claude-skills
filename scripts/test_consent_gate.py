@@ -214,6 +214,26 @@ class GateTest(unittest.TestCase):
                                          [human("send it to #general")]))
         self.assertAllowed(self.run_gate(mcp("mcp__linear__delete_comment"), [human("delete my comment")]))
 
+    def test_status_change_verbs_allow_save_tools(self):
+        # save_* MCP tools create AND update, so a status change ("move X to In Progress") names them.
+        for reply in ("move INT-365 to In Progress in Linear", "set INT-365 to In Progress",
+                      "mark INT-365 as done", "change the status to Todo", "assign it to me",
+                      "transition LIN-4 to Done"):
+            with self.subTest(reply=reply):
+                self.assertAllowed(self.run_gate(mcp("mcp__linear__save_issue", id="INT-365", state="In Progress"),
+                                                 [said("Done."), human(reply)]))
+
+    def test_yes_to_a_move_question_allows_save_tools(self):
+        question = ("needs input: Move INT-365 from Backlog to In Progress in Linear now? "
+                    "Answer \"yes, move it\" and I'll run it.")
+        self.assertAllowed(self.run_gate(mcp("mcp__linear__save_issue", id="INT-365", state="In Progress"),
+                                         [said(question), human("yes, move it")]))
+
+    def test_move_does_not_cover_delete_or_send(self):
+        for name in ("mcp__linear__delete_comment", "mcp__plugin_slack_slack__slack_send_message"):
+            with self.subTest(name=name):
+                self.assertBlocked(self.run_gate(mcp(name), [human("move INT-365 to In Progress")]))
+
     def test_slash_command_names_the_action(self):
         entry = human("<command-name>/tkrisztian95-skills:open-pr</command-name>\n"
                       "<command-message>open-pr</command-message>\n<command-args></command-args>")
