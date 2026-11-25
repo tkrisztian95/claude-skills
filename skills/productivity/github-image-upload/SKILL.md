@@ -55,6 +55,22 @@ Crop to the part that matters. For a bug fix, prefer a before/after pair taken
 at the same URL, viewport and state. GitHub caps upload size (about 10 MB for
 an image); if the upload is refused, crop, resize or compress and try again.
 
+Crop with the bundled script; do not write a crop script of your own or start
+a browser to crop:
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/scripts/crop.py box <in> <out> <x> <y> <w> <h>
+python3 ${CLAUDE_SKILL_DIR}/scripts/crop.py top <h> <in>:<out> [<in>:<out> ...]
+```
+
+`x`, `y` is the box's top-left corner in image pixels; a box past the edge is
+clamped. It reads PNG and JPEG, writes the format the `<out>` name says, and
+prints `<out> <width>x<height>` for each file. It uses ImageMagick when
+installed, else CoreGraphics through `osascript` on macOS; with neither it
+exits 1 and says so. Do not fall back to `sips -c --cropOffset`: with an
+offset of 0 it crops the centre, or not at all, without an error. Look at the
+cropped image before you upload it.
+
 ## 2. Upload through the comment box
 
 1. **Open a page in the same repo** that has a comment box: the PR or issue
