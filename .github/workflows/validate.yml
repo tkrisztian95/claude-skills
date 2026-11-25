@@ -56,6 +56,8 @@ jobs:
         run: python3 -m unittest discover -s skills/productivity/address-review/scripts -v
       - name: focus registry and hook tests
         run: python3 -m unittest discover -s skills/productivity/focus/scripts -v
+      - name: github-image-upload crop tests
+        run: python3 -m unittest discover -s skills/productivity/github-image-upload/scripts -v
       - name: pr-quiz resolver tests
         run: python3 -m unittest discover -s skills/productivity/pr-quiz/scripts -v
       - name: session-retro extractor tests
