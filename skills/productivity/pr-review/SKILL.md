@@ -9,8 +9,9 @@ description: >-
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
   findings, it invokes `self-review` to generate them (parallel read-only lens
-  agents, including spec compliance, diagrams for database and data-flow
-  changes, and UI input validation, then a checker agent that re-checks each
+  agents, including spec compliance, a proof lens that checks the PR shows the
+  change works (before/after screenshots for any UI code change), diagrams for
+  database and data-flow changes, and UI input validation, then a checker agent that re-checks each
   finding and scores its confidence). It shows what bots and reviewers already
   flagged (a SonarCloud gate that passed with new issues, CodeRabbit or Copilot
   threads) and never re-posts it. It drafts comments only from re-checked

@@ -22,6 +22,9 @@ Load only what's installed and relevant; don't force-load everything. Common map
   for a framework-specific claim, a schema skill for a migration claim. Do not
   tell the checker which lens found it.
 - **Tests lens** → any project testing skill; otherwise review coverage directly.
+- **Proof lens** → `github-image-upload` to read how PR images are attached;
+  `web-design-guidelines` when comparing before/after screenshots of a UI
+  change.
 - **Unsure what exists** → use `find-skills` to discover an installed skill for the
   lens before falling back to a from-scratch review.
 

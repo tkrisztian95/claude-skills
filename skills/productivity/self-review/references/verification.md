@@ -47,8 +47,8 @@ or which lens found it. The checker must reach its own view from the code. If it
 sees the lens's argument, it tends to agree with it.
 
 Model: `opus` when any finding in the file is a bug, logic, edge-case or
-security finding; `sonnet` for the rest (spec, CLAUDE.md, tests, diagrams, input
-validation, history). If the model is not available, omit `model` and use the
+security finding; `sonnet` for the rest (spec, CLAUDE.md, tests, proof,
+diagrams, input validation, history). If the model is not available, omit `model` and use the
 session default.
 
 ## Checker prompt
@@ -60,8 +60,9 @@ You are a read-only checker. You verify claims about a pull request. You do not
 review the PR for new problems and you do not fix anything.
 
 Rules: read-only. Use Read, Grep, Glob and read-only Bash (git diff, git log,
-git blame, git show, git grep, gh pr view, gh pr diff). No edits, no writes, no
-checkout, no gh commands that change anything.
+git blame, git show, git grep, gh pr view, gh pr diff, gh pr checks, and
+GET-only gh api calls with no -X, -f or -F). No edits, no writes, no checkout,
+no gh commands that change anything.
 
 PR: <title>
 Body:
@@ -97,6 +98,10 @@ For each claim below:
    100 = certain: real, the evidence shows it directly, it will happen often
    A CLAUDE.md or AGENTS.md claim scores 80 or more only if you can quote the
    exact rule and it applies to this file.
+   A proof claim ("no test covers this", "no screenshot", "the check fails on
+   head", "the test passes on base too") is CONFIRMED only after you looked
+   for the proof yourself: git grep the tests at head, read the PR body and
+   its comments, list the check runs on head. Proof you find refutes it.
 
 Claims:
 <ID> | <file:line> | <claim>
@@ -107,7 +112,8 @@ Return only these lines, one per claim, nothing else:
 ````
 
 The evidence must cite at least one `file:line` (or `spec-file:line`, or a commit
-SHA for scope). A verdict without a `file:line` counts as `UNSURE`.
+SHA for scope). A proof finding may cite the PR body section, a comment URL or a
+check-run URL instead. A verdict without any of these counts as `UNSURE`.
 
 ## Applying the results
 
@@ -148,7 +154,8 @@ severity | file:line | problem | suggested fix | confidence | verdict | evidence
 - `verdict`: `CONFIRMED`, `UNSURE`, or `UNCHECKED`. `REFUTED` rows are dropped
   and only counted. Pre-existing rows keep their verdict and sit in their own
   section.
-- `evidence`: at least one `file:line` (or `spec-file:line`, or a commit SHA),
+- `evidence`: at least one `file:line` (or `spec-file:line`, or a commit SHA;
+  for a proof finding, the PR body section, a comment URL or a check-run URL),
   then one sentence. From the checker, or the orchestrator for `UNCHECKED`.
 
 Lens agents still return the first four fields only. The checker adds the last
