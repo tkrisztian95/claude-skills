@@ -34,7 +34,8 @@ the URL, clear the box, then put the URL where it belongs with `gh`.
   `evaluate_script`, `take_snapshot`). Load the tools before you start.
 - **A browser signed in to GitHub** as the user, with access to the repo.
 - **The image as a file or a browser screenshot.** A file path the user gave,
-  a screenshot you took with the browser tool, or a file you rendered. An image
+  a screenshot you took with the browser tool, or a file you rendered (step 2
+  has a route for a file on disk). An image
   pasted into the chat may exist only in the conversation, not on disk; if you
   can't find a file for it, ask the user for the path.
 
@@ -93,10 +94,50 @@ cropped image before you upload it.
      `.jpg`; a `.png` name on JPEG bytes has failed. Take the screenshot right
      before the drop: IDs expire after a few minutes, and a failed ID must not
      be reused.
-   - A file on disk: drop it the same way if the tool supports a file drop, or
-     use a file-input upload (`file_upload`, Chrome DevTools `upload_file`)
-     only when an `input[type="file"]` for the comment box is already in the
-     page. If neither works, stop and ask the user to drag the file in.
+   - **A PNG or other file on disk.** `upload_image` cannot send it: it takes
+     only screenshot IDs. Keep the file's own bytes and name (no `.jpg`
+     rename here). Pick the route for your tool:
+     - **Chrome DevTools MCP.** `take_snapshot`, find the uid of the "Paste,
+       drop, or click to add files" control under the comment box, and call
+       `upload_file` with that uid and the absolute path. The tool catches the
+       file chooser itself, so no native dialog opens. This is the only case
+       where you may target that control. The path must be on the machine
+       that runs the browser.
+     - **Claude in Chrome.** `file_upload` needs an `input[type="file"]` ref,
+       and the comment box has none. Add a temporary input, fill it, then hand
+       the file to the textarea as a drop. No screenshot or coordinate scaling
+       is needed:
+       1. `javascript_tool`:
+
+          ```js
+          const i = document.createElement('input');
+          i.type = 'file'; i.id = 'claude-upload'; i.multiple = true;
+          document.body.append(i);
+          ```
+
+       2. `find` the input (`#claude-upload`) to get its ref, then
+          `file_upload` with that ref and the absolute path.
+       3. `javascript_tool`:
+
+          ```js
+          const i = document.getElementById('claude-upload');
+          const t = document.querySelector('textarea[placeholder="Leave a comment"]');
+          const dt = new DataTransfer();
+          for (const f of i.files) dt.items.add(f);
+          for (const type of ['dragenter', 'dragover', 'drop'])
+            t.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+          i.remove();
+          ```
+
+       `file_upload` takes only files shared with the session (chat
+       attachments, the session's uploads or outputs folders, folders the user
+       connected), under 10 MB per call. It rejects any other path: ask the
+       user to share the file or connect its folder.
+     - **Neither works.** Stop and ask the user to drag the file into the
+       comment box, then continue at step 3.
+
+     Do not open the file in a tab and screenshot it for `upload_image`. That
+     re-encodes it as a scaled JPEG.
 3. **Wait for the upload.** GitHub first inserts
    `![Uploading <name>…]()`, then replaces it with one of:
    - `<img width="…" height="…" alt="…" src="https://github.com/user-attachments/assets/<id>" />`
