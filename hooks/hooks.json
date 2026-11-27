@@ -84,6 +84,36 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *git*|*\"gh \"*|*acli*|*jira*|*linear*|*glab*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*__(\\w*([Ii]ssue|[Tt]icket|[Ww]ork_?[Ii]tem)\\w*|create_pull_request)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec python3 \"$f\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "EnterWorktree",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec python3 \"$f\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Stop": [
