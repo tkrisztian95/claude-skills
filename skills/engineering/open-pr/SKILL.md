@@ -6,7 +6,8 @@ description: >-
   footer), and open it as a draft by default. Assigns the author and requests
   reviewers from config or CODEOWNERS (skipped on your own personal repo), tracks
   every test-plan item that can only be checked after merge or deploy in the
-  originating ticket (or a new issue when there is none), and rebases a branch that is behind its base instead of
+  originating ticket (or a new issue when there is none), moves the PR's ticket out of the backlog once
+  work starts (and says so in one line), and rebases a branch that is behind its base instead of
   merging the base in. Use whenever the user wants to open, create, raise, submit,
   or "put up" a PR, or says "open a PR for this", "gh pr create", "make a pull
   request". Headline rule: never let a bare `#N` in the body auto-link to an
@@ -179,6 +180,37 @@ is forgotten.
    A `#123` written there is a real cross-reference, so it may auto-link.
 5. **If the user declines**, keep the item and say in your report that it is
    not tracked anywhere.
+
+## The ticket moves when the PR opens
+
+A ticket that is being built but still shows Backlog misleads everyone who
+reads the board. Some repos are connected to their tracker and move the ticket
+on PR open; many are not.
+
+<!-- shared:ticket-start -->
+- **Move the ticket when work starts.** When work on a ticket begins (a
+  branch or worktree for it, its first commit, or its PR), read the ticket's
+  current state. If it is still not started (Backlog, Todo, Triage, Open),
+  move it to the tracker's started state: In Progress, or In Review when the
+  PR is ready for review. Assign it to the user if it has no assignee. For a
+  tracker with no states, such as a plain GitHub issue, assigning it is the
+  move. Do not ask first; say it in one line: "Moved PROJ-12 to In Progress
+  (work started)." Reading first matters: a repo connected to the tracker may
+  already have moved it on PR open, and a ticket must never go backwards
+  (In Review to In Progress) or skip to Done. Leave it as is when its project
+  is read-only or the user said to leave it.
+- **File work that starts now in the started state.** A ticket created for
+  work that starts in the same request ("file a ticket and fix it") is
+  created in progress and assigned to the user, not left in the backlog.
+<!-- /shared:ticket-start -->
+
+1. **Find the ticket** the PR is for, as in step 2 of "Post-merge checks get
+   tracked": the user's request, the branch name, the commits.
+2. **After `gh pr create`**, read the ticket. If it already shows the PR (an
+   integration attached it) and a started state, do nothing. Otherwise move it
+   per the rule above (In Progress for a draft PR, In Review for a PR that is
+   ready) and link the PR from it if the tracker has no link yet.
+3. **Report it** in the one line with the PR URL. No ticket found: say nothing.
 
 ## Diagrams for structural changes
 

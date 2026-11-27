@@ -6,6 +6,9 @@ Every record has a "kind":
 
   status     what was checked and what was skipped (gh missing, not a repo, ...)
   pr         an open PR you authored that has at least one flag
+  pr_ticket  an open PR you authored whose title/branch names ticket keys
+             (input for the ticket-drift check: a ticket still in the backlog
+             while its PR is open)
   merged_pr  a PR you authored, merged recently, whose title/branch/body names
              ticket keys (input for the optional ticket-drift check), or whose
              test plan still has unticked items with no follow-up link
@@ -232,8 +235,26 @@ def pr_flags(pr: dict, draft_days: int, stale_days: int) -> dict:
     }
 
 
+def pr_ticket_record(pr: dict) -> dict | None:
+    """A pr_ticket record for an open PR that names ticket keys, or None (pure; unit-tested).
+
+    Branch names are often lower case (feat/abc-12-x), so the branch is upper-cased first. A
+    branch word that only looks like a key (FIX-2) is dropped later: the tracker doesn't know it."""
+    keys = ticket_keys(pr.get("title"), (pr.get("headRefName") or "").upper())
+    if not keys:
+        return None
+    return {
+        "kind": "pr_ticket",
+        "repo": (pr.get("repository") or {}).get("nameWithOwner"),
+        "number": pr.get("number"),
+        "url": pr.get("url"),
+        "draft": bool(pr.get("isDraft")),
+        "tickets": keys,
+    }
+
+
 def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
-    counts = {"open_prs": 0, "flagged_prs": 0, "merged_prs": 0, "merged_with_tickets": 0,
+    counts = {"open_prs": 0, "flagged_prs": 0, "open_with_tickets": 0, "merged_prs": 0, "merged_with_tickets": 0,
               "merged_with_untracked_test_items": 0}
     if not gh_ok:
         emit({"kind": "status", "check": "prs", "ok": False, "reason": gh_reason})
@@ -260,6 +281,10 @@ def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
             counts["flagged_prs"] += 1
         if rec["flags"] or args.all:
             emit(rec)
+        tickets = pr_ticket_record(node)
+        if tickets:
+            counts["open_with_tickets"] += 1
+            emit(tickets)
 
     since = datetime.fromtimestamp(NOW.timestamp() - args.merged_days * 86400, timezone.utc)
     merged, _, error = gh_search(

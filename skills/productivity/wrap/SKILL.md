@@ -11,7 +11,7 @@ description: >-
   TODO items with no ticket, steps handed to you that never happened, promised
   ticket moves), recently merged PRs whose test plan still has unticked post-merge
   items not tracked in any ticket, and, when a Linear or Jira tool is available,
-  tickets from recently merged PRs that are not done. Outputs a numbered checklist (needs you
+  tickets from recently merged PRs that are not done and tickets of open PRs still in the backlog. Outputs a numbered checklist (needs you
   now / can close / FYI) and applies only the items you pick. Use when the user
   says "/wrap", "wrap up", "let's wrap", "end of day", "before I log off", "what's
   left open", "loose ends", "finish line", "what did I forget", "close the
@@ -92,7 +92,8 @@ the skill's `allowed-tools` rule, so it runs without a permission prompt.
 
 It prints JSON Lines, one record per finding, and takes 10–30 s with many PRs.
 Records: `status` (what ran, what was skipped and why), `pr` (your open PRs
-with flags), `merged_pr` (merged in the last 7 days, with ticket keys found in
+with flags), `pr_ticket` (an open PR of yours that names ticket keys in its
+title or branch), `merged_pr` (merged in the last 7 days, with ticket keys found in
 title/branch/body, and `untracked_test_items`: unticked `- [ ]` lines under the
 body's Test plan heading with no `#N`, URL or ticket key on the line),
 `worktree`, `branch`, `stash`, `summary`. Items without
@@ -127,8 +128,8 @@ the session scan is partial.
 
 ## 3. Ticket drift (optional)
 
-Only when `merged_pr` records with `tickets` exist **and** a tracker tool is
-available. Detect;
+Only when `pr_ticket` or `merged_pr` records with `tickets` exist, or this
+session created or worked on a ticket, **and** a tracker tool is available. Detect;
 don't assume:
 
 - an MCP server whose tools read issues (names containing `linear`, `jira` or
@@ -136,9 +137,17 @@ don't assume:
 - a CLI on `PATH`: `acli` (Atlassian), `jira` (jira-cli), `linear`.
 
 Use whatever site/workspace that tool is already configured for. Never guess
-or hardcode one. Look up each key read-only (cap about 20). Flag tickets not
-in a done state (Jira status category "Done"; Linear state type `completed` or
-`canceled`). Keys the tracker doesn't know are regex noise; drop them silently.
+or hardcode one. Look up each key read-only (cap about 20). Flag:
+
+- **merged, not done**: a `merged_pr` ticket not in a done state (Jira status
+  category "Done"; Linear state type `completed` or `canceled`);
+- **in progress, still in the backlog**: a `pr_ticket` ticket, a ticket in
+  the current branch name, or a ticket created or worked on in this session,
+  that is still in a not-started state (Jira status category "To Do"; Linear
+  state type `backlog`, `unstarted` or `triage`) while its branch or PR
+  exists. Proposed action: move it to In Progress (In Review if its PR is
+  ready for review).
+ Keys the tracker doesn't know are regex noise; drop them silently.
 No tool found: one FYI line, "ticket drift not checked: no Linear/Jira tool".
 
 ## 4. Unverified checks on merged PRs

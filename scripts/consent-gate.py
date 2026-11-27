@@ -12,7 +12,8 @@ publishing, a write call to an API — unless the user explicitly asked for it:
 
 A bare "ok", "do it", "retry" or "do as suggested" is not consent for an
 outward action. Local work (files, git commit, git push, gh pr edit, reads) is
-never gated.
+never gated. One write passes without a named verb: moving a ticket to its
+started state right after ticket-start.py asked for it (ticket_start_allows).
 
 Opt-in: does nothing unless TKRISZTIAN95_CONSENT_GATE=1. Wired as a plugin
 hook in hooks/hooks.json for the Bash tool and every MCP tool.
@@ -529,6 +530,27 @@ def last_exchange(path):
     return user_text, None
 
 
+# --- ticket-start hook-in --------------------------------------------------------
+
+
+def ticket_start_allows(payload):
+    """True when ticket-start.py nudged Claude to move this ticket to its started state and the call does
+    only that. The user asked for that move to be automatic, so it needs no named verb. Narrow on purpose:
+    see start_move_allowed in ticket-start.py."""
+    if os.environ.get("TKRISZTIAN95_TICKET_START") == "0":
+        return False
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ticket-start.py")
+    if not os.path.isfile(path):
+        return False
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ticket_start", path)
+    if spec is None or spec.loader is None:
+        return False
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return bool(mod.start_move_allowed(payload))
+
+
 # --- main ---------------------------------------------------------------------
 
 
@@ -571,6 +593,8 @@ def main():
             (label, fam) for label, fam in actions
             if not names_action(user_text, fam) and not answers_question(user_text, claude_text, fam)
         ]
+        if missing and ticket_start_allows(payload):
+            missing = []
     except Exception:  # noqa: BLE001 - fail open on anything unexpected
         return 0
     if missing:

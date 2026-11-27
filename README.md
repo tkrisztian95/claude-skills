@@ -237,6 +237,49 @@ from `hooks/hooks.json` into its own `settings.json`. To check that it is
 live, look for it in `/hooks`. Then, in a repo with `PR_QUIZ_MODE=hard`, ask
 Claude to run `gh pr ready` on an unquizzed draft PR: it must be blocked.
 
+### Ticket start (on by default)
+
+A `PostToolUse` hook for one failure: a ticket is created in a session, work
+on it starts in that same session, and the ticket stays in Backlog until
+someone notices. Trackers that move a ticket on PR open only do so for repos
+connected to them, and only once the PR exists.
+
+- It remembers every ticket the session creates, and its state: an MCP tool
+  whose name says issue, ticket or work item (create, or save without an id),
+  or `acli jira workitem create`, `jira issue create`, `gh issue create`,
+  `glab issue create`, `linear issue create`. The key comes from the tool's
+  response (`ABC-123`, or `owner/repo#N` for GitHub).
+- It notes when one is moved: an update or transition with a state, or
+  `acli jira workitem transition`, `jira issue move`, `linear issue update`.
+- When work starts while a ticket is still not started (`git checkout -b`,
+  `git switch -c`, `git worktree add`, `git commit`, `gh pr create`,
+  `glab mr create`, the `EnterWorktree` tool, or an MCP `create_pull_request`),
+  and the branch, commit message, PR title or worktree name names the key, it
+  tells Claude to read the ticket's live state, move it to In Progress without
+  asking, assign it if nobody owns it, and say so in one line. With exactly one
+  pending ticket and no key named, it asks Claude to judge. Each ticket gets
+  one hint.
+- With the consent gate on, that one move (state and assignee only, on the
+  ticket the hook named, never to Done or Canceled) passes without you naming
+  it. Any other ticket write still needs your words.
+
+State is one file per session in `~/.claude/ticket-start/` (or
+`$TICKET_START_DIR`), deleted after 14 days. It needs `python3`.
+
+It is on by default because it only adds context. **Disable** it with
+`TKRISZTIAN95_TICKET_START=0` in `env` of `~/.claude/settings.json`.
+
+**Failure.** The hook never blocks. An error shows
+`ticket-start hook: <reason>, hint is OFF for this call`; a missing script
+shows `ticket-start hook: script not found at <path>, hint is OFF`. A ticket
+it missed (a tracker it does not recognize, work in another session) still
+shows up in `/wrap` under ticket drift.
+
+The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
+[`scripts/ticket-start.py`](./scripts/ticket-start.py). A `link-skills.sh`
+symlink install must copy its three `PostToolUse` entries into its own
+`settings.json`, as for the gates above.
+
 ### Focus hints (opt-in)
 
 The hook side of the `focus` skill: four hooks that keep each session tied to
@@ -304,7 +347,7 @@ These pair well with this plugin, but are not bundled with it.
 .claude-plugin/plugin.json   # plugin manifest — lists every shipped skill
 .claude-plugin/marketplace.json # one-plugin marketplace pointing at this repo
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
-hooks/hooks.json              # plugin hooks (consent gate, pr-quiz gate, focus hints)
+hooks/hooks.json              # plugin hooks (consent gate, pr-quiz gate, ticket start, focus hints)
 docs/usage.md                 # usage guide: entry points, PR lifecycle, hooks, cheat sheet
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
 scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)

@@ -1,6 +1,6 @@
 ---
 name: jira
-description: "Use when the user wants to create, edit, comment on, transition, link, search, or view Jira tickets/issues/stories/bugs. Examples: \"Create a Jira bug for X\", \"File a task in PROJ\", \"Open a story\", \"Update ticket PROJ-540\", \"Move PROJ-12 to Done\", \"Find open bugs in PROJ\"."
+description: "Use when the user wants to create, edit, comment on, transition, link, search, or view Jira tickets/issues/stories/bugs, or starts work on a Jira ticket (moves it to In Progress automatically). Examples: \"Create a Jira bug for X\", \"File a task in PROJ\", \"Open a story\", \"Update ticket PROJ-540\", \"Move PROJ-12 to Done\", \"Find open bugs in PROJ\"."
 ---
 
 # JIRA Integration
@@ -140,6 +140,9 @@ Use `--paginate` to pull all results, `--count` for just a total, `--csv` for a 
 
 2. Required: project key, issue type (Bug/Task/Story/Epic), summary. Optional: description, labels, assignee, parent epic.
 
+   If the same request also starts the work ("file a bug and fix it"), create it assigned to `@me` and
+   transition it to In Progress right after creating it (see [Start work on a ticket](#start-work-on-a-ticket)).
+
 3. **Pick the right parent epic.** Unless the issue type is Epic, always try to place the new item under the correct epic.
    - First check any routing config.
    - Otherwise list the project's open epics and match by subject:
@@ -218,6 +221,36 @@ acli jira workitem comment list --key "TICKET-KEY" --json
 acli jira workitem comment update --key "TICKET-KEY" --id 10001 --body-adf /tmp/comment.json
 ```
 
+### Start work on a ticket
+
+<!-- shared:ticket-start -->
+- **Move the ticket when work starts.** When work on a ticket begins (a
+  branch or worktree for it, its first commit, or its PR), read the ticket's
+  current state. If it is still not started (Backlog, Todo, Triage, Open),
+  move it to the tracker's started state: In Progress, or In Review when the
+  PR is ready for review. Assign it to the user if it has no assignee. For a
+  tracker with no states, such as a plain GitHub issue, assigning it is the
+  move. Do not ask first; say it in one line: "Moved PROJ-12 to In Progress
+  (work started)." Reading first matters: a repo connected to the tracker may
+  already have moved it on PR open, and a ticket must never go backwards
+  (In Review to In Progress) or skip to Done. Leave it as is when its project
+  is read-only or the user said to leave it.
+- **File work that starts now in the started state.** A ticket created for
+  work that starts in the same request ("file a ticket and fix it") is
+  created in progress and assigned to the user, not left in the backlog.
+<!-- /shared:ticket-start -->
+
+With `acli`, read, then move and assign:
+
+```bash
+acli jira workitem view KEY --json | jq -r '.fields.status.name, .fields.status.statusCategory.name'
+acli jira workitem transition --key "KEY" --status "In Progress" --yes
+acli jira workitem assign --key "KEY" --assignee "@me"
+```
+
+Move it only when the status category is "To Do". The status name differs
+per workflow ("Selected for Development", "Open"); the category does not.
+
 ### Transition a ticket
 
 Target the status name directly — no ID lookup:
@@ -238,7 +271,8 @@ List types with `acli jira workitem link type`.
 
 ## Behavior
 
-- Always confirm ticket details with the user before creating/updating.
+- Always confirm ticket details with the user before creating/updating. One exception: the start-of-work
+  move in [Start work on a ticket](#start-work-on-a-ticket) is automatic, and you report it in one line.
 - When creating from a code-change context, infer a good summary and description from the conversation.
 - After creation, always return the browse URL so the user can click through.
 - Prefer `--json` output and parse with `jq` when you need to read specific fields.

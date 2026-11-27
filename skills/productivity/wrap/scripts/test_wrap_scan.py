@@ -71,6 +71,17 @@ class TicketKeys(unittest.TestCase):
         self.assertEqual(wrap_scan.ticket_keys("UTF-8 and SHA-256 per RFC-9110"), [])
 
 
+class PrTicketRecord(unittest.TestCase):
+    def test_keys_from_title_and_lower_case_branch(self):
+        rec = wrap_scan.pr_ticket_record({"number": 4, "title": "Fix crash", "headRefName": "fix/abc-12-crash",
+                                          "isDraft": True, "url": "u", "repository": {"nameWithOwner": "o/r"}})
+        self.assertEqual(rec, {"kind": "pr_ticket", "repo": "o/r", "number": 4, "url": "u", "draft": True,
+                               "tickets": ["ABC-12"]})
+
+    def test_no_keys_no_record(self):
+        self.assertIsNone(wrap_scan.pr_ticket_record({"title": "Bump deps", "headRefName": "chore/deps"}))
+
+
 class UntrackedTestItems(unittest.TestCase):
     BODY = "\n".join([
         "## Summary",
