@@ -70,7 +70,9 @@ written `focus.py`. Every command prints JSON. Run it from the session's working
 directory: it reads the bucket, repo and branch from there.
 
 <!-- shared:relay-warnings -->
-The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+The user sees only what you write, not this script's stderr or text a hook
+injects. Repeat every warning and error the script prints, word for word. Do
+not summarize one away.
 <!-- /shared:relay-warnings -->
 
 **Session id.** With the hooks on, every prompt's context has a line
