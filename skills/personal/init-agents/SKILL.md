@@ -39,13 +39,14 @@ Templates live in this skill's `assets/`:
 
 1. **Confirm the target.** Run from the repo root. Bail if there's no `.git`
    (offer `git init`). If `AGENTS.md` or `CLAUDE.md` already exist, read them and
-   treat this as a **refresh**: preserve any content the templates don't cover
-   (especially generated blocks like `<!-- gitnexus:start -->…<!-- gitnexus:end -->`
-   in `CLAUDE.md`) and ask before overwriting hand-written sections.
+   treat this as a **refresh** (see "Refresh" below): the template parts are
+   regenerated, hand-written sections are kept.
 
 2. **Detect context** (don't ask what you can infer):
    - Repo slug — `gh repo view --json nameWithOwner -q .nameWithOwner` (fallback:
-     parse `git remote get-url origin`). Substitute into `{{OWNER_REPO}}`.
+     parse `git remote get-url origin`). On a refresh with no remote, reuse the
+     slug the existing `AGENTS.md` already has. With no slug at all, use the
+     literal `OWNER/REPO` and say in the report that it must be filled in.
    - Git identity — `git config user.email` (report it; the base just says to
      verify before committing, no hardcoded address).
    - Process level — `full` or `light`, when the caller passed one or
@@ -90,8 +91,6 @@ Templates live in this skill's `assets/`:
 
 4. **Compose `AGENTS.md`:**
    - Start from `assets/AGENTS.base.md`.
-   - Replace `{{OWNER_REPO}}` with the detected slug (or a clear placeholder if
-     there's no remote yet).
    - Replace the `<!-- PROCESS-LEVEL -->` marker with `**Process level:** full`
      or `**Process level:** light` when step 2 found one. Otherwise delete the
      marker and its blank line.
@@ -100,8 +99,10 @@ Templates live in this skill's `assets/`:
      review-skills, gitnexus, data-structure-sync, playwright-visual,
      ui-ux-pro-max, ui-accessible-components, ideas-inbox, ai-usage-record.
      Separate each with a blank line. Drop the marker if no modules are chosen.
-   - No `<!-- … -->` template marker and no `{{…}}` placeholder may remain,
-     except an owner/repo placeholder you chose on purpose.
+   - Replace `{{OWNER_REPO}}` everywhere in the composed text (it appears in
+     modules, not in the base) with the slug from step 2.
+   - On a refresh, append the hand-written sections (see "Refresh").
+   - No `<!-- … -->` template marker and no `{{…}}` placeholder may remain.
    - Write it to `./AGENTS.md`.
 
 5. **Compose `CLAUDE.md`:**
@@ -146,6 +147,28 @@ Templates live in this skill's `assets/`:
    slug, the detected identity, the files created in step 6, and anything
    preserved from existing files. Note that `AGENTS.md` is now the single source
    of truth and future edits go there.
+
+## Refresh
+
+When `AGENTS.md` already exists, sort its `##` sections into two piles before
+composing:
+
+- **Template-owned:** a section whose heading is one this skill writes or used
+  to write. Today's headings are those in `assets/AGENTS.base.md` and
+  `assets/modules/*.md`. Earlier versions also wrote
+  `Workflow: idea → issue → spec → branch → PR` and `OpenSpec lifecycle`.
+  These are regenerated from the current templates, not kept. Their rules now
+  live in the base, `openspec-workflow` and `issue-first`, which is why step 2
+  pre-selects those modules.
+- **Hand-written:** every other section, and any paragraph the user added
+  inside a template-owned section. These are carried over verbatim, after the
+  modules, in their original order. If a hand-written section covers the same
+  concern as a module, keep the hand-written one and skip the module (step 3).
+
+Show the user both piles before writing: which sections are regenerated and
+which are kept. Ask before dropping anything you are not sure about. After
+writing, compare old and new and list any rule that is in the old file and not
+in the new one; that list must be empty or approved.
 
 ## Notes
 

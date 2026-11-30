@@ -25,10 +25,10 @@ change that has no accepted ADR. Decisions live in `docs/adrs/`, diagrams in
 - Start from `docs/adrs/template.md`. Sections: Context, Decision, Open
   questions, Alternatives considered, Consequences.
 - `Status: Proposed`, `Date:` today (YYYY-MM-DD).
-- **Context:** link `docs/charter.md` (and `docs/task.md` when the project has
-  an outside brief) and the earlier ADRs the decision builds on. State the
-  forces, not the answer. An ADR that conflicts with the charter stops until
-  the charter or the ADR changes.
+- **Context:** link `docs/charter.md` when it exists (and `docs/task.md` when
+  the project has an outside brief) and the earlier ADRs the decision builds
+  on. State the forces, not the answer. An ADR that conflicts with the charter
+  stops until the charter or the ADR changes.
 - **Decision:** concrete and checkable: module names, versions, rules. Include
   a Mermaid diagram when structure changes.
 - **Alternatives:** each with a one-line reason it lost.
@@ -83,7 +83,8 @@ Every accepted ADR must leave the docs consistent with it:
 
 - `docs/diagrams/*.md` — Mermaid only, one topic per file, intro line linking
   the ADRs it reflects. Add new files to the table in `docs/diagrams/README.md`.
-- `README.md` — the architecture overview and the repository layout.
+- `README.md` — its architecture overview and repository layout, when it has
+  them.
 - Replace "TBD" placeholders the decision resolves.
 - If code does not match the decision yet, say so in the diagram or layout
   (e.g. "placeholder; to be split …") rather than drawing the code as already
@@ -106,3 +107,7 @@ Every accepted ADR must leave the docs consistent with it:
   accept + diagrams.
 - Stacked PRs are allowed: a feature branch may start from its ADR branch, with
   the PR based on that branch, instead of waiting for the ADR PR to merge.
+- **Exception, project kickoff only:** while a project has no code yet and the
+  user is accepting the foundation ADRs one at a time, the ADR commits may go
+  straight to `main`, with the same commit subjects, when the user has agreed
+  to that. Once the first feature branch exists, the branch rule applies.

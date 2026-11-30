@@ -133,6 +133,39 @@ class Skill(unittest.TestCase):
             self.assertIn(phrase, text)
 
 
+class DryRunFindings(unittest.TestCase):
+    """Defects found by following the skills in scratch repos."""
+
+    def test_refresh_has_an_algorithm(self):
+        text = " ".join(SKILL.read_text(encoding="utf-8").split())
+        for phrase in ["template-owned", "OpenSpec lifecycle",
+                       "carried over verbatim"]:
+            self.assertIn(phrase, text)
+
+    def test_refresh_reuses_the_repo_slug(self):
+        text = " ".join(SKILL.read_text(encoding="utf-8").split())
+        self.assertIn("reuse the slug the existing `AGENTS.md` already has", text)
+        self.assertIn("`OWNER/REPO`", text)
+
+    def test_owner_repo_replaced_after_modules(self):
+        text = SKILL.read_text(encoding="utf-8")
+        self.assertLess(text.index("Replace the `<!-- MODULES -->` marker"),
+                        text.index("Replace `{{OWNER_REPO}}`"))
+
+    def test_openspec_keeps_release_check_at_archive(self):
+        self.assertIn("After archiving, assess", read("modules/openspec-workflow.md"))
+
+    def test_openspec_squares_with_plan_first(self):
+        m = " ".join(read("modules/openspec-workflow.md").split())
+        self.assertIn("the proposal's own branch and files", m)
+        self.assertIn("one logical step is one task section", m)
+
+    def test_adr_module_works_without_a_charter(self):
+        m = " ".join(read("modules/adr-workflow.md").split())
+        self.assertIn("`docs/charter.md` when it exists", m)
+        self.assertIn("straight to `main`", m)
+
+
 class NoProjectSpecifics(unittest.TestCase):
     def test_banned_strings(self):
         for path in ASSETS.rglob("*.md"):

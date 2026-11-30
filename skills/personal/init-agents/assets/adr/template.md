@@ -6,7 +6,7 @@
 ## Context
 
 What problem are we solving? What forces and constraints are at play? Link the
-charter and the earlier ADRs this builds on.
+charter (when the project has one) and the earlier ADRs this builds on.
 
 ## Decision
 

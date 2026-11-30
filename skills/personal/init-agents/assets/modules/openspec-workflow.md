@@ -4,6 +4,15 @@ Features and behaviour changes go through an OpenSpec change. The OpenSpec
 proposal is that plan: `/opsx:propose` satisfies the plan-before-changes rule,
 and the user approves the proposal before `/opsx:apply`.
 
+Two points where this section refines the base rules:
+
+- **The plan is written as files.** Creating the proposal's own branch and
+  files (`openspec/changes/<slug>/**`) and committing them is writing the plan,
+  so it happens before approval. Nothing else is created or changed until the
+  user approves the proposal.
+- **Commit size during `/opsx:apply`.** Here one logical step is one task
+  section of `tasks.md`: commit when the section is done, not after each box.
+
 ### Orient
 
 Before any non-trivial work, also check, in order:
@@ -18,8 +27,9 @@ Before any non-trivial work, also check, in order:
 Every non-trivial change follows the same pipeline. Typo-level fixes may skip
 steps; anything else does them in order.
 
-1. **Propose the OpenSpec change.** Run `/opsx:propose`. Planning only: no code
-   in the same step.
+1. **Propose the OpenSpec change.** Run `/opsx:propose` against the request (or
+   the issue, when the project files issues first). Planning only: no code in
+   the same step.
 2. **Branch and implement.** Branch from `main` named `<type>/<slug>` using the
    change slug, so `<slug>` matches the `openspec/changes/<slug>/` directory.
    **Commit the proposal artifacts first** (see below), then work through
@@ -69,5 +79,7 @@ steps; anything else does them in order.
   propose → apply → archive cycles.
 - **Commit scope.** Prefer the OpenSpec change slug as the commit scope when
   one applies.
-- **Release changelog.** When a release is proposed after archiving, draw the
-  changelog from the archived `proposal.md`.
+- **Propose a release when archiving warrants it.** After archiving, assess
+  whether the shipped change merits a release (see "Release"). If so, propose
+  one, with a short changelog drawn from the archived `proposal.md`. Do this at
+  archive time, on the branch; do not wait for the merge.
