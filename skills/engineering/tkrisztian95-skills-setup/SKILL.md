@@ -11,8 +11,8 @@ description: >-
   "configure jira for this repo", "configure sonar for this repo",
   "/tkrisztian95-skills-setup".
   Also checks what `self-review`, `address-review` (python3 for its
-  review-reply gate), `second-opinion` (the gemini / ollama CLIs) and
-  `server-audit` need.
+  review-reply gate), `second-opinion` (the gemini / ollama CLIs),
+  `server-audit`, `linear` (the Linear MCP server) and `ci-triage` (gh) need.
 disable-model-invocation: true
 ---
 
@@ -26,6 +26,8 @@ to ask every time.
 It covers these skills:
 
 - **jira** — needs a site, auth, and (optionally) per-repo project/epic routing.
+- **linear** — needs the Linear MCP server connected; an optional
+  `.claude/linear.md` holds the repo's default team, routing and labels.
 - **sonar-gate** — needs a SonarQube CLI login (org + server) and a
   project-key → local-path map.
 - **pre-mortem** — no config; just confirm it's present.
@@ -35,6 +37,7 @@ It covers these skills:
 - **address-review** — needs `gh`, plus `python3` for its review-reply gate (a
   hook the skill registers itself when invoked; an always-on variant is optional).
 - **second-opinion** — needs the `gemini` and/or `ollama` CLI.
+- **ci-triage** — no config; needs `gh`.
 - **server-audit** — no config; just confirm it's present.
 
 It also offers two optional global rule blocks for `~/.claude/CLAUDE.md`: a
@@ -344,7 +347,9 @@ explainer.
    them. If the file exists, offer changes only; never replace it.
 
 <!-- shared:relay-warnings -->
-The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+The user sees only what you write, not this script's stderr or text a hook
+injects. Repeat every warning and error the script prints, word for word. Do
+not summarize one away.
 <!-- /shared:relay-warnings -->
 
 2. **Offer it.** Show the example config from the skill's

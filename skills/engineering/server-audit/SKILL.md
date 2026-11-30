@@ -94,7 +94,9 @@ prompts, on purpose: a rule with a wildcard host would also match other
 remote commands.
 
 <!-- shared:relay-warnings -->
-The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+The user sees only what you write, not this script's stderr or text a hook
+injects. Repeat every warning and error the script prints, word for word. Do
+not summarize one away.
 <!-- /shared:relay-warnings -->
 
 - Pass `--compose-dir DIR` for compose projects that aren't running, and

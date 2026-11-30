@@ -248,6 +248,15 @@ class PathRules(unittest.TestCase):
     def test_readme_has_mapping_table(self):
         self.assertIn("| Rendered file | Source rules |", read("path-rules/README.md"))
 
+    def test_readme_loads_only_under_rules_dir(self):
+        # Claude Code loads every .md under .claude/rules/; one without
+        # `paths:` frontmatter would load in every session.
+        text = read("path-rules/README.md")
+        self.assertTrue(text.startswith("---\n"), "README must start with frontmatter")
+        fm = text.split("---\n")[1]
+        self.assertEqual(re.findall(r"^paths:\n((?:  - .*\n)+)", fm, flags=re.M),
+                         ['  - ".claude/rules/**"\n'])
+
     def test_skill_creates_files_and_detects_module(self):
         text = " ".join(SKILL.read_text(encoding="utf-8").split())
         for phrase in ["`.claude/rules/README.md`", "`scripts/render-agent-rules.py`",

@@ -213,4 +213,5 @@ and pick the status of type started (usually named In Progress). Move it with
 `save_issue` and set `assignee` to `"me"` when it has none.
 
 A team may have more than one started status. Use the status named In
-Progress. When none has that name, ask the user.
+Progress, or the one named In Review when the PR is ready for review. When
+none has the name you need, ask the user.

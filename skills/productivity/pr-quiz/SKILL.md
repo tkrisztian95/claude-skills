@@ -78,7 +78,9 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" mode --repo <owner/name> --pr <
 ```
 
 <!-- shared:relay-warnings -->
-The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+The user sees only what you write, not this script's stderr or text a hook
+injects. Repeat every warning and error the script prints, word for word. Do
+not summarize one away.
 <!-- /shared:relay-warnings -->
 
 It prints `mode`, the `matched_rules`, `rounds` for that mode and the PR facts.

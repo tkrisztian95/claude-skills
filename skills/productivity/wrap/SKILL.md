@@ -91,7 +91,9 @@ Keep this exact form, with a subcommand (`all`, `prs` or `local`): it matches
 the skill's `allowed-tools` rule, so it runs without a permission prompt.
 
 <!-- shared:relay-warnings -->
-The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+The user sees only what you write, not this script's stderr or text a hook
+injects. Repeat every warning and error the script prints, word for word. Do
+not summarize one away.
 <!-- /shared:relay-warnings -->
 
 It prints JSON Lines, one record per finding, and takes 10–30 s with many PRs.

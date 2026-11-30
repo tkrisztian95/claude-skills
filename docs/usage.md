@@ -276,9 +276,10 @@ flowchart LR
 Solid arrows are calls the skill makes. Dashed arrows are offers, hand-offs,
 config, or a hook that sees the call. `ship-stack`, `open-pr` and `pr-review`
 reach `pr-quiz` through the same shared rule. `ship-stack` runs it after
-`self-review`, before it asks to mark the PR ready. `/tkrisztian95-skills-setup` sets
-`disable-model-invocation`, so only you can start it. Every other skill can
-also start from its description, when what you say matches it.
+`self-review`, before it asks to mark the PR ready. `/tkrisztian95-skills-setup`
+and `/ship-stack` set `disable-model-invocation`, so only you can start them.
+Every other skill can also start from its description, when what you say
+matches it.
 
 `self-review` also starts its own read-only agents, which are not skills and are
 not drawn here: a skip check, one agent per review lens, and one checker agent
@@ -290,8 +291,8 @@ filtered or could not re-check.
 tool names, not skills, so it covers any skill that runs these:
 
 - `address-review` thread replies and resolves (`gh api graphql` mutations);
-- `open-pr`'s `gh pr create`, `ship-stack`'s `gh pr ready`, and `pr-review`'s
-  reviews and comments;
+- `open-pr`'s and `ci-triage`'s `gh pr create`, `ship-stack`'s `gh pr ready`,
+  and `pr-review`'s reviews and comments;
 - `jira` writes through `acli` (create, edit, transition, comment);
 - `linear` writes through the Linear MCP tools (`save_issue`, `save_comment`);
 - `wrap`'s outward items: comments, marking ready, closing a PR, ticket moves.
@@ -313,6 +314,7 @@ The calls, with their source:
 | `self-review` | built-in `/code-review` (external) | optional, for the generic correctness, edge-case and security pass; report-only, and its findings are re-checked like any lens's | `self-review` "Built-in `/code-review`" |
 | `open-pr` | `pre-mortem` | suggested for a risky change | `open-pr` "Monitoring and alerts" |
 | `open-pr` | tracker | post-merge checks go to the configured tracker, GitHub issues by default | `open-pr` "Post-merge checks get tracked" |
+| `ci-triage` | `open-pr` | after your OK, for a confirmed fix: the triage report is the PR's summary, and `open-pr` pushes the branch and writes the rest of the body; `gh pr create --draft` when `open-pr` is not installed | `ci-triage` section 7 |
 | `pre-mortem` | `jira` | reads the release epic, if there is one | `pre-mortem` step 1 |
 | `pr-quiz` | `jira` or Linear | when the target is a ticket key | `pr-quiz` section 2 |
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
@@ -358,7 +360,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
 | "/focus", "what am I working on", "I lost track" | `focus` | losing the thread across sessions, repos and PRs; drifting off-topic in one session; follow-ups that branch off and get forgotten | `~/.claude/focus/config.json` (buckets by folder, hint level), or `CLAUDE_FOCUS_DIR`; `TKRISZTIAN95_FOCUS=1` for the hooks |
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks | none |
-| "ship it", "it's merged, clean up" | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
+| "/ship-stack" (you only) | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |
 | "init agents", "/init-agents" | `init-agents` | agent guidance that drifts from repo to repo | none |
 | "start a new project", "kick off", "/kickoff" | `kickoff` | projects that start differently every time, code before decisions, a project with no written purpose or owners | `init-agents` (same plugin); `openspec` CLI only for the optional feature track |
