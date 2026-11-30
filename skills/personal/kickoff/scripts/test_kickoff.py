@@ -56,5 +56,17 @@ class Kickoff(unittest.TestCase):
                 self.assertNotIn(w, p.read_text(encoding="utf-8"), f"{w} in {p}")
 
 
+class Playbook(unittest.TestCase):
+    def test_sections(self):
+        p = read("references/playbook.md")
+        self.assertEqual(re.findall(r"^## (.+)$", p, flags=re.M), [
+            "Starting a project", "Two tracks and the router", "ADR rules",
+            "Git and pull requests", "Working with an AI",
+            "When the process fails, it becomes a rule", "What to scale down"])
+        self.assertEqual(p.count("```mermaid"), 1)
+        for stage in STAGES[1:8]:
+            self.assertIn(stage, p)
+
+
 if __name__ == "__main__":
     unittest.main()
