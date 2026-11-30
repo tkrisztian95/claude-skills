@@ -12,6 +12,12 @@
 | 6. First vertical slice | open | |
 | 7. Feature track | open | |
 
+## Foundation decisions
+
+<!-- The list agreed in stage 4: one line per decision that must exist before code, with the ADR number once it is accepted. A rerun continues from the first line without one. -->
+
+-
+
 ## Left for later
 
 <!-- Decisions and work named during kickoff and deliberately postponed, one line each with the reason. -->

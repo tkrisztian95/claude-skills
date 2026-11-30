@@ -83,12 +83,42 @@ class DryRunFindings(unittest.TestCase):
         self.assertIn("`assets/modules/adr-workflow.md`", SKILL)
 
     def test_stage_2_commit_contents(self):
-        self.assertIn("every file this stage created", " ".join(SKILL.split()))
+        self.assertIn("every file stages 1 and 2 created", " ".join(SKILL.split()))
 
     def test_status_template(self):
         k = read("assets/kickoff.md")
         for stage in STAGES[1:8]:
             self.assertIn(stage, k)
+
+
+class FinalReview(unittest.TestCase):
+    """Findings from the whole-branch review."""
+
+    def setUp(self):
+        self.flat = " ".join(SKILL.split())
+        self.stage = dict(zip(range(9), re.split(r"^## Stage \d\. .+$", SKILL, flags=re.M)[1:]))
+
+    def test_open_stage_resumes_at_first_unfinished_step(self):
+        self.assertIn("first unfinished step", self.flat)
+        self.assertIn("## Foundation decisions", read("assets/kickoff.md"))
+        self.assertIn("Foundation decisions", " ".join(self.stage[4].split()))
+        self.assertIn("already accepted", " ".join(self.stage[7].split()))
+
+    def test_stage_3_needs_the_adr_workflow_not_just_agents_md(self):
+        self.assertIn("`## ADR workflow`", self.stage[0])
+
+    def test_stage_0_checks_open_branches(self):
+        self.assertIn("open branches and pull requests", " ".join(self.stage[0].split()))
+
+    def test_rows_name_a_commit_subject(self):
+        self.assertIn("commit subject", " ".join(self.stage[0].split()))
+
+    def test_scaffold_gets_a_plan_first(self):
+        self.assertIn("Give the plan first", self.stage[5])
+        self.assertIn("Give the plan first", self.stage[6])
+
+    def test_first_pr_needs_the_user_to_name_it(self):
+        self.assertIn("ask the user to name the push", " ".join(self.stage[6].split()))
 
 
 if __name__ == "__main__":

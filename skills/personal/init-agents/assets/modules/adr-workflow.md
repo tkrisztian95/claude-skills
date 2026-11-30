@@ -18,6 +18,16 @@ update the diagrams, then implement. Do not write code for an architectural
 change that has no accepted ADR. Decisions live in `docs/adrs/`, diagrams in
 `docs/diagrams/`.
 
+The ADR proposal is that plan: for an architectural decision, writing the
+proposed ADR on its branch satisfies the plan-before-changes rule, so no
+separate plan comes first. Nothing else is created or changed until the user
+accepts the ADR.
+
+If this repo already kept decision records before this section was added (in
+`doc/adr`, `docs/adr`, `docs/decisions` or `docs/adrs` with its own template),
+follow the existing folder, template, numbering and index wherever they differ
+from the paths and names below. The steps and the rules stay the same.
+
 ### 1. Propose
 
 - Next free number, file `docs/adrs/NNNN-short-kebab-title.md`, four digits,

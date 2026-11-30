@@ -86,7 +86,7 @@ done. A message that needs "and" to describe it is two commits.
 ## Release
 
 - **Propose a release when a merged change warrants it.** After a change
-  merges, assess whether it merits a release (user-facing feature / fix /
+  merges (or at the point a workflow section below names instead), assess whether it merits a release (user-facing feature / fix /
   breaking change vs. internal churn). If so, propose cutting one — suggest the
   SemVer bump (`feat`→minor, `fix`→patch, breaking→major) and a short changelog.
   **Never tag or publish a release without explicit user approval** — propose,

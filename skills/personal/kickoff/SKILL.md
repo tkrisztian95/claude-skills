@@ -70,14 +70,24 @@ These hold in every stage, in auto and bypass permission modes too.
 Read `docs/kickoff.md` and report each stage as done, skipped, declined or
 open, then resume at the first open one. Never redo a stage that is not open.
 
+- **Inside an open stage, resume at its first unfinished step.** Read what the
+  stage already produced (the Foundation decisions list in `docs/kickoff.md`,
+  the ADRs in `docs/adrs/` and their status, files on disk) and continue from
+  there. Never restart a stage from its first step when part of it is done.
+- **Check open branches and pull requests** (`git branch -a`, and
+  `gh pr list` when there is a remote) before calling stage 6 or 7 open. Work
+  for a stage may sit on an unmerged branch; if so, say which, and continue
+  there instead of starting it again.
+
 `docs/kickoff.md` is the record of the kickoff. It is created in stage 2 from
-`assets/kickoff.md`, and each stage updates its own row in the commit that
-closes it. It holds what the repo cannot show on its own: that the user called
-the ADR list complete, that a stage was skipped, that an offer was declined.
+`assets/kickoff.md`. A stage's row is set when its gate is passed, in the same
+commit as the stage's last file. It holds what the repo cannot show on its
+own: the agreed list of foundation decisions, that the user called that list
+complete, that a stage was skipped, that an offer was declined.
 
 | State | Meaning |
 | --- | --- |
-| done | the gate was passed; the row names the commit or PR |
+| done | the gate was passed; the row names the commit subject, the ADRs or the PR |
 | skipped | the stage does not apply (no outside brief; feature track on `light`) |
 | declined | the user said no (no ADR track; no OpenSpec); do not offer it again |
 | open | not finished |
@@ -90,7 +100,7 @@ each stage, show them, and ask the user to confirm before writing the file:
 | --- | --- |
 | 1. Brief | `docs/task.md` exists |
 | 2. Charter | `docs/charter.md` exists with no empty section |
-| 3. Guidance | `AGENTS.md` exists |
+| 3. Guidance | `AGENTS.md` has a `## ADR workflow` section and `docs/adrs/README.md` exists (or the user declined the ADR track). An `AGENTS.md` without that section leaves stage 3 open: run stage 3, which refreshes it |
 | 4. Foundation ADRs | `docs/adrs/` holds an `Accepted` ADR after 0001 and none is `Proposed` |
 | 5. Scaffold | a build file for the chosen stack (such as `package.json`, `pyproject.toml`, `pom.xml`, `go.mod`) and a CI workflow exist |
 | 6. First vertical slice | tests exercise a path through the layers the ADRs name; ask when unsure |
@@ -135,11 +145,12 @@ Pin down the project before any architecture decision.
 5. Add a `README.md` stub (name, the charter's purpose, a link to the charter)
    when there is none, and `.github/pull_request_template.md` from
    `assets/pull_request_template.md`.
-6. Write `docs/kickoff.md` from `assets/kickoff.md`, with stages 1 and 2 filled
-   in.
+6. Write `docs/kickoff.md` from `assets/kickoff.md`. Set the rows for stages 1
+   and 2 only after the user approves the charter.
 
 **Gate:** the user approves the charter, and agrees to the git rule above.
-Then make one commit holding every file this stage created:
+Then make one commit holding every file stages 1 and 2 created (the brief
+included):
 `docs: add project charter`. This is the first commit when the repo is empty.
 
 ## Stage 3. Guidance
@@ -170,7 +181,12 @@ Decide the architecture before any code.
    and framework, build tool and module layout, the core domain contract, the
    error model, the external API, the UI approach, how it is tested. One line
    each, with why it must be decided now. Name the decisions that can wait.
-2. The user edits the list.
+2. The user edits the list. Write the agreed list into the Foundation
+   decisions section of `docs/kickoff.md`, one line per decision, and commit
+   it (`docs: record foundation decisions`). As each ADR is accepted, add its
+   number to its line. On a rerun this list is the plan for the stage: do not
+   propose a new one, and continue with the first decision that has no
+   accepted ADR.
 3. Take one decision per turn through the ADR workflow in `AGENTS.md`: propose
    with open questions, resolve them with the user, accept, update the
    diagrams. Each ADR's Context links the charter.
@@ -184,6 +200,10 @@ set the stage 4 row to `done`, naming the accepted ADRs.
 
 ## Stage 5. Scaffold
 
+- Give the plan first (which projects, which build tool and versions, which CI
+  jobs, what is left out) and wait for approval, as `AGENTS.md` requires. The
+  scaffold goes to `main`, so this is the user's chance to object before
+  anything is committed.
 - Create the starter projects the accepted ADRs describe, and nothing more: no
   feature code, no structure the ADRs do not name.
 - Add a CI workflow that builds and verifies each of them.
@@ -200,7 +220,8 @@ proves the decisions fit together before features pile on.
 
 - Give the plan first (what the slice does, which layers it touches, what is
   left out) and wait for approval, as `AGENTS.md` requires.
-- This is the first branch and the first draft PR.
+- This is the first work on its own branch. When it is ready, ask the user to
+  name the push and the draft PR; do neither before they do.
 - If the slice shows an ADR is wrong, stop and propose a new or amended ADR.
 
 **Gate:** the user reviews the PR. Merging is theirs.
@@ -215,7 +236,8 @@ before. If the user says no to OpenSpec on the `full` level, the row reads
 On the `full` level, offer OpenSpec for behaviour changes:
 
 1. Propose an ADR recording the choice (specs describe what the system does,
-   ADRs why it is built this way).
+   ADRs why it is built this way). If `docs/adrs/` shows that ADR is already
+   accepted, do not propose it again; continue with step 2.
 2. After acceptance, check for the `openspec` CLI. If it is missing, give the
    install command (`npm install -g @fission-ai/openspec`) and stop; do not
    install it yourself.

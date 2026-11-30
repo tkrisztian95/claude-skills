@@ -2,8 +2,12 @@
 
 Run: python3 -m unittest discover -s skills/personal/init-agents/scripts -v
 """
+import json
+import os
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
@@ -164,6 +168,65 @@ class DryRunFindings(unittest.TestCase):
         m = " ".join(read("modules/adr-workflow.md").split())
         self.assertIn("`docs/charter.md` when it exists", m)
         self.assertIn("straight to `main`", m)
+
+
+class FinalReview(unittest.TestCase):
+    """Findings from the whole-branch review."""
+
+    def _repo(self, tmp):
+        def git(*a):
+            subprocess.run(["git", *a], cwd=tmp, check=True, capture_output=True)
+        git("init", "-q")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "T")
+        root = pathlib.Path(tmp)
+        (root / "data").mkdir()
+        (root / "data/2024-01-01-sample.txt").write_text("fixture")
+        (root / "2024-01-01-120000-tracked.txt").write_text("tracked")
+        git("add", "-A")
+        git("commit", "-qm", "init")
+        (root / "sub").mkdir()
+        (root / "sub/2026-10-25-234153-export.txt").write_text("export")
+        return root
+
+    def _check(self, root):
+        self.assertTrue((root / "ai-logs/2026-10-25-234153-export.txt").exists())
+        self.assertFalse((root / "sub/2026-10-25-234153-export.txt").exists())
+        self.assertTrue((root / "data/2024-01-01-sample.txt").exists())
+        self.assertTrue((root / "2024-01-01-120000-tracked.txt").exists())
+
+    def test_log_move_command_leaves_tracked_and_dated_files(self):
+        m = read("modules/ai-usage-record.md")
+        cmd = re.search(r"```bash\n(.+?)```", m, flags=re.S).group(1)
+        cmd = "\n".join(line.strip() for line in cmd.strip().splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._repo(tmp)
+            subprocess.run(["bash", "-c", cmd], cwd=tmp, check=True, capture_output=True)
+            self._check(root)
+
+    def test_log_move_hook_leaves_tracked_and_dated_files(self):
+        m = read("modules/ai-usage-record.md")
+        block = re.search(r"```json\n(.+?)```", m, flags=re.S).group(1)
+        block = "\n".join(line[2:] if line.startswith("  ") else line
+                          for line in block.splitlines())
+        cmd = json.loads(block)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._repo(tmp)
+            subprocess.run(["bash", "-c", cmd], cwd="/", check=True, capture_output=True,
+                           env={**os.environ, "CLAUDE_PROJECT_DIR": tmp})
+            self._check(root)
+
+    def test_adr_proposal_is_the_plan(self):
+        m = " ".join(read("modules/adr-workflow.md").split())
+        self.assertIn("The ADR proposal is that plan", m)
+
+    def test_existing_adr_setup_is_followed_not_replaced(self):
+        skill = " ".join(SKILL.read_text(encoding="utf-8").split())
+        for phrase in ["`doc/adr`", "`docs/adr`", "`docs/decisions`",
+                       "create none of the ADR files"]:
+            self.assertIn(phrase, skill)
+        m = " ".join(read("modules/adr-workflow.md").split())
+        self.assertIn("follow the existing folder, template, numbering and index", m)
 
 
 class NoProjectSpecifics(unittest.TestCase):

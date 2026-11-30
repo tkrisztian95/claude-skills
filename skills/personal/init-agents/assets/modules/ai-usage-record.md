@@ -18,11 +18,13 @@ and keeps the raw session exports out of git.
   into `ai-logs/`:
 
   ```bash
-  mkdir -p ai-logs && find . -path ./ai-logs -prune -o -path '*/node_modules' -prune -o -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.txt' -print -exec mv -n {} ai-logs/ \;
+  mkdir -p ai-logs && find . -path ./ai-logs -prune -o -path ./.git -prune -o -path '*/node_modules' -prune -o -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-*.txt' -print | while IFS= read -r f; do git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || { mv -n "$f" ai-logs/ && echo "Moved session export to ai-logs/: $f"; }; done
   ```
 
-  `mv -n` never overwrites an existing log. Report what was moved in one line.
-  `ai-logs/` is gitignored; never commit it or a stray export.
+  The pattern needs the six-digit time, so an ordinary dated file such as
+  `2024-01-01-sample.txt` is left alone, and a file git already tracks is never
+  moved. `mv -n` never overwrites an existing log. Report what was moved in one
+  line. `ai-logs/` is gitignored; never commit it or a stray export.
 
 **Optional, set up by the user:** a `SessionStart` hook in
 `.claude/settings.json` can run the same move at the start of every session:
@@ -35,7 +37,7 @@ and keeps the raw session exports out of git.
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && mkdir -p ai-logs && find . -path ./ai-logs -prune -o -path '*/node_modules' -prune -o -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.txt' -print -exec mv -n {} ai-logs/ \; | sed 's/^/Moved session export to ai-logs\\/: /'"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && mkdir -p ai-logs && find . -path ./ai-logs -prune -o -path ./.git -prune -o -path '*/node_modules' -prune -o -type f -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-*.txt' -print | while IFS= read -r f; do git ls-files --error-unmatch -- \"$f\" >/dev/null 2>&1 || { mv -n \"$f\" ai-logs/ && echo \"Moved session export to ai-logs/: $f\"; }; done"
           }
         ]
       }

@@ -52,7 +52,8 @@ Templates live in this skill's `assets/`:
    - Process level — `full` or `light`, when the caller passed one or
      `docs/charter.md` states one under "Process level". Otherwise none.
    - Signals to pre-select modules:
-     - `docs/adrs/` dir → **adr-workflow**.
+     - A decision-record folder (`docs/adrs`, `docs/adr`, `doc/adr`,
+       `docs/decisions`) → **adr-workflow**.
      - `openspec/` dir → **openspec-workflow**.
      - A GitHub remote → **issue-first**.
      - `.gitnexus/` or a GitNexus index / MCP → **gitnexus**.
@@ -80,7 +81,10 @@ Templates live in this skill's `assets/`:
    - **A caller may pass pre-selections and a process level.** When another
      skill (such as `kickoff`) invokes this one with modules to pre-select or a
      process level, use them as the defaults and still show the question.
-   - **On the light process level, do not pre-select `openspec-workflow`.**
+   - **On the light process level, do not pre-select `openspec-workflow`** by
+     default. A repo that already uses it (an `openspec/` folder, or a refresh
+     of an `AGENTS.md` that has it) keeps it pre-selected; say that this does
+     not match the light level and let the user choose.
    - **Don't inject a generic module when a bespoke equivalent already exists.**
      If the existing `AGENTS.md`/`CLAUDE.md` already has a richer project-specific
      section covering a module's concern (e.g. its own Accessible-Components
@@ -138,8 +142,13 @@ Templates live in this skill's `assets/`:
    | `ai-usage-record` | `docs/ai-usage.md` | `assets/ai-usage.md` |
    | `ai-usage-record` | `.gitignore` | add the line `ai-logs/` if it is not there |
 
-   - When `docs/adrs/` already holds ADRs but no `0001-record-architecture-decisions.md`,
-     do not create ADR-0001 or touch the existing index; say so.
+   - **A repo that already has decision records keeps its own setup.** When
+     `docs/adrs`, `docs/adr`, `doc/adr` or `docs/decisions` already holds any
+     record, create none of the ADR files above: no template, no index, no
+     ADR-0001, no `docs/diagrams/` files. A second template, an index that
+     lists a record the repo does not have, or a second folder would be wrong.
+     Say which folder you found; the module tells the agent to follow it.
+   - Never write an index row or a link that names a file that does not exist.
    - Do not commit. Report the files and leave the commit to the user or the
      calling skill.
 
