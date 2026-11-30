@@ -60,17 +60,17 @@ flowchart LR
   Q -->|"unsure about an approach"| so["/second-opinion<br/>'ask gemini'"]
   Q -->|"server or host check"| audit["/server-audit"]
   Q -->|"'take a note'"| memo["/memo<br/>personal, not shipped"]
-  Q -->|"new repo agent guidance"| initagents["/init-agents<br/>personal, not shipped"]
-  Q -->|"new project"| kickoff["/kickoff<br/>personal, not shipped<br/>charter, ADRs, first slice"]
+  Q -->|"new repo agent guidance"| initagents["/init-agents"]
+  Q -->|"new project"| kickoff["/kickoff<br/>charter, ADRs, first slice"]
   kickoff -->|"writes AGENTS.md"| initagents
 
   classDef personal stroke-dasharray: 5 5
   classDef human stroke-width:3px
-  class ship,memo,initagents,kickoff personal
+  class ship,memo personal
   class plan,ready,approve human
 ```
 
-`/kickoff` follows the [project playbook](../skills/personal/kickoff/references/playbook.md):
+`/kickoff` follows the [project playbook](../skills/engineering/kickoff/references/playbook.md):
 why the charter comes before the ADRs, the two tracks (ADR or plan/spec), and
 what to scale down on a small project.
 
@@ -354,8 +354,8 @@ review-reply gate is part of the skill, so it works for both installs.
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks | none |
 | "ship it", "it's merged, clean up" | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |
-| "init agents", "/init-agents" | `init-agents` (personal, not shipped) | agent guidance that drifts from repo to repo | none |
-| "start a new project", "kick off", "/kickoff" | `kickoff` (personal, not shipped) | projects that start differently every time, code before decisions, a project with no written purpose or owners | `init-agents` (personal); `openspec` CLI only for the optional feature track |
+| "init agents", "/init-agents" | `init-agents` | agent guidance that drifts from repo to repo | none |
+| "start a new project", "kick off", "/kickoff" | `kickoff` | projects that start differently every time, code before decisions, a project with no written purpose or owners | `init-agents` (same plugin); `openspec` CLI only for the optional feature track |
 
 New skill? Add it to a diagram or this table. `scripts/check-manifest.sh`
 checks that every skill under `skills/engineering`, `skills/productivity`,

@@ -262,4 +262,4 @@ first slice) and what was deliberately left for later.
 - This skill does not choose a stack, install tools, or generate application
   code from templates. The stack comes out of stage 4.
 - `scripts/test_kickoff.py` pins the stage order and the templates:
-  `python3 -m unittest discover -s skills/personal/kickoff/scripts`.
+  `python3 -m unittest discover -s skills/engineering/kickoff/scripts`.

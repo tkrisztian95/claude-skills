@@ -67,9 +67,9 @@ jobs:
       - name: plugin hook tests (consent gate, pr-quiz gate)
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - name: init-agents template tests
-        run: python3 -m unittest discover -s skills/personal/init-agents/scripts -v
+        run: python3 -m unittest discover -s skills/engineering/init-agents/scripts -v
       - name: kickoff skill tests
-        run: python3 -m unittest discover -s skills/personal/kickoff/scripts -v
+        run: python3 -m unittest discover -s skills/engineering/kickoff/scripts -v
 
   shellcheck:
     name: shellcheck

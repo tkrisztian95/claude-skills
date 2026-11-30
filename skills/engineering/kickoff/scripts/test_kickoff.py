@@ -1,6 +1,6 @@
 """Structural checks for the kickoff skill.
 
-Run: python3 -m unittest discover -s skills/personal/kickoff/scripts -v
+Run: python3 -m unittest discover -s skills/engineering/kickoff/scripts -v
 """
 import pathlib
 import re

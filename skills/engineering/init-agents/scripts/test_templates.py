@@ -1,6 +1,6 @@
 """Structural checks for the init-agents templates.
 
-Run: python3 -m unittest discover -s skills/personal/init-agents/scripts -v
+Run: python3 -m unittest discover -s skills/engineering/init-agents/scripts -v
 """
 import json
 import os

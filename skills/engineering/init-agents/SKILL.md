@@ -201,4 +201,4 @@ in the new one; that list must be empty or approved.
 - Self-contained: every rule the generated `AGENTS.md` relies on is stated inline,
   not deferred to a personal global `~/.claude/CLAUDE.md` (installers won't have it).
 - `scripts/test_templates.py` pins the structure of the templates:
-  `python3 -m unittest discover -s skills/personal/init-agents/scripts`.
+  `python3 -m unittest discover -s skills/engineering/init-agents/scripts`.
