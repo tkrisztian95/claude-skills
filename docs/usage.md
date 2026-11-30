@@ -61,12 +61,18 @@ flowchart LR
   Q -->|"server or host check"| audit["/server-audit"]
   Q -->|"'take a note'"| memo["/memo<br/>personal, not shipped"]
   Q -->|"new repo agent guidance"| initagents["/init-agents<br/>personal, not shipped"]
+  Q -->|"new project"| kickoff["/kickoff<br/>personal, not shipped<br/>charter, ADRs, first slice"]
+  kickoff -->|"writes AGENTS.md"| initagents
 
   classDef personal stroke-dasharray: 5 5
   classDef human stroke-width:3px
-  class ship,memo,initagents personal
+  class ship,memo,initagents,kickoff personal
   class plan,ready,approve human
 ```
+
+`/kickoff` follows the [project playbook](../skills/personal/kickoff/references/playbook.md):
+why the charter comes before the ADRs, the two tracks (ADR or plan/spec), and
+what to scale down on a small project.
 
 ### Daily and weekly rhythm
 
