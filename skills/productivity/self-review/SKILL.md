@@ -1,27 +1,27 @@
 ---
 name: self-review
 description: >-
-  Review a pull request you authored with a fan-out of parallel read-only review
-  agents, re-check each serious finding with a separate checker agent, score it
-  0–100 for confidence, and report the merged findings in chat — never posts.
-  Fetches the PR diff (by link or number), stops on a closed or merged PR,
-  triages it, and runs one agent per lens (correctness, edge cases, security,
-  tests, stack-specific quality, an always-on spec and CLAUDE.md compliance
+  Review a pull request you authored with parallel read-only review agents,
+  re-check each serious finding with a separate checker, score it 0–100 for
+  confidence, and report the findings in chat — never posts. Fetches the PR
+  diff, stops on a closed or merged PR, triages it, and runs agents by lens
+  (correctness, edge cases, security, tests, stack-specific quality,
+  performance, architecture against the repo's stated structure, refactoring
+  value with a "leave as is" list, an always-on spec and CLAUDE.md compliance
   lens, a history lens for files with recent fixes, a diagrams lens that asks
-  for a schema diagram on database changes and a mermaid chart on data-flow
-  changes, an input-validation lens for UI form fields, and an always-on proof
-  lens: does the PR show it works, with tests passing on head, a run test plan,
-  and before/after screenshots for any UI code change), each loading the
-  relevant skills. Also lists what is already on the PR (bot comments, check-run
-  annotations, unresolved threads), so a SonarCloud gate that passed with new
-  issues still shows. Shows findings at confidence 80 or more; `all` adds 50–79.
-  Use whenever you want to review your own PR before asking for human review, or
-  the user says "self review", "review my PR but don't comment", "review the PR I
-  opened (no comments)", "what's wrong with my change", "pre-review my diff", or
-  wants findings without anything posted, or asks "what did
-  Sonar / CodeRabbit flag on my PR", or "is this PR proven". Report-only sibling
-  of `pr-review`, which posts and tracks threads and invokes this skill to get
-  its findings.
+  for a schema diagram or a mermaid chart on database or data-flow changes, an
+  input-validation lens for UI form fields, and an always-on proof lens: does
+  the PR show it works, with tests passing on head, a run test plan, and
+  before/after screenshots for any UI code change), each loading the relevant
+  skills. Also lists what is already on the PR (bot comments, check-run
+  annotations, unresolved threads), even new issues under a passed SonarCloud
+  gate. Shows findings at confidence 80 or more; `all` adds 50–79. Use before
+  asking for human review, or when the user says "self review", "review my PR
+  but don't comment", "review the PR I opened", "what's wrong with my change",
+  "pre-review my diff", or wants findings without anything posted, or asks
+  "what did Sonar / CodeRabbit flag on my PR", or "is this PR proven".
+  Report-only sibling of `pr-review`, which posts, tracks threads and uses this
+  skill for its findings.
 argument-hint: "[PR link or number] [all]"
 ---
 
@@ -128,6 +128,8 @@ A cheap first step. Do it inline from the `gh pr view` output, or hand it to one
   skipped either. On a reduced set, run it inline rather than in agent C: read
   `references/proof.md`, the PR body and the checks on `$head`, and write the
   proof line (often `Proof: n/a — docs only`).
+  The performance, architecture and refactoring-value lenses (12–14) never
+  join a reduced set, even when their triage check matches.
   The re-check and the scoring still run on whatever the reduced set finds.
 - **Draft** → **review it.** The official code-review plugin skips drafts. This
   skill does not, on purpose: a draft is exactly the PR you want reviewed before
@@ -184,6 +186,17 @@ touches. This drives which review lenses you run and which skills each one loads
   ```
 
   Any match → run the history lens and pass it the matching commits.
+- **Performance-relevant code?** — the diff touches a data-access call (a
+  query, an ORM or storage call, a cache read), a loop over a collection that
+  performs I/O, an HTTP handler, an async function, or UI rendering code. Yes →
+  run the performance lens.
+- **Structural change?** — the diff adds a file, or adds an import across
+  top-level directories or packages, or the repository has architecture docs
+  (an architecture overview, ADRs) or path rules in `.claude/rules/` that cover
+  the changed paths. Yes → run the architecture lens.
+- **Large change?** — the diff has more than about 150 changed lines of
+  non-test code. Count them with `git diff --numstat $base...$head`, leaving
+  out test files. Yes → run the refactoring-value lens.
 - **Agent guidance on the path?** — list the `CLAUDE.md` and `AGENTS.md` files
   that govern each changed file at `$head` (root down to the file's directory;
   command in `references/spec-compliance.md`). Pass the list to the
@@ -244,6 +257,32 @@ The lenses. Run the ones triage flagged as relevant — skip ones that don't app
     the visual check, tracked in a ticket. Checks that the proof exists, covers the change, and is newer
     than the last change to the code it proves. Returns its findings and one
     `Proof:` summary line for the report. Lens detail: `references/proof.md`.
+12. **Performance** — runs on performance-relevant code. Looks for a query or
+    network call inside a loop (N+1); an unbounded query, or a list endpoint
+    with no pagination; blocking I/O on an async path; repeated expensive
+    computation; a large payload passed where a reference would do; avoidable
+    re-renders in UI code; an algorithm that is quadratic or worse where the
+    input can be large. It ranks by hot path: a finding on a user-facing or
+    high-frequency path outranks one on a cold path, and a micro-optimization
+    on a cold path is not a finding. Each finding says why it matters (user
+    impact, cost or scale) and gives a concrete fix.
+13. **Architecture** — runs on a structural change. Checks the diff against
+    the repository's own stated structure: `CLAUDE.md`, `AGENTS.md`,
+    `.claude/rules/`, architecture docs and ADRs when they exist. Looks for a
+    dependency that points the wrong way across a documented boundary;
+    business logic in a transport or UI layer, or data access outside the
+    documented data layer; a new abstraction with one caller; a bypass of a
+    documented single entry point. When the repository documents no
+    structure, it reports only clear layering breaks visible in the diff, and
+    says it had no stated architecture to check against.
+14. **Refactoring value** — runs on a large change. Reports only refactorings
+    worth doing in this PR or soon after: logic duplicated three or more
+    times, or duplicated so that one change needs several edits; a function
+    the diff made markedly longer or more deeply nested; a conditional that
+    needs a name. Two similar functions with different purposes, explicit
+    boilerplate and duplicated test setup are not findings. It also returns
+    an explicit **Leave as is** list: code that looks untidy but is stable and
+    rarely touched, so the author is not pushed to polish it.
 
 **Lens agents: at most 6.** Group the lenses into these agents, in this order.
 Start an agent only when at least one of its lenses applies. Agent C always
@@ -255,9 +294,9 @@ runs inline instead; see "Skip check"):
 | A | correctness + edge cases (1, 2) | `opus` |
 | B | security (4) | `opus` |
 | C | regressions + tests + history + proof (3, 5, 10, 11), always started | `sonnet` |
-| D | stack-specific quality (6), one agent for every stack | `sonnet` |
+| D | stack-specific quality + performance + refactoring value (6, 12, 14), one agent for every stack | `sonnet` |
 | E | spec compliance with CLAUDE.md (7), never merged with another lens | `sonnet` |
-| F | diagrams + input validation (8, 9) | `sonnet` |
+| F | diagrams + input validation + architecture (8, 9, 13) | `sonnet` |
 
 Other agents: the skip check and triage helpers use `haiku`. A checker uses
 `opus` when any finding in its file is a bug, logic, edge-case or security
@@ -272,12 +311,19 @@ count.
 **Each agent loads only its own lenses.** For lenses 7–11, give the agent the
 path of each reference file it needs (this skill's directory + the relative path
 above, e.g. `<skill-dir>/references/diagrams.md`) and tell it to read and follow
-that file first. Don't paste all of them into every agent.
+that file first. Don't paste all of them into every agent. Lenses 12–14 have
+no reference file: paste that lens's text from the list above into the prompt
+of the agent that runs it.
 
 **Skills per lens.** Each agent pulls in the skills that match its lenses and the
 triaged stack via the `Skill` tool; name the ones to consider in its prompt. Load
 only what's installed and relevant. `references/skill-map.md` has the lens → skill
 map and when to use repo code-intelligence (e.g. GitNexus) for blast radius.
+For lenses 12–14: the performance lens loads the triaged stack's framework
+skills (for example a React performance skill for re-renders) and any installed
+query or database skill; the architecture lens uses repo code-intelligence, if
+present, to follow imports across boundaries; the refactoring-value lens needs
+none.
 
 **Standing rules for every agent:** **read-only** (Read/Grep/Glob and read-only
 Bash only — no edits, no `gh` writes, no checkout), review against the
@@ -285,6 +331,9 @@ surrounding code at `$head` rather than in a vacuum, skip pure formatting a
 linter owns, and return each finding as
 `severity | file:line | problem | suggested fix`. Tell each agent to return
 *nothing but* its findings list (data for you to merge, not a message to the user).
+The only extras: the proof lens adds its `Proof:` line, the refactoring-value
+lens adds its **Leave as is** list, and the architecture lens adds one line
+when the repository states no architecture.
 
 **Built-in `/code-review` (optional).** When it is available, you MAY use it in
 place of agents A and B (the generic correctness / edge-case / security pass)
@@ -320,6 +369,8 @@ don't drop one on your own second look either. Give every **Blocking** and
   `PRE-EXISTING` or `UNKNOWN` (checked with `git diff $base...$head`,
   `git blame $head`, and `git show $base:<path>`); a 0–100 confidence; and
   `file:line` evidence.
+- Findings from the performance, architecture and refactoring-value lenses
+  get the same checker and confidence scoring as any other lens's.
 - Nits and open questions get no checker. They stay `UNCHECKED`, and you score
   them yourself.
 - More findings than the budget allows → check the files with the most severe
@@ -331,6 +382,10 @@ Then apply the results:
 - `PRE-EXISTING` → move it to **Pre-existing (propose a follow-up)**. It is not a
   finding of this PR.
 - `UNKNOWN` scope counts as `INTRODUCED`.
+- A performance or refactoring-value finding is never rated above **Should
+  fix**, unless the checker confirms a concrete failure (a timeout, an
+  outage, data loss) in its evidence. Without that evidence, lower a Blocking
+  one to Should fix.
 - the rest → keep it with the checker's confidence, verdict and evidence.
 
 Every finding is now a seven-field row:
@@ -366,6 +421,7 @@ SonarCloud: Quality Gate passed on the head commit, with 1 new issue, 0 security
 - SonarCloud javascript:S8786 | src/utils/config.js:29 | regex has super-linear backtracking | open | https://sonarcloud.io/project/issues?id=…
 - CodeRabbit | src/lib/session.ts:150 | unhandled rejection in resume() | outdated, the new code still has it | https://github.com/…#discussion_r123
 - Reviewer (human) | — | asks whether the migration is reversible, no answer yet | open | https://github.com/…#issuecomment-456
+Leave as is (refactoring value): src/legacy/export.ts:12 — long but stable, last changed a year ago.
 Dropped after re-checking (2): src/a.ts:12 — guarded at src/a.ts:8; src/b.ts:40 — the rule is in docs/CLAUDE.md, not on this path.
 Not shown: 3 at 50–79 (run with `all`), including Blocking src/e.ts:20; 1 below 50.
 Not re-checked (over the agent budget): src/lib/c.ts:9, src/d.ts:77.
@@ -394,6 +450,12 @@ are not this run's findings and get no confidence score. They do count toward
 "is this PR ready": an open Sonar issue, an unanswered thread, or a
 `CHANGES_REQUESTED` review is work left on the PR. Omit the section only when
 the PR has no gate and no open signal; say "Nothing open on the PR" then.
+
+**Leave as is** follows "Already on the PR" when the refactoring-value lens
+ran and its list is not empty: one line naming each spot by `file:line` with
+the reason. These are not findings and get no confidence score. When the
+architecture lens ran on a repository with no stated architecture, say so in
+one line next to it, so the reader knows what it checked against.
 
 Then a one-paragraph **Overall**: is the change sound, **is it proven** (does
 the PR show it works, or only claim it), what (if anything) blocks it, what
