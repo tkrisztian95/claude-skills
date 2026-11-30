@@ -1,0 +1,60 @@
+"""Structural checks for the kickoff skill.
+
+Run: python3 -m unittest discover -s skills/personal/kickoff/scripts -v
+"""
+import pathlib
+import re
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SKILL = (ROOT / "SKILL.md").read_text(encoding="utf-8") if (ROOT / "SKILL.md").exists() else ""
+STAGES = ["Detect", "Brief", "Charter", "Guidance", "Foundation ADRs",
+          "Scaffold", "First vertical slice", "Feature track", "Hand over"]
+
+
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+class Kickoff(unittest.TestCase):
+    def test_frontmatter(self):
+        self.assertTrue(SKILL.startswith("---\nname: kickoff\n"))
+
+    def test_stage_headings_in_order(self):
+        found = re.findall(r"^## Stage (\d)\. (.+)$", SKILL, flags=re.M)
+        self.assertEqual(found, [(str(i), s) for i, s in enumerate(STAGES)])
+
+    def test_every_stage_but_first_and_last_has_a_gate(self):
+        parts = re.split(r"^## Stage \d\. .+$", SKILL, flags=re.M)[1:]
+        self.assertEqual(len(parts), 9)
+        for body in parts[1:8]:
+            self.assertIn("**Gate:**", body.split("\n## ")[0])
+
+    def test_guardrails(self):
+        for phrase in ["Never self-accept", "one gate per turn",
+                       "never overwrite", "git config user.email",
+                       "accepted ADR", "docs/charter.md", ".github/CODEOWNERS"]:
+            self.assertIn(phrase, SKILL)
+
+    def test_skill_states_init_agents_dependency(self):
+        self.assertRegex(
+            SKILL, r"`init-agents`[^\n]*not installed|not installed[^\n]*`init-agents`")
+
+    def test_charter_sections(self):
+        self.assertEqual(re.findall(r"^## (.+)$", read("assets/charter.md"), flags=re.M), [
+            "Purpose", "Goals", "Non-goals", "Success criteria",
+            "Constraints", "Owners", "Process level", "Source"])
+
+    def test_pr_template_sections(self):
+        self.assertEqual(
+            re.findall(r"^## (.+)$", read("assets/pull_request_template.md"), flags=re.M),
+            ["Summary", "Changes", "Screenshot", "Test plan"])
+
+    def test_no_project_specifics(self):
+        for p in ROOT.rglob("*.md"):
+            for w in ["KNIME", "knime", "unit:", "mvnw"]:
+                self.assertNotIn(w, p.read_text(encoding="utf-8"), f"{w} in {p}")
+
+
+if __name__ == "__main__":
+    unittest.main()
