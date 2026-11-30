@@ -4,12 +4,15 @@ description: >-
   Attach an image, screenshot, GIF or short video to a GitHub pull request,
   issue or comment. `gh` and the GitHub API cannot upload images, but the web
   comment box can: with browser automation (Claude in Chrome or the Chrome
-  DevTools MCP) in a browser signed in to GitHub, drop the file onto the comment
-  box, wait for GitHub to turn it into a
+  DevTools MCP) in a browser signed in to GitHub, drop the original image file
+  onto the comment box, wait for GitHub to turn it into a
   https://github.com/user-attachments/assets/… URL, read that URL, clear the
   box without posting, then use the URL in the PR or issue description, a
-  comment, or a review-thread reply. Checks the image for secrets first, never
-  invents a URL, and posts nothing without your OK. Use whenever the user says
+  comment, or a review-thread reply. Crops from the original PNG with a bundled
+  script and uploads that file, never a screenshot of a screenshot
+  (that re-encodes to a scaled JPEG and blurs text). Checks the image for
+  secrets first, never invents a URL, and posts nothing without your OK. Use
+  whenever the user says
   "attach a screenshot to the PR", "add an image to PR 42", "put this
   screenshot in the description", "reply with a screenshot", "post a GIF on
   the issue", "upload an image to GitHub", "add before/after screenshots", or
@@ -27,17 +30,33 @@ anywhere in the same repo: PR or issue description, comment, review reply.
 So the comment box is an **uploader**, not a place to post. Upload there, take
 the URL, clear the box, then put the URL where it belongs with `gh`.
 
+**Upload the original bytes.** The file GitHub gets is the PNG on disk (or its
+lossless crop), unchanged. Never upload a screenshot of an image: no
+`upload_image` (it sends only screenshots), no opening the PNG in a tab to screenshot
+it. A browser screenshot is a scaled JPEG of the viewport, so small text turns
+to mush and the reviewer can't read it.
+
 ## What you need
 
-- **A browser tool**: Claude in Chrome (`upload_image`, `file_upload`,
+- **A browser tool**: Claude in Chrome (`find`, `file_upload`,
   `javascript_tool`) or the Chrome DevTools MCP (`upload_file`,
   `evaluate_script`, `take_snapshot`). Load the tools before you start.
 - **A browser signed in to GitHub** as the user, with access to the repo.
-- **The image as a file or a browser screenshot.** A file path the user gave,
-  a screenshot you took with the browser tool, or a file you rendered (step 2
-  has a route for a file on disk). An image
-  pasted into the chat may exist only in the conversation, not on disk; if you
-  can't find a file for it, ask the user for the path.
+- **The image as a file on disk**, PNG for screenshots. Where it comes from:
+  - a file path the user gave;
+  - a file you rendered (a chart, a diagram export);
+  - a page you capture yourself, saved straight to a PNG file: Chrome DevTools
+    MCP `take_screenshot` with `format: "png"` and a `filePath` (add
+    `fullPage: true` or a `uid` for one element), or on macOS
+    `screencapture -x <out>.png` (whole screen, so crop hard and check for
+    other windows). With Claude in Chrome only, use `computer` `screenshot`
+    with `save_to_disk: true` on the live page as a last resort. Check the
+    saved file's real type and size first: it can be a scaled JPEG. Keep the
+    extension that matches its bytes, and never use this on an image.
+
+  An image pasted into the chat may exist only in the conversation, not on
+  disk; if you can't find a file for it, ask the user for the path. Do not
+  rebuild it from a screenshot.
 
 If any of these is missing, stop and say which one. Leave the image slot for
 the user. Never write a guessed or placeholder `user-attachments` URL.
@@ -56,8 +75,9 @@ Crop to the part that matters. For a bug fix, prefer a before/after pair taken
 at the same URL, viewport and state. GitHub caps upload size (about 10 MB for
 an image); if the upload is refused, crop, resize or compress and try again.
 
-Crop with the bundled script; do not write a crop script of your own or start
-a browser to crop:
+Crop the original file with the bundled script; do not write a crop script of
+your own or start a browser to crop. For a PNG, give the `<out>` a `.png`
+name so the crop stays lossless; a `.jpg` name re-encodes it:
 
 ```bash
 python3 ${CLAUDE_SKILL_DIR}/scripts/crop.py box <in> <out> <x> <y> <w> <h>
@@ -78,66 +98,51 @@ cropped image before you upload it.
    you are attaching to. Use the "Add a comment" box at the bottom of the
    Conversation tab. Uploading in the same repo keeps private-repo access the
    same as the target.
-2. **Drop the image onto the comment textarea.** GitHub's current PR page has
+2. **Hand the file to the comment textarea.** GitHub's current PR page has
    no `input[type="file"]` in the page until you click "Paste, drop, or click
    to add files", and that click opens a native file picker the browser tool
-   cannot use. **Never click that link.** Drop the file onto the textarea
-   instead:
-   - Find the textarea (placeholder "Leave a comment"), scroll it into view,
-     and read its centre with `getBoundingClientRect()`.
-   - **Convert to the screenshot's coordinate frame.** Claude in Chrome reports
-     a frame with each screenshot (for example `1512x789`), which can differ
-     from the page's CSS viewport (for example `2504x1307`). Scale:
-     `x * frameWidth / innerWidth`, `y * frameHeight / innerHeight`.
-   - Claude in Chrome: `upload_image` with that `coordinate` and the
-     screenshot's `imageId`. Its screenshots are JPEG, so name the file
-     `.jpg`; a `.png` name on JPEG bytes has failed. Take the screenshot right
-     before the drop: IDs expire after a few minutes, and a failed ID must not
-     be reused.
-   - **A PNG or other file on disk.** `upload_image` cannot send it: it takes
-     only screenshot IDs. Keep the file's own bytes and name (no `.jpg`
-     rename here). Pick the route for your tool:
-     - **Chrome DevTools MCP.** `take_snapshot`, find the uid of the "Paste,
-       drop, or click to add files" control under the comment box, and call
-       `upload_file` with that uid and the absolute path. The tool catches the
-       file chooser itself, so no native dialog opens. This is the only case
-       where you may target that control. The path must be on the machine
-       that runs the browser.
-     - **Claude in Chrome.** `file_upload` needs an `input[type="file"]` ref,
-       and the comment box has none. Add a temporary input, fill it, then hand
-       the file to the textarea as a drop. No screenshot or coordinate scaling
-       is needed:
-       1. `javascript_tool`:
+   cannot use. **Never click that link** (one exception: the DevTools route
+   below). Keep the file's own bytes and name. Pick the route for your tool:
 
-          ```js
-          const i = document.createElement('input');
-          i.type = 'file'; i.id = 'claude-upload'; i.multiple = true;
-          document.body.append(i);
-          ```
+   - **Chrome DevTools MCP.** `take_snapshot`, find the uid of the "Paste,
+     drop, or click to add files" control under the comment box, and call
+     `upload_file` with that uid and the absolute path. The tool catches the
+     file chooser itself, so no native dialog opens. This is the only case
+     where you may target that control. The path must be on the machine
+     that runs the browser.
+   - **Claude in Chrome.** `file_upload` needs an `input[type="file"]` ref,
+     and the comment box has none. Add a temporary input, fill it, then hand
+     the file to the textarea as a drop:
+     1. `javascript_tool`:
 
-       2. `find` the input (`#claude-upload`) to get its ref, then
-          `file_upload` with that ref and the absolute path.
-       3. `javascript_tool`:
+        ```js
+        const i = document.createElement('input');
+        i.type = 'file'; i.id = 'claude-upload'; i.multiple = true;
+        document.body.append(i);
+        ```
 
-          ```js
-          const i = document.getElementById('claude-upload');
-          const t = document.querySelector('textarea[placeholder="Leave a comment"]');
-          const dt = new DataTransfer();
-          for (const f of i.files) dt.items.add(f);
-          for (const type of ['dragenter', 'dragover', 'drop'])
-            t.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
-          i.remove();
-          ```
+     2. `find` the input (`#claude-upload`) to get its ref, then
+        `file_upload` with that ref and the absolute path.
+     3. `javascript_tool`:
 
-       `file_upload` takes only files shared with the session (chat
-       attachments, the session's uploads or outputs folders, folders the user
-       connected), under 10 MB per call. It rejects any other path: ask the
-       user to share the file or connect its folder.
-     - **Neither works.** Stop and ask the user to drag the file into the
-       comment box, then continue at step 3.
+        ```js
+        const i = document.getElementById('claude-upload');
+        const t = document.querySelector('textarea[placeholder="Leave a comment"]');
+        const dt = new DataTransfer();
+        for (const f of i.files) dt.items.add(f);
+        for (const type of ['dragenter', 'dragover', 'drop'])
+          t.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+        i.remove();
+        ```
 
-     Do not open the file in a tab and screenshot it for `upload_image`. That
-     re-encodes it as a scaled JPEG.
+     `file_upload` takes only files shared with the session (chat
+     attachments, the session's uploads or outputs folders, folders the user
+     connected), under 10 MB per call. It rejects any other path: ask the
+     user to share the file or connect its folder.
+   - **Neither works.** Stop and ask the user to drag the file into the
+     comment box, then continue at step 3. Do not fall back to
+     `upload_image` with a screenshot of the file: see "Upload the original
+     bytes" above.
 3. **Wait for the upload.** GitHub first inserts
    `![Uploading <name>…]()`, then replaces it with one of:
    - `<img width="…" height="…" alt="…" src="https://github.com/user-attachments/assets/<id>" />`
@@ -148,8 +153,8 @@ cropped image before you upload it.
    seconds). The upload **failed** when the value is
    `<!-- Failed to upload "<name>" -->`, when it is still empty after 30
    seconds (the drop did not land), or when `Uploading` is still there.
-   Clear the box, take a new screenshot, and retry once at most. Then stop and
-   tell the user.
+   Clear the box and retry the same file once at most. Then stop and tell the
+   user.
 4. **Copy the URL** from the textarea value. Take only what GitHub inserted.
 5. **Clear the box and do not click Comment.** The textarea is a React field:
    setting `.value` alone can leave GitHub's state (and its saved draft)
@@ -243,7 +248,10 @@ Check in the browser, not with `curl`. An upload that is not yet in any posted
 text returns 404 to `curl` without the user's session, even on a public repo.
 
 - Right after the upload: load the URL as an image in the GitHub tab and check
-  that `naturalWidth` is above 0.
+  that `naturalWidth` and `naturalHeight` equal the uploaded file's size (for a
+  crop, the `<width>x<height>` that `crop.py` printed). A different size means
+  the wrong or a rescaled image went up: fix it before you use the URL. A match
+  does not prove the bytes are the same, so also look at the text in the image.
 - After the URL is in the description or a comment: open that page and check
   the `img` renders.
 
