@@ -1,0 +1,184 @@
+---
+name: ci-triage
+description: "Use when a CI run, nightly run or scheduled end-to-end run is red and the user wants to know why. It reads the structured test results, groups the failures by root cause, re-runs only the failing tests to separate flakes from real bugs, and writes a classified report. For a confirmed real bug it opens a draft PR with the smallest fix and a regression test. Stack-agnostic: works from JUnit XML, a JSON reporter file or `gh run view --log-failed`. Examples: \"triage the CI failures\", \"the nightly is red\", \"why did the build fail overnight\", \"figure out what broke\", \"is this test flaky\", \"CI is failing on main\", \"/ci-triage\". Not for review feedback on a PR (use `address-review`) and not for a Sonar quality gate (use `sonar-gate`)."
+---
+
+# ci-triage: from a red run to a classified report and a fix
+
+Turn a red CI run into a report that says, for each failure, whether it is a
+flake or a real bug, why it happened, and what to do. For a confirmed real bug,
+open a draft PR with the smallest fix and a regression test.
+
+The skill works from whatever structured results the test runner writes. It
+does not depend on one framework.
+
+## 1. The prior
+
+Before you read any log, find out whether code changed since the last green run.
+
+1. List recent runs: `gh run list --branch <branch> --limit 20`. Find the last
+   green run and the failing run. Note both commit SHAs.
+2. List the commits between them: `git log --oneline <last-green-sha>..<failing-sha>`.
+
+Then set the first question:
+
+- **Nothing changed.** A new failure is one of three things: a flake, an
+  upstream or platform change (a dependency, a third-party service, a browser,
+  a base image), or data and environment drift.
+- **Code changed.** The changed commits are the first suspects. Read their diff
+  before anything else.
+
+The prior sets the first question to ask. It does not replace evidence. A
+failure after a code change can still be a flake, and a failure with no code
+change can still be a bug that a new input exposed.
+
+## 2. Inputs
+
+Read the structured results before anything else.
+
+| Source | How to get it | Use it for |
+| ------ | ------------- | ---------- |
+| Structured result file | The runner's JUnit XML or JSON reporter file. Download it with `gh run download <run-id>`, or read it from the workspace. | The list of failures, with file, name, message and duration. Start here. |
+| Failed-job log | `gh run view <run-id> --log-failed` | Setup errors, crashes and anything that happened outside a test. |
+| Traces and screenshots | Artifacts the runner saved, when it saves them. | What the page, process or request looked like at the failure. |
+| Test source | The repo, at the failing commit. | The assertion, the fixture and what the test assumes. |
+
+Do not scrape an HTML report when a structured file exists. If the run saved no
+structured file, say so in the report and work from the log.
+
+## 3. Parse and group
+
+For each failure, record:
+
+- the test file
+- the test name
+- the error message
+- the failing assertion
+
+Group failures that share a likely root cause: the same error signature, the
+same module or the same fixture. Do one investigation per group, not one per
+test. A setup crash that fails 40 tests is one group.
+
+## 4. Classify: flake or real
+
+Before you re-run, confirm the tests target a non-production environment and
+have no side effects on shared data. Ask the user when unsure.
+
+Re-run only the failing tests. Never re-run the whole suite. Use the runner's
+filter for a file or a test name, on the failing commit.
+
+- **Passes on re-run, no code change:** a flake. Record it with its test name
+  and the error from the failed attempt.
+- **Fails again with the same error:** a real failure. Go to step 5.
+- **Fails again with a different error:** treat the group as real and read both
+  errors. The second one may be the true cause.
+
+When the same test has flaked on several recent runs, treat it as a stability
+bug, not as noise. Check the earlier runs' result files or logs, and propose
+hardening: a fix for a race, an unstable ordering, shared state or a hidden
+dependency on time.
+
+Re-run once, or a few times if the failure looks rare. Do not loop until
+something passes.
+
+## 5. Root cause
+
+For each real failure, name the cause. These buckets are the common cases, not
+a full list:
+
+| Bucket | Meaning |
+| ------ | ------- |
+| Product code | The product is wrong. The test is right. |
+| Test code or fixture | The product is right and the test's assumption moved. |
+| Upstream or platform change | A dependency, browser, base image or runtime changed under the code. |
+| Data or environment drift | Test data, a seed, a clock, a locale, a quota in a shared environment. |
+| External, not our code | A service is down, auth or credentials failed, a quota was hit. |
+| Cannot localize | The evidence does not point to one cause. |
+
+Rules for the last two:
+
+- **External:** deliver a diagnosis only. Never invent a code change to hide an
+  environmental failure. Say what is down or expired and who can fix it.
+- **Cannot localize:** report how far the evidence goes, what you ruled out and
+  what you would check next. Then escalate to the user. Do not guess a fix.
+
+## 6. Fix and regression guard
+
+Make the smallest fix for the root cause, not for the symptom.
+
+Every fix adds or tightens a test that would catch this exact break. A fix
+without one is incomplete. If no test is possible, say why in the report.
+
+Check the guard: it must fail without the fix and pass with it.
+
+Verify before you deliver:
+
+1. Re-run the affected tests.
+2. Run the repo's lint and typecheck commands. Find them in the CI config, the
+   `package.json` scripts, the `Makefile` or the contributing guide.
+
+Do not re-run the full suite to confirm green. CI does that on the PR.
+
+## 7. Deliver
+
+Hard rules:
+
+- Branch from the latest default branch. Never commit to it.
+- Open the PR as a draft. Never mark it ready. Never merge.
+- Never force-push without the user's confirmation.
+- For a group whose fix is not confident, deliver the diagnosis only. When no
+  group has a confident fix, open no PR.
+- When no PR is opened for a real, external or cannot-localize failure, give
+  the same report in chat.
+
+The `open-pr` skill, when installed, covers pushing the branch and writing the
+draft PR. Otherwise use `gh pr create --draft`.
+
+Use this PR body:
+
+```markdown
+## Result
+Passed: <n>, failed: <n>, flaky: <n>, skipped: <n>. Run: <link to the run>.
+
+## Failures
+### <group name>
+- Test: <file> / <test name>
+- Classification: flake | real
+- Root cause: <bucket and one-sentence reason>
+- Fix: <what changed> | diagnosis only
+- Regression guard: <test added or tightened> | none, because <reason>
+
+## Verification
+<The tests you re-ran, and the lint and typecheck commands, with their result.>
+
+## Needs human attention
+<Anything the user must decide or do: external causes, a skipped test, a
+low-confidence call, a flake that keeps coming back.>
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
+
+A bare `#N` in a PR body links to that issue or PR. Use `#N` only for a real
+cross-reference. Otherwise write the word ("test 2"), escape it (`\#2`) or put
+it in backticks.
+
+When every failure was a flake, open no PR. Give the same summary in chat.
+Offer to post it to a tracking issue, and post only on the user's OK.
+
+## 8. What not to do
+
+- Do not re-run the full suite to confirm green.
+- Do not widen a timeout or add a retry as the fix for a deterministic failure.
+  That hides the bug.
+- Do not skip or disable a failing test as a fix. The one exception is a known
+  failure that is tracked separately. Then say so under "Needs human attention".
+- Do not edit shared test data.
+
+## 9. Failure visibility
+
+The user notices this skill got it wrong when the next run is still red, or a
+test it called a flake fails again.
+
+To make a recurrence visible, record every flake in the summary: test name,
+error, and the run link. The next triage can then compare against earlier
+summaries and see the repeat.

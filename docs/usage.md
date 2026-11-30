@@ -57,6 +57,7 @@ flowchart LR
 
   Q -->|"risky change"| pm["/pre-mortem"]
   Q -->|"Sonar gate failing"| sonar["/sonar-gate"]
+  Q -->|"CI or nightly is red"| citriage["/ci-triage"]
   Q -->|"unsure about an approach"| so["/second-opinion<br/>'ask gemini'"]
   Q -->|"server or host check"| audit["/server-audit"]
   Q -->|"'take a note'"| memo["/memo<br/>personal, not shipped"]
@@ -341,6 +342,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "what could go wrong", "pre-mortem" | `pre-mortem` | shipping without naming how it fails | none; asks each run |
 | "ask gemini", "/second-opinion ollama" | `second-opinion` | one model's blind spots; secrets sent to a cloud model | the `gemini` CLI (with its own sign-in) or the `ollama` CLI; `OLLAMA_MODEL` |
 | "is my server secure", "/server-audit" | `server-audit` | silent host changes, printed secrets, SSH lockout | none; asks host and report path |
+| "triage the CI failures", "the nightly is red" | `ci-triage` | fixing a flake as a bug, a timeout or retry used to hide a real failure, a fix with no regression test, a full-suite re-run | none; needs `gh` and the runner's result files |
 | "make sonar pass on this PR" | `sonar-gate` | fixing more than the gate asks for | `.claude/sonar.md`; `SONARQUBE_CLI_TOKEN`, `SONARQUBE_CLI_ORG`, `SONARQUBE_CLI_SERVER` |
 | "/tkrisztian95-skills-setup" (you only) | `tkrisztian95-skills-setup` | skills that run without their config | writes, each on your yes: `.claude/jira.md`, `.claude/sonar.md`; the plan-first and PR-norms blocks in `~/.claude/CLAUDE.md`; `~/.claude/pr-quiz.json` or the repo's `.claude/pr-quiz.json`; `TKRISZTIAN95_CONSENT_GATE` in `~/.claude/settings.json` or `.claude/settings.local.json`; the always-on review-reply hook in `~/.claude/settings.json` |
 | "attach this screenshot to PR 42", "reply with a screenshot" | `github-image-upload` | "`gh` can't upload images", an empty screenshot slot, a made-up image URL, a comment posted just to get an upload URL, secrets in a public screenshot | none; needs a browser tool (Claude in Chrome or the Chrome DevTools MCP) signed in to GitHub |
