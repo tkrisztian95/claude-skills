@@ -67,8 +67,11 @@ no structure unless this skill gives it one. Use the body structure below.
 6. **Create it** with `save_issue` (omit `id`). A team is required.
 7. **Report** as described in [After writing](#after-writing).
 
-If the same request also starts the work ("file a ticket and fix it"), see
-[Start work on an issue](#start-work-on-an-issue).
+If the same request also starts the work ("file a ticket and fix it", "create
+and start"), create the issue in the team's started status with `assignee` set
+to `"me"`, and report it in one line (see
+[Start work on an issue](#start-work-on-an-issue)). The draft still needs
+approval; only the start state needs no extra question.
 
 ## Body structure
 
@@ -207,5 +210,7 @@ you say nothing matched.
 In Linear, "not started" means a status of type backlog, unstarted or triage.
 Read the issue with `get_issue`, then call `list_issue_statuses` for its team
 and pick the status of type started (usually named In Progress). Move it with
-`save_issue` and set `assignee` to `"me"` when it has none. Teams may have more than one started status: choose the first,
-and when the choice is unclear, ask.
+`save_issue` and set `assignee` to `"me"` when it has none.
+
+A team may have more than one started status. Use the status named In
+Progress. When none has that name, ask the user.
