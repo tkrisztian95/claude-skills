@@ -42,6 +42,10 @@ python3 -I "${CLAUDE_SKILL_DIR}/scripts/extract.py" --days <N> --out-dir "$WORK"
   [--project '<regex>']
 ```
 
+<!-- shared:relay-warnings -->
+The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+<!-- /shared:relay-warnings -->
+
 The script is read-only and uses only the standard library. It writes:
 
 - `stats.json`: the window-wide numbers. Read it in full. `base_merges`
