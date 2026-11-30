@@ -25,6 +25,14 @@ Load only what's installed and relevant; don't force-load everything. Common map
 - **Proof lens** → `github-image-upload` to read how PR images are attached;
   `web-design-guidelines` when comparing before/after screenshots of a UI
   change.
+- **Performance lens** → the triaged stack's framework skills (for example a
+  React performance skill for re-renders) and any installed query or database
+  skill for the data store in use.
+- **Architecture lens** → none required; it reads the repository's own
+  `CLAUDE.md`, `AGENTS.md`, `.claude/rules/`, architecture docs and ADRs. Use
+  repo code-intelligence, if present, to follow imports across boundaries.
+- **Refactoring-value lens** → none needed; it reads the diff and the code
+  around it.
 - **Unsure what exists** → use `find-skills` to discover an installed skill for the
   lens before falling back to a from-scratch review.
 

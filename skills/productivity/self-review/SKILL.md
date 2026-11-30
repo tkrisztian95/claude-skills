@@ -5,23 +5,21 @@ description: >-
   re-check each serious finding with a separate checker, score it 0–100 for
   confidence, and report the findings in chat — never posts. Fetches the PR
   diff, stops on a closed or merged PR, triages it, and runs agents by lens
-  (correctness, edge cases, security, tests, stack-specific quality,
-  performance, architecture against the repo's stated structure, refactoring
-  value with a "leave as is" list, an always-on spec and CLAUDE.md compliance
-  lens, a history lens for files with recent fixes, a diagrams lens that asks
-  for a schema diagram or a mermaid chart on database or data-flow changes, an
-  input-validation lens for UI form fields, and an always-on proof lens: does
-  the PR show it works, with tests passing on head, a run test plan, and
-  before/after screenshots for any UI code change), each loading the relevant
-  skills. Also lists what is already on the PR (bot comments, check-run
+  (correctness, edge cases, security, tests, stack quality, performance,
+  architecture against the repo's stated structure, refactoring value with a
+  "leave as is" list, always-on spec and CLAUDE.md compliance, history for
+  files with recent fixes, diagrams (a schema or mermaid chart) for database or
+  data-flow changes, UI input validation, and always-on proof: tests passing on
+  head, a run test plan, before/after screenshots for any UI code change), each
+  loading the relevant skills. Also lists what is already on the PR (bot comments, check-run
   annotations, unresolved threads), even new issues under a passed SonarCloud
-  gate. Shows findings at confidence 80 or more; `all` adds 50–79. Use before
-  asking for human review, or when the user says "self review", "review my PR
-  but don't comment", "review the PR I opened", "what's wrong with my change",
-  "pre-review my diff", or wants findings without anything posted, or asks
-  "what did Sonar / CodeRabbit flag on my PR", or "is this PR proven".
-  Report-only sibling of `pr-review`, which posts, tracks threads and uses this
-  skill for its findings.
+  gate. Shows findings at confidence 80 or more; `all` adds 50–79. Use whenever
+  you want to review your own PR before asking for human review, or the user
+  says "self review", "review my PR but don't comment", "review the PR I opened
+  (no comments)", "what's wrong with my change", "pre-review my diff", or wants
+  findings without anything posted, or asks "what did Sonar / CodeRabbit flag
+  on my PR", or "is this PR proven". Report-only sibling of `pr-review`, which
+  posts, tracks threads and uses this skill for its findings.
 argument-hint: "[PR link or number] [all]"
 ---
 
