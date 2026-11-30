@@ -68,5 +68,28 @@ class Playbook(unittest.TestCase):
             self.assertIn(stage, p)
 
 
+class DryRunFindings(unittest.TestCase):
+    """Defects found by following the skill in a scratch repo."""
+
+    def test_state_is_recorded_in_the_repo(self):
+        flat = " ".join(SKILL.split())
+        for phrase in ["docs/kickoff.md", "skipped", "declined"]:
+            self.assertIn(phrase, flat)
+
+    def test_kickoff_git_rule_overrides_agents_md(self):
+        self.assertIn("overrides the branch rule in `AGENTS.md`", " ".join(SKILL.split()))
+
+    def test_old_init_agents_is_caught(self):
+        self.assertIn("`assets/modules/adr-workflow.md`", SKILL)
+
+    def test_stage_2_commit_contents(self):
+        self.assertIn("every file this stage created", " ".join(SKILL.split()))
+
+    def test_status_template(self):
+        k = read("assets/kickoff.md")
+        for stage in STAGES[1:8]:
+            self.assertIn(stage, k)
+
+
 if __name__ == "__main__":
     unittest.main()

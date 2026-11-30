@@ -56,7 +56,10 @@ These hold in every stage, in auto and bypass permission modes too.
 
 - **Stages 2 to 5 commit straight to `main`**, one commit per step: the
   charter, the guidance, each ADR proposal, each acceptance, the scaffold, the
-  CI workflow. Nothing is pushed until the user says so.
+  CI workflow. Nothing is pushed until the user says so. Say this to the user
+  at the stage 2 gate and get a yes. For these stages it overrides the branch
+  rule in `AGENTS.md` (the ADR workflow there names this exception); the
+  commit subjects stay the same.
 - **From stage 6 on, one kind of work per branch**, each with a draft PR when a
   GitHub remote exists and a local branch when it does not.
 - **Exception:** when the repo already has other contributors or a protected
@@ -64,18 +67,34 @@ These hold in every stage, in auto and bypass permission modes too.
 
 ## Stage 0. Detect
 
-Read the repo and report which stages are done, then resume at the first open
-one. Never redo a finished stage.
+Read `docs/kickoff.md` and report each stage as done, skipped, declined or
+open, then resume at the first open one. Never redo a stage that is not open.
 
-| Stage | Done when |
+`docs/kickoff.md` is the record of the kickoff. It is created in stage 2 from
+`assets/kickoff.md`, and each stage updates its own row in the commit that
+closes it. It holds what the repo cannot show on its own: that the user called
+the ADR list complete, that a stage was skipped, that an offer was declined.
+
+| State | Meaning |
 | --- | --- |
-| 1. Brief | `docs/task.md` exists, or the charter's Source says there is no brief |
+| done | the gate was passed; the row names the commit or PR |
+| skipped | the stage does not apply (no outside brief; feature track on `light`) |
+| declined | the user said no (no ADR track; no OpenSpec); do not offer it again |
+| open | not finished |
+
+When `docs/kickoff.md` is missing, the repo has not been kicked off with this
+skill, or stopped before the charter. Use these signals to propose a state for
+each stage, show them, and ask the user to confirm before writing the file:
+
+| Stage | Looks done when |
+| --- | --- |
+| 1. Brief | `docs/task.md` exists |
 | 2. Charter | `docs/charter.md` exists with no empty section |
-| 3. Guidance | `AGENTS.md` exists and `docs/adrs/0001-record-architecture-decisions.md` exists |
-| 4. Foundation ADRs | at least one ADR after 0001 is `Accepted`, none is `Proposed`, and the user has said the list is complete |
-| 5. Scaffold | source folders and a CI workflow exist |
-| 6. First vertical slice | a feature branch or PR for it exists or has merged |
-| 7. Feature track | `openspec/` exists, or the charter's process level is `light` |
+| 3. Guidance | `AGENTS.md` exists |
+| 4. Foundation ADRs | `docs/adrs/` holds an `Accepted` ADR after 0001 and none is `Proposed` |
+| 5. Scaffold | a build file for the chosen stack (such as `package.json`, `pyproject.toml`, `pom.xml`, `go.mod`) and a CI workflow exist |
+| 6. First vertical slice | tests exercise a path through the layers the ADRs name; ask when unsure |
+| 7. Feature track | `openspec/` exists |
 
 When the repo is not new (many commits, existing source code), say that kickoff
 is for starting a project, name the stages that already look done, and ask
@@ -88,7 +107,8 @@ specification, a ticket).
 
 - Save it as `docs/task.md`, verbatim. A PDF or pasted text is transcribed, not
   summarised. Never edit this file afterwards.
-- With no outside brief, skip this stage and say so.
+- With no outside brief, skip this stage and say so. The row in
+  `docs/kickoff.md` (written in stage 2) reads `skipped`.
 
 **Gate:** the user confirms the transcript is complete and correct.
 
@@ -109,13 +129,17 @@ Pin down the project before any architecture decision.
    and no template comment left. Only what the user said goes in as theirs;
    mark anything you filled in as a proposal.
 4. Generate `.github/CODEOWNERS` from the Owners table, one line per row. When
-   the only owner is the user on their own personal repo, skip the file and say
-   so.
+   the only owner is the user on their own personal repo, the table has one
+   row (`*`, their handle, decides and reviews: the same person); skip the
+   CODEOWNERS file and say so.
 5. Add a `README.md` stub (name, the charter's purpose, a link to the charter)
    when there is none, and `.github/pull_request_template.md` from
    `assets/pull_request_template.md`.
+6. Write `docs/kickoff.md` from `assets/kickoff.md`, with stages 1 and 2 filled
+   in.
 
-**Gate:** the user approves the charter. Then commit:
+**Gate:** the user approves the charter, and agrees to the git rule above.
+Then make one commit holding every file this stage created:
 `docs: add project charter`. This is the first commit when the repo is empty.
 
 ## Stage 3. Guidance
@@ -126,9 +150,13 @@ level from the charter. It writes `AGENTS.md`, the thin `CLAUDE.md`, and the
 
 - If `init-agents` is not installed, stop and say so. Do not write the guidance
   by hand.
+- If the installed `init-agents` is an older copy with no
+  `assets/modules/adr-workflow.md`, stop and say that it must be updated
+  first. Without that module there is no ADR skeleton and stage 4 cannot run.
 - If the user deselects `adr-workflow`, say that stage 4 needs it and ask
-  whether to continue without decision records. If so, stage 4 becomes a list
-  of decisions in the plan for stage 5.
+  whether to continue without decision records. If so, record stage 3 as done
+  with the note "no ADR track"; stage 4 becomes a list of decisions in the
+  plan for stage 5 and its row reads `declined`.
 
 **Gate:** the user picks the modules and reviews `AGENTS.md`. Then commit:
 `docs: add agent guidance and ADR skeleton`.
@@ -151,7 +179,8 @@ Decide the architecture before any code.
 
 On the `light` level the list holds cross-cutting decisions only.
 
-**Gate:** the user accepts each ADR, and says the list is complete.
+**Gate:** the user accepts each ADR, and says the list is complete. Only then
+set the stage 4 row to `done`, naming the accepted ADRs.
 
 ## Stage 5. Scaffold
 
@@ -179,7 +208,9 @@ proves the decisions fit together before features pile on.
 ## Stage 7. Feature track
 
 Skip this stage on the `light` level: features follow the plan-first rule in
-`AGENTS.md`.
+`AGENTS.md`. Its row reads `skipped`, set when the stage is reached, not
+before. If the user says no to OpenSpec on the `full` level, the row reads
+`declined` and a rerun does not offer it again.
 
 On the `full` level, offer OpenSpec for behaviour changes:
 
