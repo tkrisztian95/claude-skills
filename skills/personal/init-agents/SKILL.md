@@ -1,30 +1,39 @@
 ---
 name: init-agents
 description: >-
-  Scaffold or refresh a project's agent guidance — a unified AGENTS.md (the
-  OpenSpec idea→issue→propose→branch→apply→archive workflow, Conventional
-  Commits, branch/identity rules, PR & review etiquette, never-merge and
-  release guardrails) plus a thin CLAUDE.md pointer that imports it. Pick which
-  stack modules to include (GitNexus, data-structure-doc sync, Playwright visual
-  checks, ui-ux-pro-max, accessible component library, ideas inbox, review skills).
+  Scaffold or refresh a project's agent guidance — a unified AGENTS.md with a
+  plan-first base workflow (every change gets an approved plan, small commits,
+  draft PRs, Conventional Commits, branch/identity rules, PR & review
+  etiquette, never-merge and release guardrails) plus a thin CLAUDE.md pointer
+  that imports it. Pick which modules to include: ADR workflow (with the
+  docs/adrs and docs/diagrams templates), OpenSpec workflow, issue-first, review
+  skills, GitNexus, data-structure-doc sync, Playwright visual checks,
+  ui-ux-pro-max, accessible component library, ideas inbox, AI usage record.
   Use when the
   user wants to set up AGENTS.md / CLAUDE.md for a new repo, consolidate or
   standardize their per-project agent guidance, "add the workflow to this
-  project", "scaffold agent guidance", "init agents", or "/init-agents".
+  project", "add ADRs to this repo", "scaffold agent guidance", "init agents",
+  or "/init-agents". To start a whole new project in order, use `kickoff`,
+  which calls this skill.
 ---
 
 # /init-agents — scaffold a project's agent guidance
 
 Write a project's `AGENTS.md` (single source of truth) and a thin `CLAUDE.md`
-that imports it via `@AGENTS.md`. The base captures one consolidated personal
-workflow; stack-specific concerns are opt-in modules so every project converges
-on the same baseline and only diverges where the stack actually differs.
+that imports it via `@AGENTS.md`. The base is a small, complete workflow: plan,
+approval, branch, small commits, draft PR, the user merges. Everything else
+(decision records, specs, an issue tracker, stack-specific concerns) is an
+opt-in module, so every project converges on the same baseline and only
+diverges where it actually differs.
 
 Templates live in this skill's `assets/`:
 
-- `assets/AGENTS.base.md` — the base workflow, with an `<!-- MODULES -->` marker.
+- `assets/AGENTS.base.md` — the base workflow, with a `<!-- PROCESS-LEVEL -->`
+  marker and a `<!-- MODULES -->` marker.
 - `assets/CLAUDE.thin.md` — the thin pointer.
 - `assets/modules/<name>.md` — opt-in sections appended at the marker.
+- `assets/adr/`, `assets/diagrams/`, `assets/ai-usage.md` — files a picked
+  module needs in the target repo (step 6).
 
 ## Steps
 
@@ -39,9 +48,13 @@ Templates live in this skill's `assets/`:
      parse `git remote get-url origin`). Substitute into `{{OWNER_REPO}}`.
    - Git identity — `git config user.email` (report it; the base just says to
      verify before committing, no hardcoded address).
-   - Stack signals to pre-select modules:
-     - `openspec/` dir → OpenSpec workflow applies (it's the base; keep it).
-     - `.gitnexus/` or a GitNexus index / MCP → **gitnexus** module.
+   - Process level — `full` or `light`, when the caller passed one or
+     `docs/charter.md` states one under "Process level". Otherwise none.
+   - Signals to pre-select modules:
+     - `docs/adrs/` dir → **adr-workflow**.
+     - `openspec/` dir → **openspec-workflow**.
+     - A GitHub remote → **issue-first**.
+     - `.gitnexus/` or a GitNexus index / MCP → **gitnexus**.
      - `docs/data-structure.md` or a `src/lib/storage.ts` + `types.ts` → **data-structure-sync**.
      - `@playwright/*` or Playwright MCP → **playwright-visual**.
      - `next`/`react` deps → likely **ui-ux-pro-max** + **ui-accessible-components**.
@@ -49,14 +62,24 @@ Templates live in this skill's `assets/`:
      - `docs/ideas.md` → **ideas-inbox**.
      - `self-review` / `pr-review` skills installed, or any GitHub PR workflow →
        **review-skills** (stack-agnostic process module; pre-select by default).
+     - `docs/ai-usage.md` → **ai-usage-record**. Without that file it is never
+       pre-selected.
+   - **On a refresh, keep what the old file had.** An existing `AGENTS.md` that
+     contains `/opsx:` or `openspec/` pre-selects **openspec-workflow**; one that
+     contains `Tracks #` or `Closes #` pre-selects **issue-first**. Earlier
+     versions of the base carried both, so a refresh must not drop those rules.
 
 3. **Pick modules.** Use the **AskUserQuestion tool** (multiSelect) to confirm
    which modules to include, pre-checking the detected ones. Available modules:
-   `review-skills`, `gitnexus`, `data-structure-sync`, `playwright-visual`,
-   `ui-ux-pro-max`, `ui-accessible-components`, `ideas-inbox`. The user can take
-   all, none, or a
-   subset — the goal is convergence, so lean toward including a module when the
-   stack supports it.
+   `adr-workflow`, `openspec-workflow`, `issue-first`, `review-skills`,
+   `gitnexus`, `data-structure-sync`, `playwright-visual`, `ui-ux-pro-max`,
+   `ui-accessible-components`, `ideas-inbox`, `ai-usage-record`. The user can
+   take all, none, or a subset. With none, `AGENTS.md` is still a complete
+   plan-first workflow.
+   - **A caller may pass pre-selections and a process level.** When another
+     skill (such as `kickoff`) invokes this one with modules to pre-select or a
+     process level, use them as the defaults and still show the question.
+   - **On the light process level, do not pre-select `openspec-workflow`.**
    - **Don't inject a generic module when a bespoke equivalent already exists.**
      If the existing `AGENTS.md`/`CLAUDE.md` already has a richer project-specific
      section covering a module's concern (e.g. its own Accessible-Components
@@ -69,11 +92,16 @@ Templates live in this skill's `assets/`:
    - Start from `assets/AGENTS.base.md`.
    - Replace `{{OWNER_REPO}}` with the detected slug (or a clear placeholder if
      there's no remote yet).
+   - Replace the `<!-- PROCESS-LEVEL -->` marker with `**Process level:** full`
+     or `**Process level:** light` when step 2 found one. Otherwise delete the
+     marker and its blank line.
    - Replace the `<!-- MODULES -->` marker with the chosen `assets/modules/*.md`
-     contents, in this order: review-skills, gitnexus, data-structure-sync,
-     playwright-visual, ui-ux-pro-max, ui-accessible-components, ideas-inbox.
-     Separate each with a
-     blank line. Drop the marker if no modules are chosen.
+     contents, in this order: adr-workflow, openspec-workflow, issue-first,
+     review-skills, gitnexus, data-structure-sync, playwright-visual,
+     ui-ux-pro-max, ui-accessible-components, ideas-inbox, ai-usage-record.
+     Separate each with a blank line. Drop the marker if no modules are chosen.
+   - No `<!-- … -->` template marker and no `{{…}}` placeholder may remain,
+     except an owner/repo placeholder you chose on purpose.
    - Write it to `./AGENTS.md`.
 
 5. **Compose `CLAUDE.md`:**
@@ -94,9 +122,30 @@ Templates live in this skill's `assets/`:
    - Net result: thin `CLAUDE.md` = the pointer + `@AGENTS.md` + any
      marker-delimited generated blocks; everything hand-written lives in `AGENTS.md`.
 
-6. **Report.** List the modules included, the resolved repo slug, the detected
-   identity, and anything preserved from existing files. Note that `AGENTS.md` is
-   now the single source of truth and future edits go there.
+6. **Create the files a picked module needs.** Some modules describe a workflow
+   that needs files in the repo. List the missing ones, ask once, then create
+   only those. This step must never overwrite an existing file: a repo that
+   already has its own ADR template or index keeps it.
+
+   | Module | Target file | From |
+   | --- | --- | --- |
+   | `adr-workflow` | `docs/adrs/template.md` | `assets/adr/template.md` |
+   | `adr-workflow` | `docs/adrs/README.md` | `assets/adr/README.md` |
+   | `adr-workflow` | `docs/adrs/0001-record-architecture-decisions.md` | `assets/adr/0001-record-architecture-decisions.md`, `{{DATE}}` replaced with today (YYYY-MM-DD) |
+   | `adr-workflow` | `docs/diagrams/README.md` | `assets/diagrams/README.md` |
+   | `adr-workflow` | `docs/diagrams/workflow.md` | `assets/diagrams/workflow.md` |
+   | `ai-usage-record` | `docs/ai-usage.md` | `assets/ai-usage.md` |
+   | `ai-usage-record` | `.gitignore` | add the line `ai-logs/` if it is not there |
+
+   - When `docs/adrs/` already holds ADRs but no `0001-record-architecture-decisions.md`,
+     do not create ADR-0001 or touch the existing index; say so.
+   - Do not commit. Report the files and leave the commit to the user or the
+     calling skill.
+
+7. **Report.** List the modules included, the process level, the resolved repo
+   slug, the detected identity, the files created in step 6, and anything
+   preserved from existing files. Note that `AGENTS.md` is now the single source
+   of truth and future edits go there.
 
 ## Notes
 
@@ -107,11 +156,17 @@ Templates live in this skill's `assets/`:
   `AGENTS.md` plugin don't read it at all. A `CLAUDE.md` that imports
   `@AGENTS.md` covers those sessions and never loads `AGENTS.md` twice, so keep
   it. Source: <https://code.claude.com/docs/en/memory#agents-md>.
-- This skill only writes `AGENTS.md` / `CLAUDE.md`. It does not create
-  `openspec/` scaffolding, install MCP servers, or change git config — it
-  documents the workflow that assumes them.
+- This skill writes `AGENTS.md`, `CLAUDE.md`, and the module files listed in
+  step 6. It does not create `openspec/` scaffolding, install MCP servers, edit
+  `.claude/settings.json`, or change git config — it documents the workflow that
+  assumes them.
+- **Rerun to add a module later.** A project that adopts OpenSpec or ADRs after
+  its first setup reruns this skill; the refresh keeps existing sections and
+  adds the new module in order.
 - Keep the base lean and the divergence in modules. If a rule is becoming true
   for every project, promote it from a module into `assets/AGENTS.base.md` so new
   projects inherit it by default.
 - Self-contained: every rule the generated `AGENTS.md` relies on is stated inline,
   not deferred to a personal global `~/.claude/CLAUDE.md` (installers won't have it).
+- `scripts/test_templates.py` pins the structure of the templates:
+  `python3 -m unittest discover -s skills/personal/init-agents/scripts`.

@@ -102,6 +102,37 @@ class AiUsage(unittest.TestCase):
                       read("ai-usage.md"))
 
 
+SKILL = ASSETS.parent / "SKILL.md"
+ORDER = ["adr-workflow", "openspec-workflow", "issue-first", "review-skills",
+         "gitnexus", "data-structure-sync", "playwright-visual", "ui-ux-pro-max",
+         "ui-accessible-components", "ideas-inbox", "ai-usage-record"]
+
+
+class Skill(unittest.TestCase):
+    def test_every_module_file_is_named_in_skill(self):
+        text = SKILL.read_text(encoding="utf-8")
+        files = sorted(p.stem for p in (ASSETS / "modules").glob("*.md"))
+        self.assertEqual(files, sorted(ORDER))
+        for name in ORDER:
+            self.assertIn(f"`{name}`", text)
+
+    def test_order_line(self):
+        flat = " ".join(SKILL.read_text(encoding="utf-8").split())
+        self.assertIn(", ".join(ORDER), flat)
+
+    def test_description_fits_cap(self):
+        text = SKILL.read_text(encoding="utf-8")
+        fm = text.split("---")[1]
+        desc = re.search(r"description: >-\n((?:  .*\n)+)", fm).group(1)
+        self.assertLessEqual(len(" ".join(desc.split())), 1536)
+
+    def test_file_creation_and_refresh_rules(self):
+        text = SKILL.read_text(encoding="utf-8")
+        for phrase in ["never overwrite", "docs/adrs/", "docs/ai-usage.md",
+                       "<!-- PROCESS-LEVEL -->", "Process level"]:
+            self.assertIn(phrase, text)
+
+
 class NoProjectSpecifics(unittest.TestCase):
     def test_banned_strings(self):
         for path in ASSETS.rglob("*.md"):
