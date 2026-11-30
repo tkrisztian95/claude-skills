@@ -33,6 +33,9 @@ Load only what's installed and relevant; don't force-load everything. Common map
   repo code-intelligence, if present, to follow imports across boundaries.
 - **Refactoring-value lens** → none needed; it reads the diff and the code
   around it.
+- **Doc-drift lens** → none needed; it reads the setup documents
+  (`README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, onboarding pages
+  under `docs/`, an onboarding skill under `.claude/skills/`) and the diff.
 - **Unsure what exists** → use `find-skills` to discover an installed skill for the
   lens before falling back to a from-scratch review.
 
