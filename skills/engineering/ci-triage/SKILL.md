@@ -61,6 +61,9 @@ test. A setup crash that fails 40 tests is one group.
 
 ## 4. Classify: flake or real
 
+Before you re-run, confirm the tests target a non-production environment and
+have no side effects on shared data. Ask the user when unsure.
+
 Re-run only the failing tests. Never re-run the whole suite. Use the runner's
 filter for a file or a test name, on the failing commit.
 
@@ -123,7 +126,13 @@ Hard rules:
 - Branch from the latest default branch. Never commit to it.
 - Open the PR as a draft. Never mark it ready. Never merge.
 - Never force-push without the user's confirmation.
-- When the fix is not confident, deliver the diagnosis only. Open no PR.
+- For a group whose fix is not confident, deliver the diagnosis only. When no
+  group has a confident fix, open no PR.
+- When no PR is opened for a real, external or cannot-localize failure, give
+  the same report in chat.
+
+The `open-pr` skill, when installed, covers pushing the branch and writing the
+draft PR. Otherwise use `gh pr create --draft`.
 
 Use this PR body:
 
@@ -145,6 +154,8 @@ Passed: <n>, failed: <n>, flaky: <n>, skipped: <n>. Run: <link to the run>.
 ## Needs human attention
 <Anything the user must decide or do: external causes, a skipped test, a
 low-confidence call, a flake that keeps coming back.>
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
 A bare `#N` in a PR body links to that issue or PR. Use `#N` only for a real
