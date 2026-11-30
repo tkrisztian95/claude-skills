@@ -440,15 +440,18 @@ user marks it ready (rule in "After opening"). Then write the approved ticket ed
 
 `gh` cannot upload images, but GitHub's web comment box can. When the change has
 a UI surface and you have browser automation in a browser signed in to GitHub,
-take the screenshot (a before/after pair for a bug fix) after `gh pr create`,
-then follow the **`github-image-upload`** skill: check the image for secrets,
-upload it through the PR's comment box, copy the `user-attachments` URL, clear
+save the screenshot to disk as a PNG (a before/after pair for a bug fix) after
+`gh pr create`, then follow the **`github-image-upload`** skill: check the
+image for secrets, crop the original PNG with its bundled script, upload that
+file's bytes through the PR's comment box, copy the `user-attachments` URL, clear
 the box without posting, and put the URL in the `## Screenshot` slot with the
 safe-edit flow in "Updating an existing PR body" below. Two or more images go
 in a table (see "Lay out images and diagrams side by side").
 
-Short version, if that skill is not installed: drop the file onto the comment
-textarea (never click "add files": it opens a native picker), wait until the
+Short version, if that skill is not installed: drop the original PNG file onto
+the comment textarea (never click "add files": it opens a native picker; never
+upload a browser screenshot of the image: it re-encodes to a scaled JPEG and
+blurs text), wait until the
 `Uploading…` placeholder turns into a
 `https://github.com/user-attachments/assets/<id>` URL, copy it, clear the box,
 and never click Comment.
