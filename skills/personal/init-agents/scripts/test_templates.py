@@ -90,6 +90,18 @@ class Adr(unittest.TestCase):
         self.assertIn("```mermaid", read("diagrams/workflow.md"))
 
 
+class AiUsage(unittest.TestCase):
+    def test_module(self):
+        m = read("modules/ai-usage-record.md")
+        self.assertEqual(h2(m)[0], "AI usage record")
+        for phrase in ["docs/ai-usage.md", "ai-logs/", "mv -n", "overrides"]:
+            self.assertIn(phrase, m)
+
+    def test_template_has_decisions_table(self):
+        self.assertIn("| Topic | AI proposed | What I decided | Where |",
+                      read("ai-usage.md"))
+
+
 class NoProjectSpecifics(unittest.TestCase):
     def test_banned_strings(self):
         for path in ASSETS.rglob("*.md"):
