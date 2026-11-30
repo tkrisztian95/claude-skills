@@ -60,6 +60,36 @@ class Moved(unittest.TestCase):
             self.assertIn(phrase, m)
 
 
+class Adr(unittest.TestCase):
+    def test_module_headings(self):
+        self.assertEqual(h2(read("modules/adr-workflow.md"))[:2],
+                         ["Which workflow?", "ADR workflow"])
+
+    def test_module_rules(self):
+        m = read("modules/adr-workflow.md")
+        for phrase in ["never self-accept", "Open questions", "docs/adr-NNNN-",
+                       "docs(adr): propose ADR-NNNN", "status line",
+                       "docs/diagrams/", "docs/charter.md", "approved plan"]:
+            self.assertIn(phrase, m)
+
+    def test_template_sections(self):
+        self.assertEqual(h2(read("adr/template.md")), [
+            "Context", "Decision", "Open questions",
+            "Alternatives considered", "Consequences"])
+
+    def test_adr_0001_is_accepted(self):
+        a = read("adr/0001-record-architecture-decisions.md")
+        self.assertIn("**Status:** Accepted", a)
+        self.assertIn("{{DATE}}", a)
+
+    def test_index_lists_only_0001(self):
+        r = read("adr/README.md")
+        self.assertEqual(len(re.findall(r"^\| \[\d{4}\]", r, flags=re.M)), 1)
+
+    def test_workflow_diagram_is_mermaid(self):
+        self.assertIn("```mermaid", read("diagrams/workflow.md"))
+
+
 class NoProjectSpecifics(unittest.TestCase):
     def test_banned_strings(self):
         for path in ASSETS.rglob("*.md"):
