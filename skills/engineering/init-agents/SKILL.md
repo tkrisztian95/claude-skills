@@ -78,9 +78,9 @@ Templates live in this skill's `assets/`:
    which modules to include, pre-checking the detected ones. Available modules:
    `adr-workflow`, `openspec-workflow`, `issue-first`, `review-skills`,
    `gitnexus`, `data-structure-sync`, `playwright-visual`, `ui-ux-pro-max`,
-   `ui-accessible-components`, `ideas-inbox`, `ai-usage-record`, `path-rules`. The user can
-   take all, none, or a subset. With none, `AGENTS.md` is still a complete
-   plan-first workflow.
+   `ui-accessible-components`, `ideas-inbox`, `ai-usage-record`, `path-rules`.
+   The user can take all, none, or a subset. With none, `AGENTS.md` is still a
+   complete plan-first workflow.
    - **A caller may pass pre-selections and a process level.** When another
      skill (such as `kickoff`) invokes this one with modules to pre-select or a
      process level, use them as the defaults and still show the question.
@@ -104,8 +104,8 @@ Templates live in this skill's `assets/`:
    - Replace the `<!-- MODULES -->` marker with the chosen `assets/modules/*.md`
      contents, in this order: adr-workflow, openspec-workflow, issue-first,
      review-skills, gitnexus, data-structure-sync, playwright-visual,
-     ui-ux-pro-max, ui-accessible-components, ideas-inbox, ai-usage-record, path-rules.
-     Separate each with a blank line. Drop the marker if no modules are chosen.
+     ui-ux-pro-max, ui-accessible-components, ideas-inbox, ai-usage-record,
+     path-rules. Separate each with a blank line. Drop the marker if no modules are chosen.
    - Replace `{{OWNER_REPO}}` everywhere in the composed text (it appears in
      modules, not in the base) with the slug from step 2.
    - On a refresh, append the hand-written sections (see "Refresh").

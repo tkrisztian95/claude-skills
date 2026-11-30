@@ -10,10 +10,12 @@ joined under a generated-file header.
                                                  missing or out of date
   python3 scripts/render-agent-rules.py --write  write every target
 
-Exit codes: 0 ok, 1 a target is missing or differs, 2 error (bad map, or a
-rule file named in the map does not exist).
+Exit codes: 0 ok, 1 a target is missing or differs, 2 error (bad map, a path
+outside the root, an empty rule list, an unreadable file, or a rule file named
+in the map that does not exist).
 """
 import argparse
+import errno
 import json
 import pathlib
 import sys
@@ -33,13 +35,34 @@ def strip_frontmatter(text):
     return text
 
 
+def _read(path):
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(f"{path.name} is not valid UTF-8") from None
+
+
+def inside(root, rel):
+    """Return the resolved path of rel, or None when it is not inside root."""
+    path = (root / rel).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    return path
+
+
 def render(root, rules):
     bodies = []
     for rel in rules:
         path = root / rel
         if not path.is_file():
             raise FileNotFoundError(rel)
-        bodies.append(strip_frontmatter(path.read_text(encoding="utf-8")).strip("\n"))
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raise ValueError(f"{rel} is not valid UTF-8") from None
+        bodies.append(strip_frontmatter(text).strip("\n"))
     header = (
         "<!-- Generated file. Do not edit by hand. -->\n"
         "<!-- Source rules: " + ", ".join(rules) + " -->\n"
@@ -56,15 +79,15 @@ def main(argv=None):
                         help="repository root (default: current directory)")
     args = parser.parse_args(argv)
 
-    root = pathlib.Path(args.root)
+    root = pathlib.Path(args.root).resolve()
     map_file = root / MAP_PATH
     if not map_file.is_file():
         print(f"No {MAP_PATH}: nothing to render.")
         return 0
     try:
         mapping = json.loads(map_file.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as err:
-        print(f"{MAP_PATH} is not valid JSON: {err}", file=sys.stderr)
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as err:
+        print(f"{MAP_PATH} cannot be read as JSON: {err}", file=sys.stderr)
         return 2
     if not isinstance(mapping, dict) or not all(
             isinstance(v, list) and all(isinstance(r, str) for r in v)
@@ -76,28 +99,55 @@ def main(argv=None):
         print(f"{MAP_PATH} is empty: nothing to render.")
         return 0
 
-    rendered = {}
     for target, rules in mapping.items():
-        try:
-            rendered[target] = render(root, rules)
-        except FileNotFoundError as err:
-            print(f"Rule file not found: {err.args[0]} (named for {target})",
-                  file=sys.stderr)
+        if not rules:
+            print(f"{MAP_PATH}: {target} has no rule files.", file=sys.stderr)
             return 2
+        for entry in [target, *rules]:
+            if inside(root, entry) is None:
+                print(f"{MAP_PATH}: {entry} is outside the repository root "
+                      f"(entry for {target}).", file=sys.stderr)
+                return 2
 
-    if args.write:
+    current = None
+    try:
+        rendered = {}
+        for target, rules in mapping.items():
+            current = target
+            rendered[target] = render(root, rules)
+        current = None
+        if args.write:
+            for target, text in rendered.items():
+                current = target
+                out = root / target
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(text, encoding="utf-8")
+                print(f"Wrote {target}")
+            return 0
+        stale = []
         for target, text in rendered.items():
+            current = target
             out = root / target
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(text, encoding="utf-8")
-            print(f"Wrote {target}")
-        return 0
+            if out.exists() and not out.is_file():
+                raise IsADirectoryError(errno.EISDIR, "not a file", str(out))
+            if not out.is_file() or _read(out) != text:
+                stale.append(target)
+    except FileNotFoundError as err:
+        if err.filename is None:
+            print(f"Rule file not found: {err.args[0]} (named for {current})",
+                  file=sys.stderr)
+        else:
+            print(f"Cannot read or write {err.filename}: {err.strerror}",
+                  file=sys.stderr)
+        return 2
+    except ValueError as err:
+        print(f"{err} (named for {current})", file=sys.stderr)
+        return 2
+    except OSError as err:
+        print(f"Cannot read or write {err.filename or current}: {err.strerror}",
+              file=sys.stderr)
+        return 2
 
-    stale = []
-    for target, text in rendered.items():
-        out = root / target
-        if not out.is_file() or out.read_text(encoding="utf-8") != text:
-            stale.append(target)
     if stale:
         for target in stale:
             print(f"Out of date or missing: {target}")
