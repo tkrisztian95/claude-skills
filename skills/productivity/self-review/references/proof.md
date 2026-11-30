@@ -119,14 +119,25 @@ mb=$(git merge-base $base $head)
    same test or check failed there.
 2. **Otherwise run that one test.** Add a temporary detached worktree at the
    merge-base, run only the failing test there, then remove the worktree.
-   Never use the user's working tree.
+   Never use the user's working tree. The `trap` removes the worktree on every
+   exit path, also when the test run fails or is interrupted. Run these lines
+   and the test in one shell invocation, because the trap fires when that
+   shell exits.
 
    ```bash
    tmp=$(mktemp -d)
    git worktree add --detach "$tmp" "$mb"
+   trap 'git worktree remove --force "$tmp"' EXIT
    # run only the failing test inside "$tmp"
-   git worktree remove --force "$tmp"
    ```
+
+   Do not run a test that writes outside the temporary worktree: one that
+   uses a shared database, calls the network, or writes to a shared cache.
+   Then the origin is unknown.
+
+Both steps need a shell (`gh`, `git worktree`, the test runner). With no
+shell tool, the origin is unknown: say that no shell was available, and do
+not guess.
 
 Then classify the failure:
 
@@ -137,12 +148,16 @@ Then classify the failure:
   (propose a follow-up)**. Start its problem with `pre-existing:` and name the
   source (the base CI run URL, or "ran on merge-base <short-sha>").
 - **Introduced**: it occurs only on `$head`. A test that does not exist on the
-  merge-base is introduced too. Report it as a finding of this PR.
-- **Origin unknown**: neither source can answer, for example no base CI run
-  and the test cannot run in the worktree (missing services, secrets or
-  dependencies). Say the origin is unknown and what you tried. Do not guess.
-  Report it with the PR's findings, because unknown scope counts as
-  introduced.
+  merge-base is introduced too. Report it as a finding of this PR. When the
+  failure is not deterministic (it passed on an earlier run of `$head`, or the
+  test depends on timing or order), note that a single green run on the
+  merge-base may hide a flaky test. The classification stays introduced.
+- **Origin unknown**: neither source can answer. Examples: no base CI run and
+  the test cannot run in the worktree (missing services, secrets or
+  dependencies), the test writes outside the worktree, or there is no shell.
+  Start its problem with `origin unknown:`, then say why and what you tried.
+  Do not guess. Report it with the PR's findings, because unknown scope counts
+  as introduced. The report row keeps the `origin unknown:` prefix.
 
 ## 4. Findings
 
@@ -154,6 +169,7 @@ proof that would close it.
 | Situation | Severity |
 | --------- | -------- |
 | The PR claims proof that is false: the named test does not exist or does not call the change, a ticked "tests pass" with a failing test check on `$head` that is not pre-existing | Blocking |
+| A test or check that fails on `$head` with origin unknown (`origin unknown:`), when no ticked "tests pass" item claims it passes | Should fix |
 | A behaviour change with no proof at all | Should fix |
 | A bug fix whose test passes on `$base` too (traced), or with no regression test and no repro | Should fix |
 | A change to UI code (including a refactor or a change with no visual change expected) with no before/after screenshots and no tracked test-plan item for the visual check | Should fix |

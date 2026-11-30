@@ -276,9 +276,10 @@ The lenses. Run the ones triage flagged as relevant — skip ones that don't app
     reported as pre-existing, listed separately, does not count against the
     PR, and comes with a suggestion to track it in a follow-up. A failure that
     occurs only on `$head` is introduced by the PR. When neither source can
-    answer, the lens says the origin is unknown and does not guess. Returns its
-    findings and one `Proof:` summary line for the report. Lens detail:
-    `references/proof.md`.
+    answer (including when no shell is available), the lens says the origin
+    is unknown and does not guess: the problem starts with `origin unknown:`
+    and the report row keeps that prefix. Returns its findings and one
+    `Proof:` summary line for the report. Lens detail: `references/proof.md`.
 12. **Performance** — runs on performance-relevant code. Looks for a query or
     network call inside a loop (N+1); an unbounded query, or a list endpoint
     with no pagination; blocking I/O on an async path; repeated expensive
@@ -306,15 +307,18 @@ The lenses. Run the ones triage flagged as relevant — skip ones that don't app
     an explicit **Leave as is** list: code that looks untidy but is stable and
     rarely touched, so the author is not pushed to polish it.
 15. **Doc drift** — runs when setup files changed. Reads the documents that
-    describe setup: `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`,
+    describe setup, at `$head`, so a document the PR already updated is not
+    flagged: `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`,
     onboarding pages under `docs/`, and an onboarding skill under
     `.claude/skills/`. Reports each statement in them that the diff made false
     or incomplete: a tool or version no longer required or newly required, a
     changed command, a new environment variable, a new setup step. A finding
     names the document, the line and the diff hunk that contradicts it: its
     `file:line` is the document line, and its problem names the hunk by path
-    and line range. It reports nothing when the documents never mention the
-    changed thing.
+    and line range. The scope of a doc-drift finding is judged by that hunk,
+    not by blame on the document line: drift caused by a hunk in this PR is
+    introduced, even when the document line is old. It reports nothing when
+    the documents never mention the changed thing.
 
 **Lens agents: at most 6.** Group the lenses into these agents, in this order.
 Start an agent only when at least one of its lenses applies. Agent C always
@@ -407,7 +411,9 @@ don't drop one on your own second look either. Give every **Blocking** and
   `file:line` evidence.
 - Findings from the performance, architecture, refactoring-value and
   doc-drift lenses get the same checker and confidence scoring as any other
-  lens's.
+  lens's. A doc-drift finding's checker also gets the diff hunk the finding
+  names, and judges scope by that hunk, not by blame on the document line
+  (see `references/verification.md`).
 - Nits and open questions get no checker. They stay `UNCHECKED`, and you score
   them yourself.
 - More findings than the budget allows → check the files with the most severe
@@ -419,7 +425,9 @@ Then apply the results:
 - `PRE-EXISTING` → move it to **Pre-existing (propose a follow-up)**. It is not a
   finding of this PR. A test or check failure that the proof lens found on the
   merge-base too goes there as well.
-- `UNKNOWN` scope counts as `INTRODUCED`.
+- `UNKNOWN` scope counts as `INTRODUCED`. A proof finding whose problem starts
+  with `origin unknown:` stays with the PR's findings and keeps that prefix in
+  its report row.
 - A performance or refactoring-value finding is never rated above **Should
   fix**, unless the checker confirms a concrete failure (a timeout, an
   outage, data loss) in its evidence. Without that evidence, lower a Blocking
