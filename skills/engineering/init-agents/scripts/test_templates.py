@@ -109,7 +109,7 @@ class AiUsage(unittest.TestCase):
 SKILL = ASSETS.parent / "SKILL.md"
 ORDER = ["adr-workflow", "openspec-workflow", "issue-first", "review-skills",
          "gitnexus", "data-structure-sync", "playwright-visual", "ui-ux-pro-max",
-         "ui-accessible-components", "ideas-inbox", "ai-usage-record"]
+         "ui-accessible-components", "ideas-inbox", "ai-usage-record", "path-rules"]
 
 
 class Skill(unittest.TestCase):
@@ -227,6 +227,33 @@ class FinalReview(unittest.TestCase):
             self.assertIn(phrase, skill)
         m = " ".join(read("modules/adr-workflow.md").split())
         self.assertIn("follow the existing folder, template, numbering and index", m)
+
+
+class PathRules(unittest.TestCase):
+    def test_module(self):
+        m = " ".join(read("modules/path-rules.md").split())
+        self.assertEqual(h2(read("modules/path-rules.md")), ["Path rules"])
+        for phrase in [".claude/rules/<area>.md", "`paths:`", "about 150 lines",
+                       "multi-step procedures", "nested `AGENTS.md`",
+                       "Never edit a nested file by hand",
+                       "python3 scripts/render-agent-rules.py --write",
+                       "python3 scripts/render-agent-rules.py`"]:
+            self.assertIn(phrase, m)
+
+    def test_assets_exist_and_map_is_empty(self):
+        for name in ["README.md", "render-agent-rules.py"]:
+            self.assertTrue((ASSETS / "path-rules" / name).is_file(), name)
+        self.assertEqual(json.loads(read("path-rules/rules-map.json")), {})
+
+    def test_readme_has_mapping_table(self):
+        self.assertIn("| Rendered file | Source rules |", read("path-rules/README.md"))
+
+    def test_skill_creates_files_and_detects_module(self):
+        text = " ".join(SKILL.read_text(encoding="utf-8").split())
+        for phrase in ["`.claude/rules/README.md`", "`scripts/render-agent-rules.py`",
+                       "`.claude/rules/rules-map.json`", "`assets/path-rules/",
+                       "A `.claude/rules/` directory, or two or more nested"]:
+            self.assertIn(phrase, text)
 
 
 class NoProjectSpecifics(unittest.TestCase):

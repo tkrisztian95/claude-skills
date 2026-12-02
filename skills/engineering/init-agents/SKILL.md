@@ -8,7 +8,8 @@ description: >-
   that imports it. Pick which modules to include: ADR workflow (with the
   docs/adrs and docs/diagrams templates), OpenSpec workflow, issue-first, review
   skills, GitNexus, data-structure-doc sync, Playwright visual checks,
-  ui-ux-pro-max, accessible component library, ideas inbox, AI usage record.
+  ui-ux-pro-max, accessible component library, ideas inbox, AI usage record,
+  path rules (area rules in `.claude/rules/` with rendered nested AGENTS.md).
   Use when the
   user wants to set up AGENTS.md / CLAUDE.md for a new repo, consolidate or
   standardize their per-project agent guidance, "add the workflow to this
@@ -32,7 +33,7 @@ Templates live in this skill's `assets/`:
   marker and a `<!-- MODULES -->` marker.
 - `assets/CLAUDE.thin.md` — the thin pointer.
 - `assets/modules/<name>.md` — opt-in sections appended at the marker.
-- `assets/adr/`, `assets/diagrams/`, `assets/ai-usage.md` — files a picked
+- `assets/adr/`, `assets/diagrams/`, `assets/ai-usage.md`, `assets/path-rules/` — files a picked
   module needs in the target repo (step 6).
 
 ## Steps
@@ -64,6 +65,8 @@ Templates live in this skill's `assets/`:
      - `docs/ideas.md` → **ideas-inbox**.
      - `self-review` / `pr-review` skills installed, or any GitHub PR workflow →
        **review-skills** (stack-agnostic process module; pre-select by default).
+     - A `.claude/rules/` directory, or two or more nested `AGENTS.md` or
+       `CLAUDE.md` files → **path-rules**.
      - `docs/ai-usage.md` → **ai-usage-record**. Without that file it is never
        pre-selected.
    - **On a refresh, keep what the old file had.** An existing `AGENTS.md` that
@@ -75,9 +78,9 @@ Templates live in this skill's `assets/`:
    which modules to include, pre-checking the detected ones. Available modules:
    `adr-workflow`, `openspec-workflow`, `issue-first`, `review-skills`,
    `gitnexus`, `data-structure-sync`, `playwright-visual`, `ui-ux-pro-max`,
-   `ui-accessible-components`, `ideas-inbox`, `ai-usage-record`. The user can
-   take all, none, or a subset. With none, `AGENTS.md` is still a complete
-   plan-first workflow.
+   `ui-accessible-components`, `ideas-inbox`, `ai-usage-record`, `path-rules`.
+   The user can take all, none, or a subset. With none, `AGENTS.md` is still a
+   complete plan-first workflow.
    - **A caller may pass pre-selections and a process level.** When another
      skill (such as `kickoff`) invokes this one with modules to pre-select or a
      process level, use them as the defaults and still show the question.
@@ -101,8 +104,8 @@ Templates live in this skill's `assets/`:
    - Replace the `<!-- MODULES -->` marker with the chosen `assets/modules/*.md`
      contents, in this order: adr-workflow, openspec-workflow, issue-first,
      review-skills, gitnexus, data-structure-sync, playwright-visual,
-     ui-ux-pro-max, ui-accessible-components, ideas-inbox, ai-usage-record.
-     Separate each with a blank line. Drop the marker if no modules are chosen.
+     ui-ux-pro-max, ui-accessible-components, ideas-inbox, ai-usage-record,
+     path-rules. Separate each with a blank line. Drop the marker if no modules are chosen.
    - Replace `{{OWNER_REPO}}` everywhere in the composed text (it appears in
      modules, not in the base) with the slug from step 2.
    - On a refresh, append the hand-written sections (see "Refresh").
@@ -141,6 +144,9 @@ Templates live in this skill's `assets/`:
    | `adr-workflow` | `docs/diagrams/workflow.md` | `assets/diagrams/workflow.md` |
    | `ai-usage-record` | `docs/ai-usage.md` | `assets/ai-usage.md` |
    | `ai-usage-record` | `.gitignore` | add the line `ai-logs/` if it is not there |
+   | `path-rules` | `.claude/rules/README.md` | `assets/path-rules/README.md` |
+   | `path-rules` | `scripts/render-agent-rules.py` | `assets/path-rules/render-agent-rules.py` |
+   | `path-rules` | `.claude/rules/rules-map.json` | `assets/path-rules/rules-map.json` |
 
    - **A repo that already has decision records keeps its own setup.** When
      `docs/adrs`, `docs/adr`, `doc/adr` or `docs/decisions` already holds any
