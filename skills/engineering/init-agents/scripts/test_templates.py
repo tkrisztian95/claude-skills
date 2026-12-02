@@ -265,6 +265,27 @@ class PathRules(unittest.TestCase):
             self.assertIn(phrase, text)
 
 
+class PlanDialog(unittest.TestCase):
+    def test_base_asks_for_plan_approval_in_a_dialog(self):
+        base = " ".join(read("AGENTS.base.md").split())
+        for phrase in ["approval dialog", "`AskUserQuestion`", "`ExitPlanMode`",
+                       "inside the dialog", "Without a dialog"]:
+            self.assertIn(phrase, base)
+
+    def test_openspec_reviews_proposal_in_openspecui_not_a_dialog(self):
+        m = " ".join(read("modules/openspec-workflow.md").split())
+        for phrase in ["OpenSpecUI", "npx openspecui@latest", "http://localhost:3100",
+                       "instead of the approval dialog"]:
+            self.assertIn(phrase, m)
+
+    def test_skill_recommends_and_starts_openspecui(self):
+        text = " ".join(SKILL.read_text(encoding="utf-8").split())
+        for phrase in ["Offer OpenSpecUI", "npx openspecui@latest",
+                       "in the background", "http://localhost:3100",
+                       "Never start it without a yes"]:
+            self.assertIn(phrase, text)
+
+
 class NoProjectSpecifics(unittest.TestCase):
     def test_banned_strings(self):
         for path in ASSETS.rglob("*.md"):

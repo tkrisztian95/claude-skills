@@ -117,6 +117,13 @@ class FinalReview(unittest.TestCase):
         self.assertIn("Give the plan first", self.stage[5])
         self.assertIn("Give the plan first", self.stage[6])
 
+    def test_stage_plans_go_in_an_approval_dialog(self):
+        for n in (5, 6):
+            self.assertIn("approval dialog", " ".join(self.stage[n].split()))
+
+    def test_feature_track_offers_openspecui(self):
+        self.assertIn("OpenSpecUI", self.stage[7])
+
     def test_first_pr_needs_the_user_to_name_it(self):
         self.assertIn("ask the user to name the push", " ".join(self.stage[6].split()))
 
