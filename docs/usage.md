@@ -39,7 +39,9 @@ flowchart LR
   Q{"What are you about to do?"}
 
   Q -->|"new ticket or work item"| jira["jira<br/>'create a story for X'"]
+  Q -->|"new Linear issue"| linear["linear<br/>'file a ticket for X'"]
   jira --> plan["plan first<br/>you approve it"]
+  linear --> plan
   plan --> work["build it"]
   work --> openpr["/open-pr<br/>draft by default"]
 
@@ -291,6 +293,7 @@ tool names, not skills, so it covers any skill that runs these:
 - `open-pr`'s `gh pr create`, `ship-stack`'s `gh pr ready`, and `pr-review`'s
   reviews and comments;
 - `jira` writes through `acli` (create, edit, transition, comment);
+- `linear` writes through the Linear MCP tools (`save_issue`, `save_comment`);
 - `wrap`'s outward items: comments, marking ready, closing a PR, ticket moves.
 
 It never covers `gh pr edit` or `git push`. So `ship-stack`'s reviewer requests
@@ -348,6 +351,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "attach this screenshot to PR 42", "reply with a screenshot" | `github-image-upload` | "`gh` can't upload images", an empty screenshot slot, a made-up image URL, a comment posted just to get an upload URL, secrets in a public screenshot | none; needs a browser tool (Claude in Chrome or the Chrome DevTools MCP) signed in to GitHub |
 | "address the review comments" | `address-review` | fixes on a hunch, pre-existing bugs folded in, replies without evidence, replies posted without your OK | ledger in `~/.claude/review-ledger/`, or `CLAUDE_REVIEW_LEDGER_DIR` |
 | "create a Jira bug for X", "move PROJ-12 to Done" | `jira` | Markdown in Jira fields, writes to read-only projects, a guessed project | `JIRA_SITE`, `JIRA_USER_EMAIL`, `JIRA_API_TOKEN`; `.claude/jira.md` |
+| "create a Linear issue for this", "move ENG-12 to In Progress" | `linear` | a second copy of an existing issue, an unstructured body, invented labels or statuses, a guessed team, labels dropped on update | the Linear MCP server; `.claude/linear.md` |
 | "quiz me on this PR" | `pr-quiz` | marking ready or approving without understanding the change | `~/.claude/pr-quiz.json`, `<repo>/.claude/pr-quiz.json`, `PR_QUIZ_MODE`; `SESSION_RETRO_DIR` moves the log |
 | "review this PR" | `pr-review` | posting before you see it, comments without attribution, comments drafted from unchecked findings, threads nobody follows | none; needs `gh` |
 | "self review", "review my PR but don't comment", "/self-review 123 all" | `self-review` | asking humans to review an unreviewed PR, false positives that a second agent would refute, a PR that claims it works but never shows it (no test on head, no screenshots of a changed UI) | none; needs `gh`. `all` adds findings at confidence 50–79 |
