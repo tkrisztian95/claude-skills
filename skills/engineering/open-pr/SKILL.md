@@ -497,6 +497,28 @@ is author-added, leave it.
   `self-review` on it now?" (it hardens the PR before a human sees it). Only
   offer: a self-review starts up to 10 agents, so wait for the user's yes.
   Skip the offer when `self-review` is not installed.
+- **Suggest a session name that fits the PR.** A session named after its PR
+  is easy to find later in `claude --resume`, `/recap` and the session list.
+  Find the current name:
+  - In the conversation: a harness note such as `The user named this session
+    "<name>"` marks a `/rename`, and where it appears tells you when.
+  - Otherwise in the transcript. The last `customTitle` is the name the user
+    set; an `aiTitle` is only the automatic title and does not count:
+
+    ```bash
+    f=$(ls ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl 2>/dev/null | head -1)
+    [ -n "$f" ] && grep -o '"customTitle":"[^"]*"' "$f" | tail -1
+    ```
+
+  Suggest a rename when the session has **no name** the user set, or when
+  the name was set **near the start** and no longer describes the PR (the
+  work moved on to another topic). Leave it when the name already fits, or
+  was set shortly before this PR. Claude cannot rename a session: end the
+  report with one line the user can copy, e.g. "Rename this session?
+  `/rename Claude Skills - pr-findings split`". Build the name from the PR
+  title, and follow the pattern of the user's other names when there is one
+  (such as `<Project> - <topic>`). Suggest it once per PR; don't repeat it
+  when the user ignores it.
 <!-- shared:never-merge -->
 - **Never merge without explicit approval.** Merging is always a manual,
   user-approved action. Opening, reviewing, or fixing a PR never implies
