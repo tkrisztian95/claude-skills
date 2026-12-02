@@ -206,6 +206,15 @@ post only those; never add new findings at posting time without showing them
 first. The same gate applies to any later comment on the PR: a follow-up reply,
 a re-review, or an approval after fixes.
 
+**Post the comments before the quiz.** When the approved batch has a summary
+comment or inline comments and an `APPROVE`, and the quiz rule below applies,
+post the comments first, as a `COMMENT` review (`gh api -X POST
+repos/<owner>/<repo>/pulls/<num>/reviews -f event=COMMENT` with the body and
+inline comments the user approved). Then run the quiz, then submit the
+`APPROVE` on its own with a one-line body. So the feedback reaches the author
+even when the quiz takes a while or the user stops at it. If the quiz is not
+passed, the comments stay posted and the approval waits; say so in one line.
+
 Before you post an `APPROVE`, check that the user understands the change:
 
 <!-- shared:pr-quiz-gate -->
