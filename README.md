@@ -153,7 +153,9 @@ It blocks the tool call unless one of these is true:
 An answer you pick or type in Claude's question dialog counts like a typed
 message, with the question as Claude's message: "Approve the stg deploy now?"
 answered "Yes" or "Yes, approve it" passes. A "Not yet" there, or a dismissed
-dialog, blocks, even after an earlier typed "approve it".
+dialog, blocks, even after an earlier typed "approve it". With several
+questions in one dialog, a "No" to any question about the action blocks it,
+whatever the other answers say.
 
 On a block, Claude is told to show you the exact draft and ask with an explicit
 verb.

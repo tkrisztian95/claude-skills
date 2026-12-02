@@ -220,6 +220,18 @@ def consents(user_text, claude_text, family):
             or picks_defined_reply(user_text, claude_text, family))
 
 
+def turn_consents(turns, family):
+    """A turn of several dialog answers consents when one answer does and no answer to a question about the
+    same action says no: "No" to "Merge PR 12?" is not cancelled by "Yes" to "Delete the branch after the
+    merge?". A detail answer ("Squash" to "Which merge method?") is not a no."""
+    if not any(consents(u, c, family) for u, c in turns):
+        return False
+    if len(turns) == 1:
+        return True
+    return not any(DENY_RE.search(u) for u, c in turns
+                   if names_action(c or "", family) or names_action(u, family))
+
+
 # --- detecting outward actions ------------------------------------------------
 
 HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][\w-]*)\1")
@@ -597,10 +609,11 @@ def last_turns(path):
     """The user's latest turn as [(user text, Claude's text it answers)], or None when there is none.
 
     A typed message gives one pair: the message and Claude's last text message before it. Answers in the
-    AskUserQuestion dialog are a turn too, newer than any typed message before them: one pair per question,
-    the answer (plus any note) and the question. A dismissed dialog gives [("", None)], which consents to
-    nothing. Only a tool_result whose id matches an AskUserQuestion call counts as an answer."""
-    user_text, results, dialog = None, {}, None
+    AskUserQuestion dialog are a turn too: one pair per question, the answer (plus any note) and the
+    question. The newer of the two wins: a typed message after the dialog replaces it, and the dialog
+    replaces any typed message before it. A dismissed dialog gives [("", None)], which consents to nothing.
+    Only a tool_result whose id matches an AskUserQuestion call counts as an answer."""
+    user_text, results = None, {}
     for raw in reverse_lines(path):
         try:
             entry = json.loads(raw)
@@ -611,23 +624,18 @@ def last_turns(path):
         text = human_text(entry)
         if user_text is None:
             if text is not None:
-                if dialog is not None:
-                    return dialog  # a typed message exists before the dialog: the dialog is the latest turn
                 user_text = text
                 continue
-            if dialog is None:
-                results.update(dialog_answers(entry))
-                hit = [results[i] for i in asked_ids(entry) if i in results]
-                if hit:
-                    dialog = [p for pairs in hit for p in pairs] or [("", None)]
+            results.update(dialog_answers(entry))
+            hit = [results[i] for i in asked_ids(entry) if i in results]
+            if hit:  # the dialog is newer than any typed message left to read
+                return [p for pairs in hit for p in pairs] or [("", None)]
             continue
         if text is not None:
             return [(user_text, None)]
         said = assistant_text(entry)
         if said:
             return [(user_text, said)]
-    if dialog is not None:
-        return dialog
     if user_text is not None:
         return [(user_text, None)]
     return None  # no typed message and no dialog answer (headless run): the caller fails open
@@ -659,17 +667,21 @@ def ticket_start_allows(payload):
 
 def block(actions, user_text):
     names = ", ".join(f"`{label}`" for label, _ in actions)
-    quoted = (user_text or "").strip().replace("\n", " ")
-    quoted = quoted[:117] + "..." if len(quoted) > 120 else quoted
+    if user_text is None:
+        said = "the question dialog was dismissed with no answer, which consents to nothing"
+    else:
+        quoted = user_text.strip().replace("\n", " ")
+        quoted = quoted[:117] + "..." if len(quoted) > 120 else quoted
+        said = (f"the user's latest message or dialog answer (\"{quoted}\") does not name it with an explicit verb, "
+                "nor answer yes to a question of yours that named it")
     sys.stderr.write(
-        f"consent gate: blocked {names}. It acts under the user's name outside this machine, and the user's "
-        f'latest message or dialog answer ("{quoted}") does not name it with an explicit verb, nor answer yes to a '
-        "question of yours that named it.\n"
+        f"consent gate: blocked {names}. It acts under the user's name outside this machine, and {said}.\n"
         "Show the user the exact draft: the full command or tool input, the target (repo, PR, ticket, URL) and "
         "the full text that will be posted. Then ask with the explicit verb, for example \"Merge PR 12 into main "
         'now?" or "Post this review comment?", and run it only after they answer yes or name the action. '
-        "In the question dialog, the question names the action and the option is a plain yes (\"Yes\") or names "
-        "it too (\"Yes, merge it\"); an either/or question or a label like \"Self-approve\" does not count. "
+        "In the question dialog, ask one yes/no question that names the action, with a plain yes (\"Yes\") or "
+        "an option that names it (\"Yes, merge it\"). A label like \"Self-approve\" does not count. Do not ask an "
+        "either/or question (\"merge it or close it?\"): a yes to it is ambiguous. "
         "If you are a subagent, stop and report the draft to your caller instead. Do not reword, split or wrap "
         "the command to get past this gate.\n"
     )
@@ -694,10 +706,10 @@ def main():
         turns = last_turns(main_transcript(transcript))
         if turns is None:
             return 0  # no typed message to judge (headless run): fail open
-        user_text = "; ".join(u for u, _ in turns if u)
+        user_text = "; ".join(u for u, _ in turns if u) if turns != [("", None)] else None
         missing = [
             (label, fam) for label, fam in actions
-            if not any(consents(u, c, fam) for u, c in turns)
+            if not turn_consents(turns, fam)
         ]
         if missing and ticket_start_allows(payload):
             missing = []

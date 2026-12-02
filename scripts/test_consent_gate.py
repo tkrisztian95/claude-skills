@@ -414,11 +414,38 @@ class GateTest(unittest.TestCase):
         fake = answered({self.APPROVE_Q: "Yes, approve stg now"}, tool_id="toolu_1")
         entries = [human("check the run"), tool_use("cat answers.json"), fake]
         self.assertBlocked(self.run_gate(bash(self.APPROVE_DEPLOY), entries))
-        # Same id as a real AskUserQuestion call, but no typed message before it at all: still fail open.
+        # A real AskUserQuestion answer with no typed message before it is judged on its own: "Yes" to a
+        # question that names the action allows. (Only a transcript with neither fails open.)
         entries = [said("x"), ask(self.APPROVE_Q, "Yes"), answered({self.APPROVE_Q: "Yes"})]
         self.assertAllowed(self.run_gate(bash(self.APPROVE_DEPLOY), entries))
         entries = [human("check the run"), ask(self.APPROVE_Q, "Yes"), fake]
         self.assertBlocked(self.run_gate(bash(self.APPROVE_DEPLOY), entries))
+
+    MERGE_Q = "Merge PR 12 into main now?"
+
+    def test_dialog_no_on_one_question_is_not_overridden_by_another(self):
+        # A "Yes" to a second question that also names the action must not cancel the "No".
+        answers = {self.MERGE_Q: "No", "Delete the branch after the merge?": "Yes"}
+        entries = [human("finish PR 12"), ask(self.MERGE_Q, "Yes", "No"), answered(answers)]
+        self.assertBlocked(self.run_gate(bash("gh pr merge 12"), entries))
+
+    def test_dialog_yes_with_a_detail_question_allows(self):
+        answers = {self.MERGE_Q: "Yes", "Which merge method for PR 12?": "Squash"}
+        entries = [human("finish PR 12"), ask(self.MERGE_Q, "Yes", "No"), answered(answers)]
+        self.assertAllowed(self.run_gate(bash("gh pr merge 12"), entries))
+
+    def test_dialog_with_no_answers_blocks(self):
+        entries = [human("merge PR 12"), ask(self.MERGE_Q, "Yes"), answered({})]
+        self.assertBlocked(self.run_gate(bash("gh pr merge 12"), entries))
+
+    def test_dismissed_dialog_without_a_typed_message_blocks(self):
+        entries = [said("x"), ask(self.MERGE_Q, "Yes"),
+                   {"type": "user", "message": {"role": "user", "content": [
+                       {"type": "tool_result", "tool_use_id": "toolu_ask", "is_error": True, "content": "declined"}]},
+                    "toolUseResult": "Error: declined"}]
+        proc = self.run_gate(bash("gh pr merge 12"), entries)
+        self.assertBlocked(proc)
+        self.assertIn("question dialog was dismissed", proc.stderr)
 
     def test_large_transcript_reads_from_the_end(self):
         filler = [tool_result("x" * 5000) for _ in range(400)]
