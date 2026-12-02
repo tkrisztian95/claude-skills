@@ -154,8 +154,9 @@ An answer you pick or type in Claude's question dialog counts like a typed
 message, with the question as Claude's message: "Approve the stg deploy now?"
 answered "Yes" or "Yes, approve it" passes. A "Not yet" there, or a dismissed
 dialog, blocks, even after an earlier typed "approve it". With several
-questions in one dialog, a "No" to any question about the action blocks it,
-whatever the other answers say. A message you send while Claude is working
+questions in one dialog, a "No" to any question that asks about the action
+blocks it, whatever the other answers say. A no-option that repeats the verb
+("Not yet, merge after CI") blocks too. A message you send while Claude is working
 counts as your latest typed message too.
 
 On a block, Claude is told to show you the exact draft and ask with an explicit
