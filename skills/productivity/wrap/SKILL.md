@@ -9,7 +9,8 @@ description: >-
   their remote, worktrees and branches whose PR merged or closed, uncommitted
   work, stashes), the current conversation (deferred "later" / "follow-up" /
   TODO items with no ticket, steps handed to you that never happened, promised
-  ticket moves), recently merged PRs whose test plan still has unticked post-merge
+  ticket moves), today's other Claude Code sessions (still running, or ended
+  waiting on your answer), recently merged PRs whose test plan still has unticked post-merge
   items not tracked in any ticket, and, when a Linear or Jira tool is available,
   tickets from recently merged PRs that are not done and tickets of open PRs still in the backlog. Outputs a numbered checklist (needs you
   now / can close / FYI) and applies only the items you pick. Use when the user
@@ -17,8 +18,10 @@ description: >-
   left open", "loose ends", "finish line", "what did I forget", "close the
   loops", or "clean up before I stop" — even without the word "wrap". Not a
   handoff note: `nightowl:roost` saves a summary to resume tomorrow, `wrap`
-  closes loops.
-allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py *)
+  closes loops; `recap` summarizes one session.
+allowed-tools:
+  - Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py *)
+  - Bash(python3 ${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py *)
 ---
 
 # Wrap — close the loops before you log off
@@ -30,6 +33,8 @@ and proposes one action per item. **It changes nothing on its own.**
 
 `nightowl:roost` (if installed) writes a handoff so tomorrow can resume.
 `wrap` closes loops so there is less to hand off. Run `wrap` first.
+`recap` tells the story of one session (what it was for, where it stopped);
+`wrap` sweeps across all of them.
 
 ## Ground rules
 
@@ -115,7 +120,7 @@ over 12, say ahead/behind may be stale and offer a `--fetch` re-run.
 with `ok: false`; the local scan still runs, without PR state. Not in a git
 repo: the PR scan still runs. Report each skipped check in FYI with its reason.
 
-## 2. Scan this conversation for loose ends
+## 2. Scan this conversation and today's sessions
 
 No script can see the transcript; you can, because you run inside the session.
 Read back over it (what is still in context) and list:
@@ -131,6 +136,36 @@ Read back over it (what is still in context) and list:
 Only list items with no evidence of completion. Quote a few words so the user
 recognises it. If the context was compacted or `/wrap` opened the session, say
 the session scan is partial.
+
+### Today's other sessions
+
+Work spreads over several sessions, and a fresh `/wrap` session has none of
+them in context. List them with the `recap` skill's scanner, which ships in the
+same plugin:
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py list --since today
+```
+
+Use `--since yesterday` when `/wrap` opened the session before noon, so last
+night's work counts. Repeat its `status` warnings word for word. If the file is
+missing (`recap` not installed), add one FYI line, "other sessions not
+checked: recap skill not installed", and go on.
+
+From each `session` record (skip `current: true`, already covered above):
+
+- **pending**: `state` is `ended` and the last `marker` is `needs input:` or
+  `failed:`, or `ends_with_question` is true, or `deferrals` holds a "later" /
+  "follow-up" with no ticket, PR or issue in the session. Put it under **Needs
+  you now** with its title, the open point, and its `resume` command.
+- **still open**: `state` is `running` or `idle`. FYI, with where it runs
+  (`cwd`). Never resume it from here: two processes on one transcript
+  conflict.
+- **done**: ended with a `result:` marker and nothing pending. Count these;
+  don't list them.
+
+For the full story of one session, point at `/recap <id>`. Don't read whole
+transcripts here.
 
 ## 3. Ticket drift (optional)
 
@@ -196,9 +231,9 @@ screen.
 
 | Group | What goes there |
 |---|---|
-| **Needs you now** | PR `conflicting` (action: rebase onto the base, never merge it in), `checks_failing`, `changes_requested`, `unresolved_threads`, `approved_unmerged` (action: "ready for you to merge"; never merge). Merged PR with `test_items_no_followup` (step 4). Branch `unpushed` with an open PR. `uncommitted` / `operation_in_progress` in a worktree. Session handoffs and deferrals. Ticket drift. |
+| **Needs you now** | PR `conflicting` (action: rebase onto the base, never merge it in), `checks_failing`, `changes_requested`, `unresolved_threads`, `approved_unmerged` (action: "ready for you to merge"; never merge). Merged PR with `test_items_no_followup` (step 4). Branch `unpushed` with an open PR. `uncommitted` / `operation_in_progress` in a worktree. Session handoffs and deferrals. Pending sessions from today (action: answer it, via its `resume` command). Ticket drift. |
 | **Can close** | Worktree with `removal.safe: true` (`git worktree remove <path>`, then `git branch -d <branch>`). `prunable` worktree (`git worktree prune`). Branch `pr_merged`/`pr_closed` with `deletion_safe: true`. `draft_stale` / `stale` PR (close, or mark ready and ping a reviewer). Old stashes (show `git stash show -p <ref>` first). |
-| **FYI** | `removal.safe: false` with its reasons. `behind_base` (action: rebase onto the base, never merge it in). `behind_remote`, `detached`, `no_commits_no_pr`, `never_pushed` with no PR. Skipped checks. |
+| **FYI** | Sessions still running or idle, and the count of done ones. `removal.safe: false` with its reasons. `behind_base` (action: rebase onto the base, never merge it in). `behind_remote`, `detached`, `no_commits_no_pr`, `never_pushed` with no PR. Skipped checks. |
 
 A worktree with `index_age_hours` under 1 is probably in use by another
 session: list it under FYI as "active", never as removable.
@@ -211,9 +246,12 @@ Needs you now
  2. [session] "you'll need to force-push feat/y" — not done → run it, or I can
  3. [merged] owner/repo#38 "Add Y" — 1 unticked post-merge check, no issue →
     add it to the PR's ticket, or tick it if verified
+ 4. [session] "Fix login redirect" (ended 15:40) — needs input: confirm the
+    push → cd ../repo && claude --resume a1b2c3d4-…
 Can close
- 4. [worktree] ../repo-feat-z — PR merged, clean → remove worktree + branch -d
+ 5. [worktree] ../repo-feat-z — PR merged, clean → remove worktree + branch -d
 FYI
+ - 1 session still running: "Docs cleanup" in ../docs; 3 sessions done today
  - ../repo-spike — 2 uncommitted files, PR closed; not removable as is
  - ticket drift not checked: no Linear/Jira tool
 

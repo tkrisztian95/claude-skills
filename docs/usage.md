@@ -83,8 +83,9 @@ what to scale down on a small project.
 flowchart TB
   R{"When is it?"}
 
-  R -->|"start of day"| wrapam["/wrap<br/>open PRs and local git only"]
-  R -->|"end of day"| wrappm["/wrap<br/>full sweep"]
+  R -->|"start of day"| wrapam["/wrap<br/>open PRs, local git, yesterday's sessions"]
+  R -->|"end of day"| wrappm["/wrap<br/>full sweep, today's sessions"]
+  R -->|"back to an old session"| recap["/recap<br/>what it was, where it stopped"]
   wrappm -.->|"optional handoff"| roost["nightowl:roost<br/>external plugin"]
   R -->|"weekly"| retro["/session-retro"]
   R -->|"first-time setup"| setup["/tkrisztian95-skills-setup"]
@@ -113,8 +114,12 @@ Notes on the branches:
   approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
   hard mode. You can also run the quiz first to read the PR.
 - **Start of day.** `wrap` is an end-of-session sweep. Run in a fresh session,
-  it still scans your open PRs and local git, but it has no conversation to
-  read, so it finds no deferred "later" items or handoffs from yesterday.
+  it still scans your open PRs and local git, and it lists the sessions since
+  yesterday that are still running or wait on your answer. It cannot see the
+  deferred "later" items inside them: run `/recap <id>` on one for that.
+- **Back to an old session.** `/recap yesterday` lists the sessions; `/recap
+  <id or title words>` says what one was about, what got done, what is open,
+  and gives the `claude --resume` command (none when it is still running).
 - **End of day.** `wrap` scans PRs, local git and this session's conversation.
   `nightowl:roost` (another plugin, if installed) saves a handoff note; `wrap`
   says to run `wrap` first.
@@ -320,6 +325,7 @@ The calls, with their source:
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
 | `session-retro` | quiz log | pass rate, skips, ready or approve with no quiz | `session-retro` section 1 |
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
+| `wrap` | `recap` | lists today's other sessions with `recap`'s scanner; one FYI line when `recap` is not installed | `wrap` section 2 |
 | `focus` | `wrap` | `/focus done` runs `wrap` first, if installed | `focus` "Other commands" |
 | `focus` | review ledger | reads each linked PR's `address-review` ledger for the board's progress bar | `focus` "/focus (no arguments)" |
 | `sonar-gate` | none | not a skill call: it offers to write `.claude/sonar.md`, or tells you to run `/tkrisztian95-skills-setup` | `sonar-gate` "Configuration" |
@@ -359,7 +365,8 @@ review-reply gate is part of the skill, so it works for both installs.
 | "self review", "review my PR but don't comment", "/self-review 123 all" | `self-review` | asking humans to review an unreviewed PR, false positives that a second agent would refute, a PR that claims it works but never shows it (no test on head, no screenshots of a changed UI) | none; needs `gh`. `all` adds findings at confidence 50–79 |
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
 | "/focus", "what am I working on", "I lost track" | `focus` | losing the thread across sessions, repos and PRs; drifting off-topic in one session; follow-ups that branch off and get forgotten | `~/.claude/focus/config.json` (buckets by folder, hint level), or `CLAUDE_FOCUS_DIR`; `TKRISZTIAN95_FOCUS=1` for the hooks |
-| "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks | none |
+| "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks, sessions left waiting on you | none |
+| "/recap", "what was that session about", "where did I leave off" | `recap` | forgetting what a session was for, resuming a session that is still running, a recap that leaves your machine | none; reads `~/.claude/projects` and `~/.claude/sessions` |
 | "/ship-stack" (you only) | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |
 | "init agents", "/init-agents" | `init-agents` | agent guidance that drifts from repo to repo | none |
