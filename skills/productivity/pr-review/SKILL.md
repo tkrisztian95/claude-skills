@@ -9,14 +9,18 @@ description: >-
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
   findings, it invokes `self-review` to generate them (parallel read-only lens
-  agents, including spec compliance, a proof lens that checks the PR shows the
-  change works (before/after screenshots for any UI code change), diagrams for
-  database and data-flow changes, and UI input validation, then a checker agent that re-checks each
-  finding and scores its confidence). It shows what bots and reviewers already
-  flagged (a SonarCloud gate that passed with new issues, CodeRabbit or Copilot
-  threads) and never re-posts it. It drafts comments only from re-checked
-  findings at confidence 80 or more, shows the findings and the exact draft
-  comments, and posts nothing until the user explicitly approves.
+  agents, including spec compliance, a proof lens with before/after
+  screenshots for UI changes, diagrams for database and data-flow changes,
+  and UI input validation, then a checker that scores each finding's
+  confidence). It shows what bots and reviewers already flagged (a SonarCloud
+  gate that passed with new issues, CodeRabbit or Copilot threads) without
+  re-posting it, and the PR's technical and business impact, low to critical.
+  It drafts comments only from re-checked findings at confidence 80 or more,
+  shows the findings and exact drafts, and posts nothing until the user
+  explicitly approves. For findings under 80 the user chooses: verify them
+  with agents that run a probe in a throwaway worktree, or approve without
+  digging deeper. Also use for "what's the impact of PR #N" or "verify the
+  low-confidence findings before I approve".
 ---
 
 # PR Review — comments & follow-through
@@ -60,8 +64,9 @@ Four guardrails apply whenever you post on a PR:
 ## Getting the findings
 
 If you don't have findings yet, invoke the `self-review` skill (Skill tool) on
-the PR to produce them, **always with the `all` argument** (`<pr> all`), so you
-get every finding at 50 or more and apply the threshold yourself. It is the single home of the finding engine: triage, the
+the PR to produce them, **always with the `all` and `no-ask` arguments**
+(`<pr> all no-ask`), so you get every finding at 50 or more, apply the
+threshold yourself, and ask the "verify or go on" question at your own gate. It is the single home of the finding engine: triage, the
 parallel read-only lens agents (spec compliance, diagrams, input validation and
 the rest), skills per lens, the merge, and the re-check by a separate checker
 agent. Don't re-run the fan-out yourself. Take its findings, including any draft
@@ -70,13 +75,16 @@ skill goes on to post (after approval) and track.
 
 Each `self-review` finding is one report line holding a seven-field row:
 `severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
-`confidence` is an integer 0–100, `verdict` is `CONFIRMED`, `UNSURE` or
-`UNCHECKED` (refuted findings are already dropped), and `evidence` cites
-`file:line`. Decide what to draft from those fields:
+`confidence` is an integer 0–100, `verdict` is `CONFIRMED`, `UNSURE`,
+`UNCHECKED`, or `PROVEN` after the verifier round (refuted findings are already
+dropped), and `evidence` cites `file:line`. The report also carries an
+`Impact:` and a `Business:` line, right after `Proof:`. Decide what to draft
+from those fields:
 
 - **Draft a comment** only for a finding with confidence **80 or more** (or the
   threshold the user chose, such as "include 50 and up") and verdict
-  `CONFIRMED` or `UNSURE`. A threshold below 50 is not available: `self-review`
+  `CONFIRMED`, `PROVEN` or `UNSURE`. For a `PROVEN` finding, put the probe in
+  the comment: it is the failing test the author can add. A threshold below 50 is not available: `self-review`
   names those findings only by `file:line`, in its "Not shown" line. If the
   user wants one of them, re-check it first.
 - **Hidden Blocking findings.** The "Not shown" line names every Blocking
@@ -129,16 +137,52 @@ Show, for each finding:
 Then show:
 
 - the draft top-level summary comment, in full;
+- the report's `Impact:` and `Business:` lines, as they are. The summary
+  comment's Overall names the impact level in one phrase (for example "high
+  impact: it changes the stored session shape"). Leave out business details
+  from a private ticket unless the user keeps them in;
 - what is already on the PR, from the report's "Already on the PR" section:
   each quality gate's result and counts, and every open bot or human signal,
   so the user sees a gate that passed with open issues;
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
   why. Never approve or request changes on your own; propose it and let the user
-  choose;
+  choose. Don't propose `APPROVE` when the impact is `high` or `critical` and a
+  Blocking finding is still unverified (under 80, or `UNSURE`), or when the
+  proof is `missing`. The user may still choose it (see below);
 - anything you deliberately left out, in one line each, so the user can bring
   them back: findings below the threshold, `UNCHECKED` findings, findings the
   checker refuted, and pre-existing issues you would raise as follow-ups
   instead.
+
+**Lower-confidence findings: verify, or go on without digging.** When the
+report has lower-confidence findings (every Blocking finding under 80, Should
+fix findings at 50–79, Blocking and Should fix findings left unchecked, and
+`UNSURE` ones; the full list is in
+`../self-review/references/verification.md`, "Second pass"), ask about them
+**in the same question** as the findings and the event. Use AskUserQuestion
+when it is available; in a background job, ask in plain text and end the turn.
+Offer two ways:
+
+- **Verify first.** Run the verifier round from
+  `../self-review/references/verification.md`, "Second pass": up to 4 agents,
+  one per file, each running a probe (a failing test, a script or a command) in
+  a throwaway worktree at the head and the base. State the cost in the option
+  (findings, files, agents, models). This runs the PR author's code on the
+  user's machine: say so in the option, and say "from a fork" when the PR is
+  one. After the round, come back to this gate
+  with the updated findings: a `PROVEN` finding at 80 or more gets a draft
+  comment, with its probe; a `DISPROVEN` one goes to the "left out" line.
+- **Go on without verifying.** The user approves, comments or requests changes
+  now, with the lower-confidence findings left as they are. That is their
+  call; don't argue it. Say in one line, before they confirm: how many
+  findings stay unverified, each Blocking one by `file:line`, and the impact
+  level. For example: "Approving with 3 unverified findings, including Blocking
+  `src/lib/session.ts:142` (70), on a high-impact change." Then post what
+  they approved. Don't mention the unverified findings in the posted review
+  unless the user asks you to.
+
+The user can also pick some findings to verify and leave the rest. Never start
+verifiers before the user picks that option.
 
 Ask which findings to post, with what edits, and with which event. Post only what
 the user approves, with their edits applied. If they approve only some findings,
