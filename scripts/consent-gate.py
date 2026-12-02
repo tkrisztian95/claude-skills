@@ -220,16 +220,37 @@ def consents(user_text, claude_text, family):
             or picks_defined_reply(user_text, claude_text, family))
 
 
-def turn_consents(turns, family):
-    """A turn of several dialog answers consents when one answer does and no answer to a question about the
-    same action says no: "No" to "Merge PR 12?" is not cancelled by "Yes" to "Delete the branch after the
-    merge?". A detail answer ("Squash" to "Which merge method?") is not a no."""
-    if not any(consents(u, c, family) for u, c in turns):
+# A verb right after one of these words is used as a noun: "after the merge", "which merge method".
+NOUN_BEFORE_RE = re.compile(r"\b(?:the|a|an|this|that|which|what|each|every|its|your|my|our|their)\s+$", re.I)
+
+
+def asks_about(question, family):
+    """True when the question uses a verb of the family as a verb ("Merge PR 12?", "Should I merge it?"),
+    not as a noun ("Delete the branch after the merge?")."""
+    for pattern in family:
+        for m in re.finditer(r"(?<![\w-])(?:" + pattern + r")(?![\w])", question, re.I):
+            if not NOUN_BEFORE_RE.search(question[max(0, m.start() - 20): m.start()]):
+                return True
+    return False
+
+
+def turn_consents(kind, turns, family):
+    """Whether the user's latest turn consents to an action in family.
+
+    A typed message is judged by the three rules (consents). A dialog answer is judged the same way, but an
+    answer with a no-word never consents: Claude writes the option labels, and a "no" label often repeats
+    the verb ("Not yet, merge after CI"). With several questions, one answer must consent and no answer to
+    a question that asks about the action may say no: a "Yes" to "Delete the branch after the merge?" does
+    not cancel a "No" to "Merge PR 12?". A no to a question that only mentions the action as a noun
+    ("Which merge method?" — "Squash (not rebase)") is a detail, not a no. A dismissed dialog consents to
+    nothing."""
+    if kind == "dismissed":
         return False
-    if len(turns) == 1:
-        return True
-    return not any(DENY_RE.search(u) for u, c in turns
-                   if names_action(c or "", family) or names_action(u, family))
+    if kind == "typed":
+        return any(consents(u, c, family) for u, c in turns)
+    if not any(consents(u, c, family) and not DENY_RE.search(u) for u, c in turns):
+        return False
+    return not any(DENY_RE.search(u) for u, c in turns if asks_about(c or "", family))
 
 
 # --- detecting outward actions ------------------------------------------------
@@ -535,20 +556,25 @@ def content_text(content):
     return ""
 
 
+def clean_text(text):
+    """Drop system reminders the harness adds, and straighten curly apostrophes."""
+    return re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", " ", text).replace("\u2019", "'").strip()
+
+
 def human_text(entry):
     """Text of a message the user typed, or None for anything else. A message typed while Claude is working
     is recorded as a queued_command attachment; it counts only with origin kind "human" and command mode
     "prompt" (a peer agent's message or a task notification is not the user's)."""
     if entry.get("type") == "attachment":
         att = entry.get("attachment")
+        if entry.get("isMeta") or (isinstance(att, dict) and att.get("isMeta")):
+            return None
         if not isinstance(att, dict) or att.get("type") != "queued_command" or att.get("commandMode") != "prompt":
             return None
         origin = att.get("origin")
         if not isinstance(origin, dict) or origin.get("kind") != "human":
             return None
-        content = att.get("prompt")
-        return re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", " ", content_text(content)).replace(
-            "’", "'").strip()
+        return clean_text(content_text(att.get("prompt")))
     if entry.get("type") != "user" or entry.get("isMeta"):
         return None
     origin = entry.get("origin")
@@ -562,8 +588,7 @@ def human_text(entry):
     if m:  # a slash command: /open-pr reads as "open pr"
         args = re.search(r"<command-args>([\s\S]*?)</command-args>", text)
         text = re.sub(r"[-:_]", " ", m.group(1)) + " " + (args.group(1) if args else "")
-    text = re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", " ", text)
-    return text.replace("’", "'").strip()
+    return clean_text(text)
 
 
 def assistant_text(entry):
@@ -618,12 +643,13 @@ def asked_ids(entry):
 
 
 def last_turns(path):
-    """The user's latest turn as [(user text, Claude's text it answers)], or None when there is none.
+    """The user's latest turn as (kind, [(user text, Claude's text it answers)]), or None when there is none.
+    kind is "typed", "dialog" or "dismissed".
 
     A typed message gives one pair: the message and Claude's last text message before it. Answers in the
     AskUserQuestion dialog are a turn too: one pair per question, the answer (plus any note) and the
     question. The newer of the two wins: a typed message after the dialog replaces it, and the dialog
-    replaces any typed message before it. A dismissed dialog gives [("", None)], which consents to nothing.
+    replaces any typed message before it. A dismissed dialog, or one with no answers, is "dismissed".
     Only a tool_result whose id matches an AskUserQuestion call counts as an answer."""
     user_text, results = None, {}
     for raw in reverse_lines(path):
@@ -641,15 +667,16 @@ def last_turns(path):
             results.update(dialog_answers(entry))
             hit = [results[i] for i in asked_ids(entry) if i in results]
             if hit:  # the dialog is newer than any typed message left to read
-                return [p for pairs in hit for p in pairs] or [("", None)]
+                pairs = [p for pairs in hit for p in pairs]
+                return ("dialog", pairs) if pairs else ("dismissed", [])
             continue
         if text is not None:
-            return [(user_text, None)]
+            return "typed", [(user_text, None)]
         said = assistant_text(entry)
         if said:
-            return [(user_text, said)]
+            return "typed", [(user_text, said)]
     if user_text is not None:
-        return [(user_text, None)]
+        return "typed", [(user_text, None)]
     return None  # no typed message and no dialog answer (headless run): the caller fails open
 
 
@@ -717,12 +744,10 @@ def main():
             return 0
         turns = last_turns(main_transcript(transcript))
         if turns is None:
-            return 0  # no typed message to judge (headless run): fail open
-        user_text = "; ".join(u for u, _ in turns if u) if turns != [("", None)] else None
-        missing = [
-            (label, fam) for label, fam in actions
-            if not turn_consents(turns, fam)
-        ]
+            return 0  # no typed message and no dialog answer to judge (headless run): fail open
+        kind, pairs = turns
+        user_text = None if kind == "dismissed" else "; ".join(u for u, _ in pairs)
+        missing = [(label, fam) for label, fam in actions if not turn_consents(kind, pairs, fam)]
         if missing and ticket_start_allows(payload):
             missing = []
     except Exception:  # noqa: BLE001 - fail open on anything unexpected
