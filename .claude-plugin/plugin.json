@@ -24,6 +24,7 @@
     "./skills/productivity/github-image-upload",
     "./skills/productivity/jira",
     "./skills/productivity/linear",
+    "./skills/productivity/post-merge",
     "./skills/productivity/pr-findings",
     "./skills/productivity/pr-quiz",
     "./skills/productivity/pr-review",
