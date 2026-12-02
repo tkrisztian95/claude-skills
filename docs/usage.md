@@ -338,7 +338,8 @@ The calls, with their source:
 | `pr-review` | `pr-findings` | when there are no findings yet | `pr-review` "Getting the findings" |
 | `self-review` | `pr-findings` | every run, with `no-ask` | `self-review` step 2 |
 | `open-pr` | `self-review` | offers it once the draft is up | `open-pr` "After opening" |
-| `address-review` | `self-review` | offers a re-run after a round that pushed fixes | `address-review` "8. Report" |
+| `address-review` | `self-review` | offers a re-run after a round that pushed fixes, on your own PR | `address-review` "8. Report" |
+| `self-review` | `second-opinion` | recommends it from the third run, or when findings keep coming back | `self-review` step 3 |
 | `pr-findings` | `pr-review` | only when you want findings posted | `pr-findings` guardrails |
 | `pr-findings` | built-in `/code-review` (external) | optional, for the generic correctness, edge-case and security pass; report-only, and its findings are re-checked like any lens's | `pr-findings` "Built-in `/code-review`" |
 | `open-pr` | `pre-mortem` | suggested for a risky change | `open-pr` "Monitoring and alerts" |

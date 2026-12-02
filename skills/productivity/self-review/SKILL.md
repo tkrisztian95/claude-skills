@@ -7,7 +7,8 @@ description: >-
   proof, impact, and what Sonar / CodeRabbit / Copilot already flagged), then
   offers to verify the lower-confidence findings or to fix the shown ones on
   your branch with a red-before / green-after check, and to run again on the
-  new commits. Never posts to the PR. Use whenever the user says "self
+  new commits; after 2–3 rounds it recommends a `second-opinion` from another
+  model. Never posts to the PR. Use whenever the user says "self
   review", "self-review my PR", "review my PR but don't comment", "harden my
   draft", "what's wrong with my change", "pre-review my diff", "is my PR
   ready for review", "is my PR proven", "what did Sonar / CodeRabbit flag on
@@ -96,6 +97,15 @@ that apply:
   agents, models). Then come back to this question with the updated findings.
 - **Go on.** Leave the findings as they are. Name each hidden Blocking finding
   by `file:line` in one line, so the user decides with them in view.
+- **Get a second opinion** — only from the third run in this conversation (two
+  earlier `Reviewed head:` lines), or from the second when findings come back
+  "still open" or land on the lines the last fixes touched. The same model
+  reviewing its own fixes keeps its own blind spots; another model does not.
+  Recommend the `second-opinion` skill: it sends a short summary of the change
+  and the open findings to Gemini (cloud) or a local Ollama model. Say that in
+  the option, so the user can pick Ollama for private code. Skip the option
+  when `second-opinion` is not installed. It is advice, not a gate: never run
+  it without the user's pick.
 
 Skip the question only when there is nothing to fix, nothing under 80,
 `Proof` is not `missing`, and the report's "Already on the PR" section has
@@ -137,7 +147,8 @@ branch needs `--force-with-lease` and its own confirmation.
 After the fixes are pushed, offer one more self-review on the new head, framed
 as in step 2: it checks the fixes did not open new problems. Keep offering
 after each round of fixes; the user stops the loop. Don't start the re-run
-without their answer — each run starts up to 10 agents.
+without their answer — each run starts up to 10 agents. From the third run on,
+the step 3 question also recommends a second opinion (see step 3).
 
 ## Guardrails
 
