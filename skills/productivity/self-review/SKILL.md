@@ -58,8 +58,10 @@ fan-out yourself and don't change its report: severity sections, confidence,
 "Already on the PR", Impact, proof and Overall come out as `pr-findings`
 writes them. If `pr-findings` stopped (a closed or merged PR), stop too.
 
-End every run with one line: `Reviewed head: <headRefOid>`. A later re-run
-reads it to know what changed.
+End every run with one line: `Reviewed head: <sha>`, where `<sha>` is
+`headRefOid` (with no PR: `git rev-parse HEAD`). A later re-run reads it to
+know what changed. The order at the end is: the report, the "Since last run"
+block on a re-run, the `Reviewed head:` line, then the step 3 question.
 
 When this is a **re-run**, add a **Since last run** block after the report,
 and leave the report itself as it is:
@@ -68,13 +70,16 @@ and leave the report itself as it is:
   conversation. After an `address-review` round with no earlier self-review,
   use the parent of the round's first fix commit. Neither available → say
   "no earlier head; full review, no delta" and skip the block.
-- **What changed**: if the old head is an ancestor of the new one
-  (`git merge-base --is-ancestor <old> <new>`), list
-  `git log --oneline <old>..<new>`. If not (the branch was rebased), use
-  `git range-diff <old>...<new>` and say it was rebased.
-- **Touched lines**: name each shown finding on a line those commits changed,
-  by `file:line`, and mark a finding that was also in the previous run as
-  "still open".
+- **What changed**: if `git cat-file -e <old>^{commit}` fails, say "old head
+  not available; full review, no delta" and skip the block. If the old head is
+  an ancestor of the new one (`git merge-base --is-ancestor <old> <new>`),
+  list `git log --oneline <old>..<new>`. If not, the branch was rebased: use
+  `git range-diff <base> <old> <new>` with the pinned base
+  (`origin/<baseRefName>`), so commits the rebase pulled in from the base are
+  not counted as PR changes, and say it was rebased.
+- **Findings**: name each shown finding on a file or line those commits
+  changed, and mark every finding that was also in the previous run "still
+  open", wherever it is.
 
 ## 3. Ask what next — one question
 
@@ -104,17 +109,13 @@ name what is left instead of calling it ready.
 A finding is still a claim until a probe confirms it. For each finding the
 user picked:
 
-1. **Get onto the branch, at the PR's head.** Run `git fetch origin
-   <headRefName>`, then compare `git rev-parse <headRefName>` with
-   `headRefOid` from step 1:
-   - equal → go on;
-   - local is behind → ask, then `git pull --ff-only`;
-   - diverged → stop and say so; never fix on stale code.
-
-   Never switch the user's checkout. If the branch is checked out in a dirty
-   tree, ask the user to commit or stash first; git refuses a second worktree
-   on a branch that is checked out. If it is not checked out anywhere, you may
-   use `git worktree add <dir> <headRefName>`.
+1. **Fix only on the code that was reviewed.** The working tree must be on
+   `headRefName`, at exactly `headRefOid`, and clean: `git branch
+   --show-current`, `git rev-parse HEAD` and `git status --porcelain`. With
+   no PR: the current branch, clean. If any check fails, stop and tell the
+   user what to do: switch to the branch, pull it, push the unpushed commits
+   and re-run (they were not reviewed), or commit or stash their changes.
+   Never switch, pull or stash for them.
 2. **Red first.** Write the failing test or run the probe that shows the
    problem (the verifier's probe or the checker's evidence is a good start).
    If it doesn't fail, the finding is wrong: drop it and say why.
