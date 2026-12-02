@@ -82,6 +82,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_CWD_CHECK\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *github.com*|*\\#[0-9]*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/cwd-check.py\"; if [ ! -f \"$f\" ]; then echo \"cwd check: script not found at $f, check is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [
