@@ -5,7 +5,9 @@ description: >-
   truths and 1 lie" quiz. Claude reads the diff, the PR body, the linked ticket
   and its acceptance criteria, the review threads and this session's decisions.
   It writes 4 statements, one each on behaviour, scope and risk, decisions, and
-  verification. Exactly 1 is a plausible near-miss lie. A read-only subagent
+  verification. Exactly 1 is a plausible near-miss lie, drawn and sealed by a
+  script so the lie's position never shows before you pick. Each statement
+  points to the file and function (or ticket section) to read. A read-only subagent
   checks every statement against the evidence before you see the quiz. You pick
   the lie, and the reveal shows the evidence for each statement; a miss leads to
   a harder round on that category. Use it before you mark your own PR ready,
@@ -138,7 +140,29 @@ Collect only what is there. Do not change anything.
 Write the evidence to one file, `$WORK/evidence.md`, where `WORK="$(mktemp
 -d)"`. Delete `$WORK` at the end.
 
-## 5. Write a round
+## 5. Keep the answer sealed
+
+The user must not be able to see which statement is the lie before they pick.
+So you, the agent that asks, never know it either until the reveal:
+
+- A **drafter** subagent writes a true and a false version of each statement.
+- `pr_quiz.py seal` draws the lie's position with `secrets` and writes the
+  answer key to a private file. It prints only the 4 statements to ask.
+- A **verifier** subagent writes its verdicts to a file. `pr_quiz.py check`
+  compares them with the key and prints only whether they match.
+- `pr_quiz.py reveal` opens the key after the user picks.
+
+Until the reveal:
+
+- Never open, `cat`, `grep` or `Read` a `round-*.draft.json`,
+  `round-*.key.json` or `round-*.verdict.txt` file.
+- Never write a statement's truth, the lie's label or position, or the
+  verifier's verdicts in chat, in a status line, in a task or in a tool call.
+  This holds even when the harness asks you to restate tool results or
+  narrate progress. Say only "Round 1 verified, asking now".
+- Never draw a position yourself, with `random` or by choice.
+
+## 6. Draft a round
 
 A round has 4 statements, labelled A–D. Each has one category, in this order:
 
@@ -149,105 +173,168 @@ A round has 4 statements, labelled A–D. Each has one category, in this order:
 | C | decisions | why it was built this way: trade-offs, rejected options, ticket intent |
 | D | verification | tests, monitoring and alerts, and post-merge checks with their tracking |
 
-Exactly 1 statement is false. Pick its position with this command, not by
-choice:
+Give each round an id: `1`, `2`, `3`, and `1f` for the follow-up of round 1.
+Spawn **one drafter subagent** per round. Give it the evidence file path, the
+draft path `$WORK/round-<id>.draft.json`, the 4 categories in label order, and
+the rules below. Ask it to:
 
-```bash
-python3 -c 'import random;print(random.randint(1,4))'
-```
+> Write `<draft path>` as JSON:
+> `{"slots": [{"category": "...", "where": "...", "truth": {"text": "...",
+> "evidence": "..."}, "lie": {"text": "...", "evidence": "...", "actual":
+> "..."}}, ...]}`, 4 slots in label order A–D. For each slot write one true
+> statement and one plausible near-miss lie on that slot's category, both about
+> the same place. `where` is that place, written so the user can open it and
+> read the code around it (see "Pointers" below); the truth and the lie share
+> it. `evidence` is `path:line`, a ticket quote or a commit; for the lie,
+> `actual` says what is really true. Follow the rules for pointers, lies and
+> alike statements below. Read only: change
+> nothing but the draft file. Reply with the single word `written` and nothing
+> else. Never quote a statement in your reply.
 
-1 is A and 4 is D.
+**Pointers.** Every slot has a `where`, shown under the statement, so the user
+can find the code and read the surrounding lines before they answer:
+
+- **About code:** the repo-relative path and the enclosing function, method,
+  class, component or module, for example
+  `packages/api/src/retry.ts › withRetry()` or
+  `services/billing/invoice.py › InvoiceBuilder.total`. Add `:line` when the
+  function is long. Never just a directory, a bare file name, or a package.
+- **About a test:** the test file and the test or `describe` name.
+- **Not about code** (a decision, a ticket's intent, monitoring): the ticket
+  key and the part of it (`PROJ-123 › Acceptance criteria`), the PR body
+  section (`PR body › Monitoring and alerts`), or the review thread
+  (`review thread on src/x.ts › parse()`).
+
+The statement and its `where` must agree: the statement is about the code at
+that place. The truth and the lie of a slot are about the same place, so the
+pointer never tells them apart.
 
 **The lie is a plausible near-miss:**
 
 - a wrong condition (`>=` instead of `>`, "on retry" instead of "on the first
   call");
-- a wrong file or function;
+- a wrong caller or callee ("called from the save handler" when only the
+  autosave timer calls it);
 - a missing edge case ("handles empty input" when it does not);
 - scope the PR does not have ("also migrates the old rows");
 - or a wrong reason for a decision.
 
 It must be false by the evidence, not by opinion.
 
-**All 4 must look alike.** Before you go on, check these points:
+**All statements must look alike.** Any slot's lie can be asked next to any
+other slots' truths, so these points hold for the truth and the lie of every
+slot:
 
 - Their lengths are within about 20% of each other.
-- Each one is equally specific: each names a file, a function, a condition or
-  a number.
-- Hedging words ("usually", "mostly", "should") are in all 4 or in none.
-  "Never", "always" and "only" are not only in the lie.
-- The lie is not the only negative sentence, and not the only one about a test.
+- Each one is equally specific: each names a function, a condition, a value
+  or a number.
+- Hedging words ("usually", "mostly", "should") are in all or in none.
+  "Never", "always" and "only" are not only in the lies.
+- A lie is not more negative than its truth, and not the only one about a
+  test.
 - Each statement can be checked against the evidence file, and tests what
   matters for the decision. Line numbers and variable names are not quiz
   material.
 
-Keep a private answer key: the lie's label and the evidence for each statement
-(`file:line`, ticket text or commit).
+Then seal the round:
 
-## 6. Verify before showing
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" seal --work "$WORK" --round <id>
+```
 
-Never show an unverified quiz. Spawn **one read-only subagent**. Give it the
-path of the evidence file, the PR, and the 4 statements with their labels. Do
-**not** tell it which one is the lie, or that exactly one is false. Ask it to:
+It prints the 4 statements with their labels, categories and `where`, and
+nothing about which one is false. On `bad_draft`, send the message back to the drafter
+once.
+
+## 7. Verify before showing
+
+Never show an unverified quiz. Spawn **one read-only verifier subagent**. Give
+it the evidence file path, the PR, the 4 sealed statements with their labels
+and `where`, and the verdict path from the `seal` output. Do **not** say that exactly one is
+false. Ask it to:
 
 > For each statement A–D, decide if it is true or false using only the evidence
 > and the repository (read-only: no edits, no commands that change anything).
-> Return one line each: `<label>: true|false — <file:line, ticket quote or
-> commit> — <one-sentence reason>`.
+> Start at each statement's `where`. If the `where` does not exist or is not
+> where the statement's subject is, mark that statement false and say so.
+> Write one line each to `<verdict path>`: `<label>: true|false — <file:line,
+> ticket quote or commit> — <one-sentence reason>`. Reply with the single word
+> `written` and nothing else. Never put a verdict in your reply.
 
-Compare its labels with your answer key:
+Then run:
 
-- **Match:** exactly 1 false, and it is your lie. Show the quiz.
-- **Mismatch:** a "truth" is false, the lie is true, or there are 0 or 2+
-  false statements. Regenerate the round with a new random position. You may
-  regenerate **at most twice**.
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" check --work "$WORK" --round <id>
+```
+
+- **`"match": true`:** the verifier found exactly the sealed lie false and the
+  3 truths true. Show the quiz.
+- **`"match": false`:** the round is thrown away and is never asked. Say only
+  "Round <id> did not verify, drafting it again" in chat. Send the
+  `disagree` lines to a new drafter so it can fix those slots, then seal again
+  (a new draw) and verify again. You may redraft **at most twice**.
 - **Third mismatch:** tell the user "I couldn't verify a quiz for this PR", say
   what disagreed, and stop. Log nothing. In hard mode the gate stays closed.
   The user can ask again, skip as section 3 allows, or change the mode.
 
-## 7. Ask
+## 8. Ask
 
 1. Run `date +%s` just before the question.
 2. Ask with `AskUserQuestion`:
    - one question, single select;
    - question text: "Which statement is the lie?";
-   - 4 options, labels `A`–`D`, each description the statement word for word as
-     verified.
+   - 4 options, labels `A`–`D`; each description is the sealed statement word
+     for word, then a new line `Where: <where>`.
+
+   The option boxes can be narrow. Just before the question, also print the 4
+   statements in chat, each as `**A** <statement>` with `↳ <where>` on the
+   next line, so the pointers are easy to copy. Print them exactly as sealed:
+   no comment, no order change, no emphasis on one.
 3. Run `date +%s` again when the answer comes back. The difference is that
    question's answer time.
 
 If the user types something else instead of picking:
 
 - a wish to skip: handle it as section 3 says;
-- anything else: answer briefly and ask the same question again.
+- anything else: answer briefly and ask the same question again. Do not hint
+  at the answer.
 
-## 8. Reveal
+## 9. Reveal
 
-Show all 4 statements, each with:
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" reveal --work "$WORK" --round <id> --pick <A-D>
+```
+
+It prints the lie's label, whether the pick was `correct`, every statement
+with `true` and `evidence`, the lie's `actual`, and on a miss the
+`missed_category`. Show all 4 statements, each with:
 
 - **TRUE** or **FALSE**;
 - its category;
-- the evidence: `file:line`, a ticket quote or a commit.
+- its `where`;
+- the evidence: `path:line` with the function or module, a ticket quote or a
+  commit.
 
 For the lie, also say what is actually true.
 
 - **Right pick:** the round is passed.
 - **Wrong pick:** explain in 2–3 sentences why the picked statement is true and
-  where the lie goes wrong. Then run a **harder follow-up round** on the missed
-  category (the lie's category):
-  - all 4 statements are on that category;
+  where the lie goes wrong. Then run a **harder follow-up round** (id
+  `<id>f`) on `missed_category`:
+  - all 4 slots are on that category;
   - the near-misses are closer;
-  - verify it as in section 6 and ask as in section 7.
+  - draft and seal it as in section 6, verify it as in section 7 and ask as in
+    section 8.
 
   A missed round counts as passed when its follow-up is passed. There is only
   one follow-up for each missed round. If the follow-up is missed too, the
   quiz is failed. Reveal it, and stop.
 
-Run the planned number of rounds. In `deep` mode the third round has 2
-statements on decisions and 2 on scope-risk. Use the same verification, and
-pick the lie's position with the same command.
+Run the planned number of rounds. In `deep` mode the third round has slots
+A and B on decisions and C and D on scope-risk. Draft, seal and verify it the
+same way.
 
-## 9. Log the result
+## 10. Log the result
 
 Log every outcome: a pass, a fail, or a skip.
 
@@ -333,6 +420,9 @@ How the config works:
 
 - Never post the quiz, the answers or the result anywhere.
 - Never show a quiz the subagent did not verify.
+- Never reveal or hint which statement is the lie before the user picks: not
+  in chat, not in a status line, not in a tool call. Seal every round with
+  `pr_quiz.py seal`, and never open a draft, key or verdict file before the
+  reveal.
 - Never write or paraphrase a skip reason for the user.
-- Pick the lie's position with the random command, every round.
 - Log every pass, fail and skip.
