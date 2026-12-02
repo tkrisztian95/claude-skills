@@ -248,6 +248,10 @@ not summarize one away.
 Only after the approval gate above. Write findings as review-thread comments anchored to the relevant lines where you
 can; use a top-level comment for the summary. Keep each comment to its point.
 
+Start the summary with the review itself (the overall verdict, then the
+points). No opening line such as "Reviewed with Claude Code": the footer
+already carries the attribution.
+
 - **Diagram requests** are about the PR description, not a line of code. Put them
   in the top-level summary comment under a short "Diagrams" heading. Say which
   diagram is missing and why the change needs it (e.g. "adds `orders.status` and
