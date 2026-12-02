@@ -356,6 +356,37 @@ The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
 symlink install must copy its three `PostToolUse` entries into its own
 `settings.json`, as for the gates above.
 
+### Wrong-folder warning (on by default)
+
+A `UserPromptSubmit` hook for one failure: a session started in one repo is
+used to work on a PR or issue of another. Claude Code files the transcript and
+the per-project memory by the working folder, so that work is filed under the
+wrong project, and `/recap`, `session-retro` and memory miss it.
+
+When your prompt names a GitHub PR, issue or repo URL
+(`https://github.com/OWNER/REPO/...`) or a cross-ref (`OWNER/REPO#N`) that
+matches none of the current folder's GitHub remotes, it asks Claude to warn you
+once, in one line, and to suggest starting the session in a checkout of that
+repo or a worktree of it. Claude then goes on with the request unless you want
+to switch. Each foreign repo is warned about once per session. There is no
+warning when the folder is not a git repo, has no GitHub remote, or when the
+named repo is one of its remotes (`origin`, or `upstream` in a fork).
+
+State is one file per session in `~/.claude/cwd-check/` (or `$CWD_CHECK_DIR`),
+deleted after 14 days. It needs `python3` and `git`.
+
+It is on by default because it only adds context. **Disable** it with
+`TKRISZTIAN95_CWD_CHECK=0` in `env` of `~/.claude/settings.json`.
+
+**Failure.** The hook never blocks. An error shows
+`cwd check: <reason>, check is OFF for this call`; a missing script shows
+`cwd check: script not found at <path>, check is OFF for this call`.
+
+The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
+[`scripts/cwd-check.py`](./scripts/cwd-check.py). A `link-skills.sh` symlink
+install must copy its `UserPromptSubmit` entry into its own `settings.json`,
+as for the gates above.
+
 ### Focus hints (opt-in)
 
 The hook side of the `focus` skill: four hooks that keep each session tied to
@@ -423,7 +454,7 @@ These pair well with this plugin, but are not bundled with it.
 .claude-plugin/plugin.json   # plugin manifest — lists every shipped skill
 .claude-plugin/marketplace.json # one-plugin marketplace pointing at this repo
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
-hooks/hooks.json              # plugin hooks (consent, pr-quiz and readiness gates, ticket start, focus hints)
+hooks/hooks.json              # plugin hooks (consent, pr-quiz and readiness gates, ticket start, wrong-folder warning, focus hints)
 docs/usage.md                 # usage guide: entry points, PR lifecycle, hooks, cheat sheet
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
 scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)
