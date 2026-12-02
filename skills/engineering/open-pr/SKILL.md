@@ -18,7 +18,8 @@ description: >-
   `github-image-upload`). Lays out screenshots and diagrams side by side in
   tables (before/after screenshots in one row, variants as columns, related
   diagrams as columns named by the part they show, extra diagrams collapsed)
-  so the body stays short.
+  so the body stays short. After opening, offers `self-review` on the draft
+  and suggests a `/rename` when the session name no longer fits the PR.
 ---
 
 # Open a Pull Request
@@ -493,32 +494,44 @@ is author-added, leave it.
 
 ## After opening
 
-- **Offer a self-review.** End the report with one line: "Draft is up. Run
+- **Offer a self-review.** End the report with one question: "Draft is up. Run
   `self-review` on it now?" (it hardens the PR before a human sees it). Only
   offer: a self-review starts up to 10 agents, so wait for the user's yes.
-  Skip the offer when `self-review` is not installed.
+  Skip the offer when `self-review` or `pr-findings` is not installed. Put
+  this question last, after the rename line below.
 - **Suggest a session name that fits the PR.** A session named after its PR
   is easy to find later in `claude --resume`, `/recap` and the session list.
   Find the current name:
   - In the conversation: a harness note such as `The user named this session
     "<name>"` marks a `/rename`, and where it appears tells you when.
-  - Otherwise in the transcript. The last `customTitle` is the name the user
-    set; an `aiTitle` is only the automatic title and does not count:
+  - Otherwise in the transcript. The last `customTitle` record is the name
+    the user set (an `aiTitle` is only the automatic title and does not
+    count). Title records carry no time and repeat through the file; the
+    `/rename` command's own record, "Session renamed to: <name>", has the
+    timestamp:
 
     ```bash
-    f=$(ls ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl 2>/dev/null | head -1)
-    [ -n "$f" ] && grep -o '"customTitle":"[^"]*"' "$f" | tail -1
+    [ -n "$CLAUDE_CODE_SESSION_ID" ] && f=$(find ~/.claude/projects -name "$CLAUDE_CODE_SESSION_ID.jsonl" 2>/dev/null | head -1)
+    [ -n "$f" ] && jq -r 'select(.type=="custom-title") | .customTitle' "$f" | tail -1        # current name
+    [ -n "$f" ] && jq -r 'select(.type=="system" and ((.content // "") | tostring | test("Session renamed to: "))) | "\(.timestamp)\t\((.content|tostring) | capture("Session renamed to: (?<n>[^<]*)").n)"' "$f" | tail -1   # when it was set
+    [ -n "$f" ] && jq -r 'select(.type=="user") | .timestamp' "$f" | head -1   # session start
     ```
 
+    Trust the timestamp only when its name equals the current name: a rename
+    made from the session list leaves no such record. No session id, no
+    transcript, or no matching record → you don't know when it was set;
+    judge by fit alone.
+
   Suggest a rename when the session has **no name** the user set, or when
-  the name was set **near the start** and no longer describes the PR (the
-  work moved on to another topic). Leave it when the name already fits, or
-  was set shortly before this PR. Claude cannot rename a session: end the
-  report with one line the user can copy, e.g. "Rename this session?
-  `/rename Claude Skills - pr-findings split`". Build the name from the PR
-  title, and follow the pattern of the user's other names when there is one
-  (such as `<Project> - <topic>`). Suggest it once per PR; don't repeat it
-  when the user ignores it.
+  the name was set **near the start** (close to the session start) and no
+  longer describes the PR (the work moved on to another topic). When you can't
+  tell when it was set, suggest it only if the name doesn't describe the PR.
+  Leave it when the name already fits, or was set shortly before this PR.
+  Claude cannot rename a session: put one line the user can copy just before
+  the self-review question, e.g. "Rename this session? `/rename <Project> -
+  <topic>`". Build the name from the PR title, and follow the pattern of the
+  user's other names when there is one. Suggest it once per PR; don't repeat
+  it when the user ignores it.
 <!-- shared:never-merge -->
 - **Never merge without explicit approval.** Merging is always a manual,
   user-approved action. Opening, reviewing, or fixing a PR never implies
