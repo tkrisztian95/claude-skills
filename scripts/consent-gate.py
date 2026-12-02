@@ -13,6 +13,11 @@ publishing, a write call to an API — unless the user explicitly asked for it:
       as naming the action (Claude: '"post" posts the replies only, "post all"
       also resolves' — user: "post all" covers the resolve; "post" does not).
 
+An answer the user picks or types in the AskUserQuestion dialog is a turn of
+its own, judged by the same three rules, with the question as Claude's message
+("Approve the stg deploy now?" — picked "Yes"). It replaces any older typed
+message, so a "Not yet" there, or a dismissed dialog, blocks.
+
 A bare "ok", "do it", "retry" or "do as suggested" is not consent for an
 outward action. Local work (files, git commit, git push, gh pr edit, reads) is
 never gated. One write passes without a named verb: moving a ticket to its
@@ -207,6 +212,12 @@ def picks_defined_reply(user_text, claude_text, family):
         if names_action(clause, family):
             return True
     return False
+
+
+def consents(user_text, claude_text, family):
+    """One user turn consents to an action in family by any of the three rules in the module docstring."""
+    return (names_action(user_text, family) or answers_question(user_text, claude_text, family)
+            or picks_defined_reply(user_text, claude_text, family))
 
 
 # --- detecting outward actions ------------------------------------------------
@@ -549,9 +560,47 @@ def main_transcript(path):
     return path
 
 
-def last_exchange(path):
-    """(user's latest typed message, Claude's last text message before it)."""
-    user_text = None
+def dialog_answers(entry):
+    """{tool_use_id: [(answer text, question)]} for every tool_result in a user entry. The pairs are the
+    AskUserQuestion answers when the harness recorded them; a dismissed dialog gives no pairs."""
+    if entry.get("type") != "user":
+        return {}
+    content = (entry.get("message") or {}).get("content")
+    if not isinstance(content, list):
+        return {}
+    ids = [b.get("tool_use_id") for b in content if isinstance(b, dict) and b.get("type") == "tool_result"]
+    result = entry.get("toolUseResult")
+    pairs = []
+    if isinstance(result, dict) and isinstance(result.get("answers"), dict):
+        notes = result.get("annotations")
+        notes = notes if isinstance(notes, dict) else {}
+        for question, answer in result["answers"].items():
+            note = notes.get(question)
+            note = note.get("notes") if isinstance(note, dict) else None
+            text = " ".join(str(x) for x in (answer, note) if x)
+            pairs.append((text.replace("\u2019", "'").strip(), str(question).replace("\u2019", "'")))
+    return {i: pairs for i in ids if i}
+
+
+def asked_ids(entry):
+    """Ids of the AskUserQuestion calls in an assistant entry."""
+    if entry.get("type") != "assistant":
+        return set()
+    content = (entry.get("message") or {}).get("content")
+    if not isinstance(content, list):
+        return set()
+    return {b.get("id") for b in content
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion"}
+
+
+def last_turns(path):
+    """The user's latest turn as [(user text, Claude's text it answers)], or None when there is none.
+
+    A typed message gives one pair: the message and Claude's last text message before it. Answers in the
+    AskUserQuestion dialog are a turn too, newer than any typed message before them: one pair per question,
+    the answer (plus any note) and the question. A dismissed dialog gives [("", None)], which consents to
+    nothing. Only a tool_result whose id matches an AskUserQuestion call counts as an answer."""
+    user_text, results, dialog = None, {}, None
     for raw in reverse_lines(path):
         try:
             entry = json.loads(raw)
@@ -562,14 +611,26 @@ def last_exchange(path):
         text = human_text(entry)
         if user_text is None:
             if text is not None:
+                if dialog is not None:
+                    return dialog  # a typed message exists before the dialog: the dialog is the latest turn
                 user_text = text
+                continue
+            if dialog is None:
+                results.update(dialog_answers(entry))
+                hit = [results[i] for i in asked_ids(entry) if i in results]
+                if hit:
+                    dialog = [p for pairs in hit for p in pairs] or [("", None)]
             continue
         if text is not None:
-            return user_text, None
+            return [(user_text, None)]
         said = assistant_text(entry)
         if said:
-            return user_text, said
-    return user_text, None
+            return [(user_text, said)]
+    if dialog is not None:
+        return dialog
+    if user_text is not None:
+        return [(user_text, None)]
+    return None  # no typed message and no dialog answer (headless run): the caller fails open
 
 
 # --- ticket-start hook-in --------------------------------------------------------
@@ -602,11 +663,13 @@ def block(actions, user_text):
     quoted = quoted[:117] + "..." if len(quoted) > 120 else quoted
     sys.stderr.write(
         f"consent gate: blocked {names}. It acts under the user's name outside this machine, and the user's "
-        f'latest message ("{quoted}") does not name it with an explicit verb, nor answer yes to a question of '
-        "yours that named it.\n"
+        f'latest message or dialog answer ("{quoted}") does not name it with an explicit verb, nor answer yes to a '
+        "question of yours that named it.\n"
         "Show the user the exact draft: the full command or tool input, the target (repo, PR, ticket, URL) and "
         "the full text that will be posted. Then ask with the explicit verb, for example \"Merge PR 12 into main "
         'now?" or "Post this review comment?", and run it only after they answer yes or name the action. '
+        "In the question dialog, the question names the action and the option is a plain yes (\"Yes\") or names "
+        "it too (\"Yes, merge it\"); an either/or question or a label like \"Self-approve\" does not count. "
         "If you are a subagent, stop and report the draft to your caller instead. Do not reword, split or wrap "
         "the command to get past this gate.\n"
     )
@@ -628,13 +691,13 @@ def main():
         transcript = payload.get("transcript_path") or ""
         if not transcript or not os.path.isfile(transcript):
             return 0
-        user_text, claude_text = last_exchange(main_transcript(transcript))
-        if user_text is None:
+        turns = last_turns(main_transcript(transcript))
+        if turns is None:
             return 0  # no typed message to judge (headless run): fail open
+        user_text = "; ".join(u for u, _ in turns if u)
         missing = [
             (label, fam) for label, fam in actions
-            if not names_action(user_text, fam) and not answers_question(user_text, claude_text, fam)
-            and not picks_defined_reply(user_text, claude_text, fam)
+            if not any(consents(u, c, fam) for u, c in turns)
         ]
         if missing and ticket_start_allows(payload):
             missing = []
