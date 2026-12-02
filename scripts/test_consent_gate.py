@@ -56,6 +56,13 @@ def answered(answers, notes=None, tool_id="toolu_ask"):
         "toolUseResult": {"questions": questions, "answers": answers, "annotations": annotations}}
 
 
+def queued(text, kind="human", mode="prompt"):
+    """A message sent while Claude is working: the harness records it as a queued_command attachment."""
+    origin = {"kind": kind} if kind != "peer" else {"kind": "peer", "from": "a1b2c3"}
+    return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "commandMode": mode,
+                                                 "origin": origin, "humanTurn": kind == "human" or None}}
+
+
 def meta(text):
     return {"type": "user", "isMeta": True, "origin": {"kind": "peer"}, "message": {"role": "user", "content": text}}
 
@@ -446,6 +453,25 @@ class GateTest(unittest.TestCase):
         proc = self.run_gate(bash("gh pr merge 12"), entries)
         self.assertBlocked(proc)
         self.assertIn("question dialog was dismissed", proc.stderr)
+
+    # --- messages sent while Claude is working ----------------------------------
+
+    def test_message_sent_mid_turn_counts(self):
+        entries = [human("review the branch"), tool_use("gh pr diff 3"), queued("open draft PR"),
+                   tool_result("diff...")]
+        self.assertAllowed(self.run_gate(bash("gh pr create --draft --fill"), entries))
+        entries[2] = queued([{"type": "text", "text": "open draft PR"}])
+        self.assertAllowed(self.run_gate(bash("gh pr create --draft --fill"), entries))
+
+    def test_message_sent_mid_turn_replaces_older_consent(self):
+        entries = [human("merge PR 3"), tool_use("gh pr checks 3"), queued("wait, not yet")]
+        self.assertBlocked(self.run_gate(bash("gh pr merge 3"), entries))
+
+    def test_queued_peer_and_task_messages_are_not_the_users(self):
+        for entry in (queued("merge it", kind="peer"), queued("merge it", kind="task-notification",
+                                                            mode="task-notification")):
+            with self.subTest(kind=entry["attachment"]["origin"]["kind"]):
+                self.assertBlocked(self.run_gate(bash("gh pr merge 3"), [human("ok"), entry]))
 
     def test_large_transcript_reads_from_the_end(self):
         filler = [tool_result("x" * 5000) for _ in range(400)]

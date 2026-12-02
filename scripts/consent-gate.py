@@ -536,7 +536,19 @@ def content_text(content):
 
 
 def human_text(entry):
-    """Text of a message the user typed, or None for anything else."""
+    """Text of a message the user typed, or None for anything else. A message typed while Claude is working
+    is recorded as a queued_command attachment; it counts only with origin kind "human" and command mode
+    "prompt" (a peer agent's message or a task notification is not the user's)."""
+    if entry.get("type") == "attachment":
+        att = entry.get("attachment")
+        if not isinstance(att, dict) or att.get("type") != "queued_command" or att.get("commandMode") != "prompt":
+            return None
+        origin = att.get("origin")
+        if not isinstance(origin, dict) or origin.get("kind") != "human":
+            return None
+        content = att.get("prompt")
+        return re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", " ", content_text(content)).replace(
+            "’", "'").strip()
     if entry.get("type") != "user" or entry.get("isMeta"):
         return None
     origin = entry.get("origin")
