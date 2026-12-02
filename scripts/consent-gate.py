@@ -8,7 +8,10 @@ publishing, a write call to an API — unless the user explicitly asked for it:
   (a) the user's latest typed message names the action with an explicit verb
       ("merge it", "post the review", "open a PR", "move PROJ-1 to Done"), or
   (b) that message is a yes to a question in Claude's previous text message
-      that named the action (Claude: "Post this review?" — user: "yes").
+      that named the action (Claude: "Post this review?" — user: "yes"), or
+  (c) that message is a reply Claude's previous text message quoted and defined
+      as naming the action (Claude: '"post" posts the replies only, "post all"
+      also resolves' — user: "post all" covers the resolve; "post" does not).
 
 A bare "ok", "do it", "retry" or "do as suggested" is not consent for an
 outward action. Local work (files, git commit, git push, gh pr edit, reads) is
@@ -165,6 +168,45 @@ def answers_question(user_text, claude_text, family):
         return False
     questions = [q for q in re.split(r"(?<=[.!?:\n])\s+", claude_text) if re.search(r"\?[\s*_`)\]]*$", q)]
     return any(names_action(q, family) for q in questions)
+
+
+# A quoted reply Claude offered: "post all" or 'post all'. An apostrophe inside a
+# word (don't) is not a quote mark.
+QUOTED_RE = re.compile(r"(?<!\w)\"([^\"\n]{1,60})\"(?!\w)|(?<!\w)'([^'\n]{1,60})'(?!\w)")
+CLAUSE_END_RE = re.compile(r"[;,.?!\n(\"']")
+
+
+def normalize_reply(text):
+    return re.sub(r"\s+", " ", text.lower()).strip().rstrip(".!").strip()
+
+
+def picks_defined_reply(user_text, claude_text, family):
+    """User typed a reply that Claude's previous message quoted and defined as naming the action:
+    Claude: '"post" posts the replies only, "post all" also resolves.' — user: "post all".
+    The definition is the clause right after the closing quote. The user may add a subset
+    ("post all but 2"), but not a denial ("post all, but don't resolve")."""
+    if not claude_text:
+        return False
+    text = claude_text.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
+    reply = normalize_reply(user_text)
+    for m in QUOTED_RE.finditer(text):
+        offered = normalize_reply(m.group(1) or m.group(2) or "")
+        if not offered:
+            continue
+        if reply == offered:
+            rest = ""
+        elif reply.startswith(offered) and reply[len(offered)] in " ,":
+            rest = reply[len(offered):]
+        else:
+            continue
+        if DENY_RE.search(rest):
+            continue
+        after = text[m.end():]
+        end = CLAUSE_END_RE.search(after)
+        clause = after[: end.start()] if end else after
+        if names_action(clause, family):
+            return True
+    return False
 
 
 # --- detecting outward actions ------------------------------------------------
@@ -592,6 +634,7 @@ def main():
         missing = [
             (label, fam) for label, fam in actions
             if not names_action(user_text, fam) and not answers_question(user_text, claude_text, fam)
+            and not picks_defined_reply(user_text, claude_text, fam)
         ]
         if missing and ticket_start_allows(payload):
             missing = []

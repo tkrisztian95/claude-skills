@@ -196,6 +196,20 @@ class GateTest(unittest.TestCase):
         cmd = RESOLVE + " && gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_other\"}) { thread { id } } }'"
         self.assertBlocked(self.run_gate(cmd), "PRRT_other")
 
+    # --- thread ids that contain or end in "-" -----------------------------------
+    # GitHub node ids are base64url, so "-" and "_" are id characters. A word
+    # boundary (\b) is the wrong edge for them.
+    def test_thread_id_ending_in_dash_finds_its_record(self):
+        tid = "PRRT_kwDOAbc12-"
+        self.write_ledger(INTRODUCED.replace(TID, tid))
+        self.assertAllowed(self.run_gate(REPLY.replace(TID, tid)))
+        self.assertAllowed(self.run_gate(RESOLVE.replace(TID, tid)))
+
+    def test_thread_id_does_not_match_a_longer_id_in_a_heading(self):
+        # Only PRRT_...123- and PRRT_...123-x have records. PRRT_...123 has none.
+        self.write_ledger(INTRODUCED.replace(TID, TID + "-") + INTRODUCED.replace(TID, TID + "-x"))
+        self.assertBlocked(self.run_gate(REPLY), f"{TID}: no ledger record")
+
     # --- consent lines (Posted / Not posted) -----------------------------------
     # The gate checks evidence, not consent: these lines must parse without
     # changing the outcome either way.
