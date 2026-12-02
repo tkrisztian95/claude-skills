@@ -76,7 +76,11 @@ def referenced_files(command, cwd):
 def find_record(thread_id):
     """Return (path, record_text) for the ledger record headed by thread_id, or (None, None)."""
     root = ledger_dir()
-    heading_re = re.compile(r"^##\s+.*\b" + re.escape(thread_id) + r"\b.*$", re.M)
+    # Thread ids are base64url, so "-" and "_" are id characters: \b would miss an id
+    # ending in "-" and would match an id that is a prefix of a longer one.
+    heading_re = re.compile(
+        r"^##\s+(?:.*?[^A-Za-z0-9_-])?" + re.escape(thread_id) + r"(?![A-Za-z0-9_-]).*$", re.M
+    )
     for dirpath, _dirs, files in os.walk(root):
         for name in sorted(files):
             if not name.endswith(".md"):

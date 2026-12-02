@@ -144,7 +144,10 @@ It blocks the tool call unless one of these is true:
 - your latest typed message names the action with an explicit verb ("merge it",
   "post the review", "open a PR", "move PROJ-1 to Done");
 - your latest message says yes to a question in Claude's previous message that
-  named the action (Claude: "Post this review?", you: "yes").
+  named the action (Claude: "Post this review?", you: "yes");
+- your latest message is a reply that Claude's previous message quoted and
+  defined as naming the action (Claude: `"post" posts the replies only, "post
+  all" also resolves`, you: "post all" covers the resolve, "post" does not).
 
 On a block, Claude is told to show you the exact draft and ask with an explicit
 verb.

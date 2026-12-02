@@ -253,7 +253,9 @@ explainer.
 > approving, posting comments or reviews, creating PRs and issues, cancelling or
 > transitioning tickets, deploying, publishing, API writes, write-type MCP tools —
 > unless the user's latest message names the action with an explicit verb, or
-> says yes to a question of Claude's that named it. A bare "ok" or "do it" is not
+> says yes to a question of Claude's that named it, or is a reply Claude quoted
+> and defined as naming it ("post all" after `"post all" also resolves`). A bare
+> "ok" or "do it" is not
 > enough. Local work, `git push` and `gh pr edit` are never gated. It is off
 > unless `TKRISZTIAN95_CONSENT_GATE=1`.
 

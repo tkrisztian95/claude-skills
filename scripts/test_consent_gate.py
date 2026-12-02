@@ -271,6 +271,46 @@ class GateTest(unittest.TestCase):
                    human("yes")]
         self.assertBlocked(self.run_gate(bash("gh pr merge 3"), entries))
 
+    # --- a quoted reply that Claude's question defined ------------------------
+    # address-review asks: Post 7 replies and resolve 7 threads? "post" posts the
+    # replies only, "post all" also resolves. "post all" must then cover resolve.
+
+    RESOLVE_CMD = "gh api graphql -f query='mutation { " + MUTATION + "(input: {threadId: \"x\"}) { thread { id } } }'"
+    ASK = ('Draft replies above.\n\nneeds input: Post these 7 replies and resolve the 7 threads? "post" posts the '
+           'replies only, "post all" also resolves, or name a subset such as "post 1, 3".')
+    ASK_SINGLE = ("Post 4 replies and resolve 3 threads? 'post' posts the replies only; 'post all' also resolves; "
+                  "you can pick a subset ('post 1, 3').")
+
+    def test_reply_defined_by_the_question_allows(self):
+        for ask, reply in ((self.ASK, "post all"), (self.ASK, "Post all."), (self.ASK_SINGLE, "post all"),
+                           (self.ASK, "post all but 2")):
+            with self.subTest(ask=ask[:20], reply=reply):
+                self.assertAllowed(self.run_gate(bash(self.RESOLVE_CMD), [said(ask), human(reply)]))
+
+    def test_reply_defined_without_the_action_blocks(self):
+        # "post" is defined as replies only: it must not cover the resolve.
+        for ask in (self.ASK, self.ASK_SINGLE):
+            with self.subTest(ask=ask[:20]):
+                self.assertBlocked(self.run_gate(bash(self.RESOLVE_CMD), [said(ask), human("post")]))
+
+    def test_undefined_shorthand_blocks(self):
+        self.assertBlocked(self.run_gate(bash(self.RESOLVE_CMD),
+                                         [said("Post these 7 replies?"), human("post all")]))
+
+    def test_negated_definition_blocks(self):
+        ask = 'Post 3 replies? "post all" posts every reply but does not resolve any thread.'
+        self.assertBlocked(self.run_gate(bash(self.RESOLVE_CMD), [said(ask), human("post all")]))
+
+    def test_definition_must_be_in_the_previous_message(self):
+        entries = [said(self.ASK), human("wait, fix reply 2 first"), said("Fixed reply 2. Anything else?"),
+                   human("post all")]
+        self.assertBlocked(self.run_gate(bash(self.RESOLVE_CMD), entries))
+
+    def test_defined_reply_with_a_denial_blocks(self):
+        for reply in ("post all, but don't resolve", "post all later", "post all? not yet"):
+            with self.subTest(reply=reply):
+                self.assertBlocked(self.run_gate(bash(self.RESOLVE_CMD), [said(self.ASK), human(reply)]))
+
     def test_statement_is_not_a_question(self):
         self.assertBlocked(self.run_gate(bash("gh pr merge 3"), [said("I will merge PR 3 next."), human("ok")]))
 
