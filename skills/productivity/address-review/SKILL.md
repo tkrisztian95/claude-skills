@@ -361,13 +361,13 @@ with the approval it was posted on (`Posted:`), or why it wasn't
 behind it.
 
 **Then offer a self-review re-run.** When this round pushed at least one fix
-commit, end with one line: "Run `self-review` on the new head before the
-reviewer looks again?" It reviews the whole PR again and adds a "Since last
-run" block naming findings on the lines this round's commits touched, so a fix
-that broke something else shows up before the reviewer finds it. Only offer: it starts up to 10 agents, so wait
-for the user's yes. Offer it again after each round; the user stops the loop.
-Skip it when no fix was pushed, or `self-review` or `pr-findings` is not
-installed.
+commit and the PR is the user's own (its author equals `gh api user -q
+.login`), end with one line: "Run `self-review` on the new head before the
+reviewer looks again?" It reviews the whole PR again and names the findings
+on lines this round's commits touched, so a fix that broke something else
+shows up before the reviewer finds it. Only offer: it starts up to 10 agents,
+so wait for the user's yes. Offer it again after each round; the user stops
+the loop. Skip it when no fix was pushed or `self-review` is not installed.
 
 ## The review-reply gate (on while the skill runs)
 

@@ -33,9 +33,9 @@ approval gate, then posting and tracking.
 
 This skill is for **someone else's** PR — one you were asked to review. When
 the PR is the user's own (its author equals `gh api user -q .login`), say so
-in one line and point to the right skill: `self-review` hardens their own PR
-and fixes on their branch, and `address-review` handles reviewer feedback that
-landed on it. One exception: when the user explicitly asks to **post**
+in one line, point to the right skill and stop: `self-review` hardens their
+own PR and fixes on their branch, and `address-review` handles reviewer
+feedback that landed on it. One exception: when the user explicitly asks to **post**
 findings on their own PR (for example after a `self-review`), go on here, with
 `COMMENT` as the only review event. GitHub doesn't let an author approve or
 request changes on their own PR.
@@ -72,6 +72,10 @@ Four guardrails apply whenever you post on a PR:
 <!-- /shared:auto-link -->
 
 ## Getting the findings
+
+`pr-findings` must be installed next to this skill (plugin install, or
+`link-skills.sh --all`). If the Skill tool cannot find it, stop and say so in
+one line: "pr-review needs the `pr-findings` skill; install it alongside."
 
 If you don't have findings yet, invoke the `pr-findings` skill (Skill tool) on
 the PR to produce them, **always with the `all` and `no-ask` arguments**

@@ -5,7 +5,7 @@ description: >-
   then from "merged" to "cleaned up". Rebases stacked branches in order (never
   merges the base in), waits for CI and reports failures with the log tail,
   fills a before/after screenshot table for UI changes (via open-pr), runs
-  self-review, tracks test-plan items that can only be checked after merge
+  self-review (through `pr-findings`), tracks test-plan items that can only be checked after merge
   (in the originating ticket, or a new issue when there is none), then marks ready and requests reviewers from a per-repo
   config or CODEOWNERS, refreshes an optional status page for the stack, and
   after merge pulls main, retargets or rebases the next PR, removes merged
@@ -271,12 +271,15 @@ Write temporary body files to the session scratchpad, not to the repo.
 ## Step 3: Ready for review
 
 1. **Self-review.** Run `pr-findings <pr> no-ask` on each PR, bottom first
-   (the report-only engine behind `self-review`; this step asks the fix
-   question once for the whole stack instead of per PR). Show the merged
-   findings. If there are blocking findings, stop and ask whether to fix them
-   first. That includes a Blocking finding named in the report's "Not shown"
-   line: a low confidence score does not clear it. `pr-findings` never posts,
-   and neither does this step.
+   (the report-only engine behind `self-review`; this step asks one question
+   for the whole stack instead of one per PR). Show the merged findings. If
+   there are blocking findings, stop and ask whether to fix them first. That
+   includes a Blocking finding named in the report's "Not shown" line: a low
+   confidence score does not clear it. In the same question, offer to verify
+   the lower-confidence findings first (`pr-findings`
+   `references/verification.md`, "Second pass"). Fixes follow `self-review`
+   step 4: on the reviewed head only, red before green, ask before pushing.
+   `pr-findings` never posts, and neither does this step.
 2. **Track post-merge checks.** Read each PR's `## Test plan`. For every
    unticked item that can only be verified after merge or deploy and has no
    tracking link (`#N`, a tracker key or a URL on the line), place it per the

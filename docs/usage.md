@@ -46,7 +46,7 @@ flowchart LR
   work --> openpr["/open-pr<br/>draft by default"]
   openpr -.->|"offers"| selfrev["/self-review<br/>your PR, fixes on your yes"]
   selfrev -->|"no-ask"| findings["pr-findings<br/>report only, any PR"]
-  selfrev -->|"quiz gate"| quiz["/pr-quiz"]
+  openpr -.->|"quiz gate, before you mark ready"| quiz["/pr-quiz"]
   quiz --> ready["you mark ready"]
 
   Q -->|"my PR is done"| ship["/ship-stack<br/>personal, not shipped"]
@@ -302,7 +302,7 @@ flowchart LR
 Solid arrows are calls the skill makes. Dashed arrows are offers, hand-offs,
 config, or a hook that sees the call. `ship-stack`, `open-pr` and `pr-review`
 reach `pr-quiz` through the same shared rule. `ship-stack` runs it after
-`self-review`, before it asks to mark the PR ready. `/tkrisztian95-skills-setup`
+`pr-findings`, before it asks to mark the PR ready. `/tkrisztian95-skills-setup`
 and `/ship-stack` set `disable-model-invocation`, so only you can start them.
 Every other skill can also start from its description, when what you say
 matches it.
