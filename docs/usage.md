@@ -44,16 +44,22 @@ flowchart LR
   linear --> plan
   plan --> work["build it"]
   work --> openpr["/open-pr<br/>draft by default"]
-
-  Q -->|"my PR is done"| ship["/ship-stack<br/>personal, not shipped"]
-  ship --> selfrev["self-review<br/>report only"]
-  selfrev -->|"quiz gate"| quiz["/pr-quiz"]
+  openpr -.->|"offers"| selfrev["/self-review<br/>your PR, fixes on your yes"]
+  selfrev -->|"no-ask"| findings["pr-findings<br/>report only, any PR"]
+  openpr -.->|"quiz gate, before you mark ready"| quiz["/pr-quiz"]
   quiz --> ready["you mark ready"]
 
+  Q -->|"my PR is done"| ship["/ship-stack<br/>personal, not shipped"]
+  ship -->|"no-ask, per PR"| findings
+  ship -->|"quiz gate"| quiz
+  Q -->|"findings only, no comments"| findings
+
   Q -->|"review feedback landed"| addr["/address-review"]
+  addr -.->|"offers a re-run after fixes"| selfrev
   Q -->|"lost track, many PRs or sessions"| focus["/focus<br/>one board per topic"]
 
   Q -->|"reviewing someone else's PR"| prrev["/pr-review<br/>shows findings first"]
+  prrev -->|"all no-ask, if no findings yet"| findings
   prrev -->|"quiz gate, before an approve"| quizrev["/pr-quiz N review"]
   quizrev --> approve["you approve"]
 
@@ -105,8 +111,15 @@ Notes on the branches:
   not a skill. It also makes "what now?" / "what's next?" return the list of
   next steps instead of Claude starting on them. Without it, ask for a plan
   yourself.
+- **Hardening your own draft.** `open-pr` offers `self-review` once the draft
+  is up. It runs `pr-findings` on your PR, then offers to verify the
+  lower-confidence findings or to fix the shown ones on your branch (red
+  before, green after, ask before pushing), and to run again on the new
+  commits. After a round of reviewer fixes, `address-review` offers the same
+  re-run, so a fix that broke something shows up before the reviewer looks
+  again.
 - **Reviewing someone else's PR.** `pr-review` gets findings (through
-  `self-review`, which re-checks each one and scores its confidence), drafts
+  `pr-findings`, which re-checks each one and scores its confidence), drafts
   comments only from re-checked findings at confidence 80 or more, shows them,
   and posts only what you approve. It also shows what bots and reviewers
   already flagged (a SonarCloud gate that passed with new issues, CodeRabbit or
@@ -158,11 +171,12 @@ stateDiagram-v2
   Branch --> PreMortem : risky change, suggested by open-pr
   PreMortem --> Draft : open-pr links the report
   Draft --> SelfReview : self-review
-  SelfReview --> Draft : fix
-  SelfReview --> Quiz : pr-quiz
+  SelfReview --> Draft : fix on your yes, then offers a re-run
+  SelfReview --> Quiz : pr-quiz gate before ready (open-pr, ship-stack rule)
   Quiz --> Ready : YOU mark ready
   Ready --> Feedback : reviewers comment
   Feedback --> Ready : address-review, YOU approve the replies
+  Feedback --> SelfReview : re-run offered after fixes
   Ready --> Approved : reviewers approve
   Approved --> Merged : YOU merge, never a skill
   Merged --> Cleanup : ship-stack after merge, or wrap
@@ -182,7 +196,7 @@ stateDiagram-v2
   end note
 ```
 
-`sonar-gate` works the same way on a PR that is already ready for review. `ship-stack` also drives the Draft to Self-review step. `self-review` reviews drafts on purpose; it stops only on a closed or merged PR.
+`sonar-gate` works the same way on a PR that is already ready for review. `ship-stack` also drives the Draft to Self-review step, through `pr-findings`. `pr-findings` reviews drafts on purpose and stops only on a closed or merged PR; `self-review` also stops on a PR that is not yours (use `pr-review` or `pr-findings` there).
 
 The go-ahead points, and what holds each one:
 
@@ -233,6 +247,7 @@ flowchart LR
     pm["pre-mortem"]
     prrev["pr-review"]
     selfrev["self-review"]
+    findings["pr-findings"]
     addr["address-review"]
     qrule(["shared quiz rule<br/>before ready or approve"])
     quiz["pr-quiz"]
@@ -250,7 +265,7 @@ flowchart LR
   end
 
   ship --> openpr
-  ship --> selfrev
+  ship -->|"no-ask"| findings
   ship -.-> qrule
   ship -.->|"post-merge checks, ticket moves"| tracker
   wrap -.->|"hands off"| openpr
@@ -265,7 +280,10 @@ flowchart LR
   openpr -.-> qrule
   openpr -.->|"post-merge checks"| tracker
   pm -.->|"reads the jira epic"| tracker
-  prrev -->|"no findings yet"| selfrev
+  prrev -->|"no findings yet"| findings
+  selfrev -->|"no-ask"| findings
+  openpr -.->|"offers"| selfrev
+  addr -.->|"offers a re-run"| selfrev
   prrev -.-> qrule
   qrule -.->|"offers (soft) / requires pass (hard) / nothing (off)"| quiz
   quiz -->|"writes"| qlog
@@ -284,12 +302,12 @@ flowchart LR
 Solid arrows are calls the skill makes. Dashed arrows are offers, hand-offs,
 config, or a hook that sees the call. `ship-stack`, `open-pr` and `pr-review`
 reach `pr-quiz` through the same shared rule. `ship-stack` runs it after
-`self-review`, before it asks to mark the PR ready. `/tkrisztian95-skills-setup`
+`pr-findings`, before it asks to mark the PR ready. `/tkrisztian95-skills-setup`
 and `/ship-stack` set `disable-model-invocation`, so only you can start them.
 Every other skill can also start from its description, when what you say
 matches it.
 
-`self-review` also starts its own read-only agents, which are not skills and are
+`pr-findings` also starts its own read-only agents, which are not skills and are
 not drawn here: a skip check, one agent per review lens, and one checker agent
 per file that re-checks each blocking and should-fix finding. The whole run
 uses at most 10 lens and checker agents. Its report counts what it dropped,
@@ -314,12 +332,16 @@ The calls, with their source:
 | From | To | When | Source |
 | ---- | -- | ---- | ------ |
 | `ship-stack` | `open-pr` | screenshot upload and safe PR body edits | `skills/personal/ship-stack/SKILL.md`, "This skill reuses other skills" and step 2 |
-| `ship-stack` | `self-review` | before asking to mark ready | ship-stack step 3 |
+| `ship-stack` | `pr-findings` | before asking to mark ready, with `no-ask`; ship-stack asks the fix question itself | ship-stack step 3 |
 | `ship-stack`, `open-pr`, `pr-review` | `pr-quiz` | the shared quiz rule: offers in soft mode, requires a pass in hard mode, nothing when off | the `shared:pr-quiz-gate` block in each SKILL.md |
 | `ship-stack` | tracker | before merge: post-merge checks into the ticket, on your yes; after merge: ticket moves, on your yes | ship-stack step 3 and step 5 |
-| `pr-review` | `self-review` | when there are no findings yet | `pr-review` "Getting the findings" |
-| `self-review` | `pr-review` | only when you want findings posted | `self-review` guardrails |
-| `self-review` | built-in `/code-review` (external) | optional, for the generic correctness, edge-case and security pass; report-only, and its findings are re-checked like any lens's | `self-review` "Built-in `/code-review`" |
+| `pr-review` | `pr-findings` | when there are no findings yet | `pr-review` "Getting the findings" |
+| `self-review` | `pr-findings` | every run, with `no-ask` | `self-review` step 2 |
+| `open-pr` | `self-review` | offers it once the draft is up | `open-pr` "After opening" |
+| `address-review` | `self-review` | offers a re-run after a round that pushed fixes, on your own PR | `address-review` "8. Report" |
+| `self-review` | `second-opinion` | recommends it from the third run, or when findings keep coming back | `self-review` step 3 |
+| `pr-findings` | `pr-review` | only when you want findings posted | `pr-findings` guardrails |
+| `pr-findings` | built-in `/code-review` (external) | optional, for the generic correctness, edge-case and security pass; report-only, and its findings are re-checked like any lens's | `pr-findings` "Built-in `/code-review`" |
 | `open-pr` | `pre-mortem` | suggested for a risky change | `open-pr` "Monitoring and alerts" |
 | `open-pr` | tracker | post-merge checks go to the configured tracker, GitHub issues by default | `open-pr` "Post-merge checks get tracked" |
 | `ci-triage` | `open-pr` | after your OK, for a confirmed fix: the triage report is the PR's summary, and `open-pr` pushes the branch and writes the rest of the body; `gh pr create --draft` when `open-pr` is not installed | `ci-triage` section 7 |
@@ -365,7 +387,8 @@ review-reply gate is part of the skill, so it works for both installs.
 | "create a Linear issue for this", "move ENG-12 to In Progress" | `linear` | a second copy of an existing issue, an unstructured body, invented labels or statuses, a guessed team, labels dropped on update | the Linear MCP server; `.claude/linear.md` |
 | "quiz me on this PR" | `pr-quiz` | marking ready or approving without understanding the change | `~/.claude/pr-quiz.json`, `<repo>/.claude/pr-quiz.json`, `PR_QUIZ_MODE`; `SESSION_RETRO_DIR` moves the log |
 | "review this PR" | `pr-review` | posting before you see it, comments without attribution, comments drafted from unchecked findings, threads nobody follows | none; needs `gh` |
-| "self review", "review my PR but don't comment", "/self-review 123 all" | `self-review` | asking humans to review an unreviewed PR, false positives that a second agent would refute, a PR that claims it works but never shows it (no test on head, no screenshots of a changed UI) | none; needs `gh`. `all` adds findings at confidence 50–79 |
+| "self review", "harden my draft", "/self-review 123 all" | `self-review` | asking humans to review an unreviewed PR, findings left unfixed, fixes that break something else | none; needs `gh`. `all` adds findings at confidence 50–79 |
+| "review PR 123 but don't comment", "findings only", "/pr-findings 123 all" | `pr-findings` | false positives that a second agent would refute, a PR that claims it works but never shows it (no test on head, no screenshots of a changed UI), a review that posts | none; needs `gh`. `all` adds findings at confidence 50–79 |
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
 | "/focus", "what am I working on", "I lost track" | `focus` | losing the thread across sessions, repos and PRs; drifting off-topic in one session; follow-ups that branch off and get forgotten | `~/.claude/focus/config.json` (buckets by folder, hint level), or `CLAUDE_FOCUS_DIR`; `TKRISZTIAN95_FOCUS=1` for the hooks |
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks, sessions left waiting on you | none |

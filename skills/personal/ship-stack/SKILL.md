@@ -5,7 +5,8 @@ description: >-
   then from "merged" to "cleaned up". Rebases stacked branches in order (never
   merges the base in), waits for CI and reports failures with the log tail,
   fills a before/after screenshot table for UI changes (via open-pr), runs
-  self-review, tracks test-plan items that can only be checked after merge
+  self-review (through `pr-findings`), tracks test-plan items that can only
+  be checked after merge
   (in the originating ticket, or a new issue when there is none), then marks ready and requests reviewers from a per-repo
   config or CODEOWNERS, refreshes an optional status page for the stack, and
   after merge pulls main, retargets or rebases the next PR, removes merged
@@ -28,7 +29,8 @@ This skill reuses other skills instead of repeating them:
 
 - **`open-pr`**: screenshot capture and the safe way to edit a PR body.
 - **`github-image-upload`**: uploading a screenshot through the PR's comment box.
-- **`self-review`**: the findings shown before a PR is marked ready.
+- **`pr-findings`**: the findings shown before a PR is marked ready (the
+  engine behind `self-review`, run report-only with `no-ask`).
 - **`jira`**, a Linear MCP server, or `gh issue`: ticket moves after merge.
 
 If a skill is not installed, do that step by hand with the same rules, or skip
@@ -269,11 +271,17 @@ Write temporary body files to the session scratchpad, not to the repo.
 
 ## Step 3: Ready for review
 
-1. **Self-review.** Run `self-review` on each PR, bottom first. Show the merged
-   findings. If there are blocking findings, stop and ask whether to fix them
-   first. That includes a Blocking finding named in the report's "Not shown"
-   line: a low confidence score does not clear it. Self-review never posts,
-   and neither does this step.
+1. **Self-review.** Run `pr-findings <pr> no-ask` on each PR, bottom first
+   (the report-only engine behind `self-review`; this step asks one question
+   for the whole stack instead of one per PR). Show the merged findings.
+   Ask that one question whenever there is anything to decide: shown
+   findings, or lower-confidence ones (`pr-findings`
+   `references/verification.md`, "Second pass"). Offer: fix, verify the
+   lower-confidence ones first, or go on. Blocking findings make it a stop,
+   including one named in the report's "Not shown" line: a low confidence
+   score does not clear it. Fixes follow `self-review` step 4: on the
+   reviewed head only, red before green, ask before pushing. `pr-findings`
+   never posts, and neither does this step.
 2. **Track post-merge checks.** Read each PR's `## Test plan`. For every
    unticked item that can only be verified after merge or deploy and has no
    tracking link (`#N`, a tracker key or a URL on the line), place it per the

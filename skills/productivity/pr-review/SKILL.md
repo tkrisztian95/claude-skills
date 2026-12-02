@@ -4,11 +4,12 @@ description: >-
   How to leave review comments on a pull request and follow through after.
   Covers attribution on comments posted under the user's account, tracking the
   threads you open until merge, watching for replies and follow-up commits, and
-  handling unchecked tasks in the PR description. Use whenever you review a PR,
-  post a review or review-thread comment, reply to a PR comment, or the user
+  handling unchecked tasks in the PR description. For someone else's PR; for
+  your own use `self-review`. Use whenever you review a PR, post a review or
+  review-thread comment, reply to a PR comment, or the user
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
-  findings, it invokes `self-review` to generate them (parallel read-only lens
+  findings, it invokes `pr-findings` to generate them (parallel read-only lens
   agents, including spec compliance, a proof lens with before/after
   screenshots for UI changes, diagrams for database and data-flow changes,
   and UI input validation, then a checker that scores each finding's
@@ -27,8 +28,17 @@ description: >-
 
 This skill covers *getting the findings, leaving the review comments, and
 following through after*. If you already have findings — from your own read,
-`/code-review`, `self-review`, or another reviewer skill — skip straight to the
+`/code-review`, `pr-findings`, or another reviewer skill — skip straight to the
 approval gate, then posting and tracking.
+
+This skill is for **someone else's** PR — one you were asked to review. When
+the PR is the user's own (its author equals `gh api user -q .login`), say so
+in one line, point to the right skill and stop: `self-review` hardens their
+own PR and fixes on their branch, and `address-review` handles reviewer
+feedback that landed on it. One exception: when the user explicitly asks to **post**
+findings on their own PR (for example after a `self-review`), go on here, with
+`COMMENT` as the only review event. GitHub doesn't let an author approve or
+request changes on their own PR.
 
 Four guardrails apply whenever you post on a PR:
 
@@ -63,17 +73,21 @@ Four guardrails apply whenever you post on a PR:
 
 ## Getting the findings
 
-If you don't have findings yet, invoke the `self-review` skill (Skill tool) on
+`pr-findings` must be installed next to this skill (plugin install, or
+`link-skills.sh --all`). If the Skill tool cannot find it, stop and say so in
+one line: "pr-review needs the `pr-findings` skill; install it alongside."
+
+If you don't have findings yet, invoke the `pr-findings` skill (Skill tool) on
 the PR to produce them, **always with the `all` and `no-ask` arguments**
 (`<pr> all no-ask`), so you get every finding at 50 or more, apply the
 threshold yourself, and ask the "verify or go on" question at your own gate. It is the single home of the finding engine: triage, the
 parallel read-only lens agents (spec compliance, diagrams, input validation and
 the rest), skills per lens, the merge, and the re-check by a separate checker
 agent. Don't re-run the fan-out yourself. Take its findings, including any draft
-diagrams, to the approval gate below. `self-review` stops at a chat report; this
+diagrams, to the approval gate below. `pr-findings` stops at a chat report; this
 skill goes on to post (after approval) and track.
 
-Each `self-review` finding is one report line holding a seven-field row:
+Each `pr-findings` finding is one report line holding a seven-field row:
 `severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
 `confidence` is an integer 0–100, `verdict` is `CONFIRMED`, `UNSURE`,
 `UNCHECKED`, or `PROVEN` after the verifier round (refuted findings are already
@@ -84,7 +98,7 @@ from those fields:
 - **Draft a comment** only for a finding with confidence **80 or more** (or the
   threshold the user chose, such as "include 50 and up") and verdict
   `CONFIRMED`, `PROVEN` or `UNSURE`. For a `PROVEN` finding, put the probe in
-  the comment: it is the failing test the author can add. A threshold below 50 is not available: `self-review`
+  the comment: it is the failing test the author can add. A threshold below 50 is not available: `pr-findings`
   names those findings only by `file:line`, in its "Not shown" line. If the
   user wants one of them, re-check it first.
 - **Hidden Blocking findings.** The "Not shown" line names every Blocking
@@ -107,10 +121,10 @@ from those fields:
   `config.js` are worth fixing first"), with no list and no checkboxes.
 
 Findings from another source (your own read, `/code-review`, another reviewer)
-have no `self-review` re-check. Treat them as `UNCHECKED`: show them, and draft
-a comment only for those the user picks. Or hand them to `self-review` first.
+have no `pr-findings` re-check. Treat them as `UNCHECKED`: show them, and draft
+a comment only for those the user picks. Or hand them to `pr-findings` first.
 Either way, still read what is already on the PR: follow
-`../self-review/references/pr-signals.md` (relative to this skill's directory),
+`../pr-findings/references/pr-signals.md` (relative to this skill's directory),
 so the gate shows the bot findings and you don't duplicate them.
 
 ## Approval gate — show findings before posting
@@ -144,6 +158,8 @@ Then show:
 - what is already on the PR, from the report's "Already on the PR" section:
   each quality gate's result and counts, and every open bot or human signal,
   so the user sees a gate that passed with open issues;
+- on an approval after fixes, the author's summary comment(s) you will 👍
+  (see "Approving after fixes");
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
   why. Never approve or request changes on your own; propose it and let the user
   choose. Don't propose `APPROVE` when the impact is `high` or `critical` and a
@@ -158,13 +174,13 @@ Then show:
 report has lower-confidence findings (every Blocking finding under 80, Should
 fix findings at 50–79, Blocking and Should fix findings left unchecked, and
 `UNSURE` ones; the full list is in
-`../self-review/references/verification.md`, "Second pass"), ask about them
+`../pr-findings/references/verification.md`, "Second pass"), ask about them
 **in the same question** as the findings and the event. Use AskUserQuestion
 when it is available; in a background job, ask in plain text and end the turn.
 Offer two ways:
 
 - **Verify first.** Run the verifier round from
-  `../self-review/references/verification.md`, "Second pass": up to 4 agents,
+  `../pr-findings/references/verification.md`, "Second pass": up to 4 agents,
   one per file, each running a probe (a failing test, a script or a command) in
   a throwaway worktree at the head and the base. State the cost in the option
   (findings, files, agents, models). This runs the PR author's code on the
@@ -189,6 +205,15 @@ the user approves, with their edits applied. If they approve only some findings,
 post only those; never add new findings at posting time without showing them
 first. The same gate applies to any later comment on the PR: a follow-up reply,
 a re-review, or an approval after fixes.
+
+**Post the comments before the quiz.** When the approved batch has a summary
+comment or inline comments and an `APPROVE`, and the quiz rule below applies,
+post the comments first, as a `COMMENT` review (`gh api -X POST
+repos/<owner>/<repo>/pulls/<num>/reviews -f event=COMMENT` with the body and
+inline comments the user approved). Then run the quiz, then submit the
+`APPROVE` on its own with a one-line body. So the feedback reaches the author
+even when the quiz takes a while or the user stops at it. If the quiz is not
+passed, the comments stay posted and the approval waits; say so in one line.
 
 Before you post an `APPROVE`, check that the user understands the change:
 
@@ -223,6 +248,10 @@ not summarize one away.
 Only after the approval gate above. Write findings as review-thread comments anchored to the relevant lines where you
 can; use a top-level comment for the summary. Keep each comment to its point.
 
+Start the summary with the review itself (the overall verdict, then the
+points). No opening line such as "Reviewed with Claude Code": the footer
+already carries the attribution.
+
 - **Diagram requests** are about the PR description, not a line of code. Put them
   in the top-level summary comment under a short "Diagrams" heading. Say which
   diagram is missing and why the change needs it (e.g. "adds `orders.status` and
@@ -248,6 +277,49 @@ the substantive point it made. An in-conversation list is enough; persist to
 memory only if the session spans a long gap. This list is what lets you answer
 "what's happening on PR #N?" in one shot later without re-reading the diff.
 
+### Approving after fixes: 👍 the author's summary
+
+When the author fixed what you raised and left a comment that thanks you or
+sums up what they fixed, add a 👍 reaction to that comment when you approve.
+It is the marker that the comment was read; the approval says the rest, so
+don't also post a "thanks" reply unless the user asks for one.
+
+1. **Find the comment.** Look at comments by the PR author (not bots) posted
+   after the user's last review: top-level comments
+   (`gh api --paginate repos/<owner>/<repo>/issues/<num>/comments`), review bodies
+   (`gh api --paginate repos/<owner>/<repo>/pulls/<num>/reviews`) and replies in the
+   threads the user opened (`gh api --paginate repos/<owner>/<repo>/pulls/<num>/comments`).
+   Pick the one that thanks or summarizes the fixes; if there are several such
+   summaries, each gets one. A plain "Fixed in `<sha>`" thread reply is not a
+   summary: leave it unless the user asks.
+2. **Show it at the gate.** Next to the `APPROVE` event, list each comment
+   you will react to (author, first line, link) as "👍 on: …". The user's
+   go-ahead for the approval covers these reactions; if they drop one, skip
+   it. Nothing is reacted to before that go-ahead.
+3. **Skip if already there.** Check the comment's reactions first, e.g.
+   `gh api --paginate repos/<owner>/<repo>/issues/comments/<id>/reactions
+   --jq '.[] | select(.content=="+1" and .user.login=="<me>")'`
+   (`pulls/comments/<id>` for a thread reply; `<me>` from
+   `gh api user -q .login`). A review body has no REST reactions list; skip
+   the check for it. If the user already left 👍, add nothing.
+4. **Approve, then react.** Post the approval first, so the author never sees
+   a 👍 without it. Then react, with the endpoint for the comment's kind:
+
+   ```bash
+   # top-level PR comment
+   gh api -X POST repos/<owner>/<repo>/issues/comments/<id>/reactions -f content=+1
+   # reply in a review thread
+   gh api -X POST repos/<owner>/<repo>/pulls/comments/<id>/reactions -f content=+1
+   # review body (GraphQL; <node_id> from the reviews list)
+   gh api graphql -f query='mutation($id:ID!){addReaction(input:{subjectId:$id,content:THUMBS_UP}){reaction{content}}}' -f id=<node_id>
+   ```
+
+   Report both in one line: "Approved; 👍 on <author>'s summary (<link>)."
+
+If the author's summary claims a fix that the new commits don't show (see
+"Following through", step 2), say so at the gate instead of reacting: a 👍
+reads as "agreed", not only "read".
+
 ## Following through until merge
 
 A review isn't done when you post it. Track the PR until it merges:
@@ -259,7 +331,7 @@ A review isn't done when you post it. Track the PR until it merges:
    to be asked.
 
    Re-read the bots too, on the current head commit (same commands as
-   `../self-review/references/pr-signals.md`). SonarCloud edits its one comment
+   `../pr-findings/references/pr-signals.md`). SonarCloud edits its one comment
    in place on each analysis, so compare its `updated_at` and the Sonar check
    run's commit, not the comment count. Report what changed: "Sonar: 2 new
    issues before, 0 now", a new CodeRabbit or Copilot review, a thread that

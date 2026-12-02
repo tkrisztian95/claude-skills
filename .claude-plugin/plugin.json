@@ -1,6 +1,6 @@
 {
   "name": "tkrisztian95-skills",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Agent skills for daily engineering and review work: opening and reviewing PRs, addressing review feedback, Sonar fixes, CI triage, Jira and Linear, starting a project (charter, ADRs, agent guidance), pre-mortems, second opinions, and server audits.",
   "author": {
     "name": "Krisztian Toth",
@@ -24,6 +24,7 @@
     "./skills/productivity/github-image-upload",
     "./skills/productivity/jira",
     "./skills/productivity/linear",
+    "./skills/productivity/pr-findings",
     "./skills/productivity/pr-quiz",
     "./skills/productivity/pr-review",
     "./skills/productivity/recap",

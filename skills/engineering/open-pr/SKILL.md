@@ -18,7 +18,8 @@ description: >-
   `github-image-upload`). Lays out screenshots and diagrams side by side in
   tables (before/after screenshots in one row, variants as columns, related
   diagrams as columns named by the part they show, extra diagrams collapsed)
-  so the body stays short.
+  so the body stays short. After opening, offers `self-review` on the draft
+  and suggests a `/rename` when the session name no longer fits the PR.
 ---
 
 # Open a Pull Request
@@ -432,8 +433,9 @@ Or `--body "$(cat <<'EOF' … EOF)"`. Add `--web` to open it in the browser for
 final review.
 
 Return the PR URL and say it is a draft, with the command to mark it ready:
-`gh pr ready <n>`. If `pr-quiz` is installed, offer `/pr-quiz <n>` before the
-user marks it ready (rule in "After opening"). Then write the approved ticket edits or issues and link them (see
+`gh pr ready <n>`. If `pr-quiz` is installed, remind the user to run
+`/pr-quiz <n>` before they mark it ready (a statement, not a question; the
+rule in "After opening" applies when they mark it ready). Then write the approved ticket edits or issues and link them (see
 "Post-merge checks get tracked").
 
 ## Adding a screenshot through the browser
@@ -493,6 +495,30 @@ is author-added, leave it.
 
 ## After opening
 
+- **Close the report in this order:** the PR URL and `gh pr ready <n>` (with
+  the pr-quiz reminder, when the quiz rule applies, as a statement), then the
+  rename line below if there is one, then one question: the self-review offer.
+  Never end with two questions.
+- **Suggest a session name that fits the PR.** A session named after its PR
+  is easy to find later in `claude --resume`, `/recap` and the session list.
+  Take the name the user set from the conversation (a harness note such as
+  `The user named this session "<name>"`), or else from the transcript (an
+  automatic `aiTitle` does not count):
+
+  ```bash
+  [ -n "$CLAUDE_CODE_SESSION_ID" ] && find ~/.claude/projects -name "$CLAUDE_CODE_SESSION_ID.jsonl" -exec jq -r 'select(.type=="custom-title") | .customTitle' {} + 2>/dev/null | tail -1
+  ```
+
+  Suggest a rename when there is no name the user set, or when the name no
+  longer describes this PR (the topic moved on since it was set). Leave it
+  when the name fits. Claude cannot rename a session: write one line the user
+  can copy, e.g. "Rename this session? `/rename <Project> - <topic>`". Build
+  the name from the PR title, and follow the pattern of the user's other names
+  when there is one. Suggest it once per PR; don't repeat it when ignored.
+- **Offer a self-review** as the closing question: "Draft is up. Run
+  `self-review` on it now?" (it hardens the PR before a human sees it). Only
+  offer: a self-review starts up to 10 agents, so wait for the user's yes.
+  Skip it when `self-review` or `pr-findings` is not installed.
 <!-- shared:never-merge -->
 - **Never merge without explicit approval.** Merging is always a manual,
   user-approved action. Opening, reviewing, or fixing a PR never implies
@@ -529,5 +555,6 @@ not summarize one away.
 - **Branch falls behind the base** while the PR is open: rebase it, as in
   "Before opening". Never merge the base into it, and push only with a
   confirmed `--force-with-lease`.
-- For reviewing the PR and following up on comments, that's the `pr-review`
-  skill's job.
+- For hardening your own PR, that's `self-review`. For feedback reviewers
+  leave on it, that's `address-review`. For reviewing someone else's PR,
+  that's `pr-review`.
