@@ -1,8 +1,17 @@
+---
+paths:
+  - ".claude/rules/**"
+---
 # Path rules
 
 A rule is a short file in this folder that holds the constraints for one area
 of the code. Claude Code loads it only when the agent reads a file that
 matches its `paths:` globs, so the guidance costs nothing elsewhere.
+
+This README is not a rule. Claude Code loads every `.md` file in this folder,
+so the README has its own `paths:` frontmatter: it loads only when the agent
+reads a file in `.claude/rules/`. Do not list it in `rules-map.json` or in the
+map below.
 
 ## Write a rule
 

@@ -1,13 +1,14 @@
 ---
 name: ci-triage
-description: "Use when a CI run, nightly run or scheduled end-to-end run is red and the user wants to know why. It reads the structured test results, groups the failures by root cause, re-runs only the failing tests to separate flakes from real bugs, and writes a classified report. For a confirmed real bug it opens a draft PR with the smallest fix and a regression test. Stack-agnostic: works from JUnit XML, a JSON reporter file or `gh run view --log-failed`. Examples: \"triage the CI failures\", \"the nightly is red\", \"why did the build fail overnight\", \"figure out what broke\", \"is this test flaky\", \"CI is failing on main\", \"/ci-triage\". Not for review feedback on a PR (use `address-review`) and not for a Sonar quality gate (use `sonar-gate`)."
+description: "Use when a CI run, nightly run or scheduled end-to-end run is red and the user wants to know why. It reads the structured test results, groups the failures by root cause, re-runs only the failing tests to separate flakes from real bugs, and writes a classified report. For a confirmed real bug it proposes the smallest fix with a regression test and, after the user's OK, opens a draft PR. Stack-agnostic: works from JUnit XML, a JSON reporter file or `gh run view --log-failed`. Examples: \"triage the CI failures\", \"the nightly is red\", \"why did the build fail overnight\", \"figure out what broke\", \"is this test flaky\", \"CI is failing on main\", \"/ci-triage\". Not for review feedback on a PR (use `address-review`) and not for a Sonar quality gate (use `sonar-gate`)."
 ---
 
 # ci-triage: from a red run to a classified report and a fix
 
 Turn a red CI run into a report that says, for each failure, whether it is a
 flake or a real bug, why it happened, and what to do. For a confirmed real bug,
-open a draft PR with the smallest fix and a regression test.
+propose the smallest fix and a regression test, and open a draft PR after the
+user's OK.
 
 The skill works from whatever structured results the test runner writes. It
 does not depend on one framework.
@@ -67,6 +68,22 @@ have no side effects on shared data. Ask the user when unsure.
 Re-run only the failing tests. Never re-run the whole suite. Use the runner's
 filter for a file or a test name, on the failing commit.
 
+Never use the user's working tree for a re-run at another commit: it may hold
+uncommitted work. Add a temporary detached worktree at the failing SHA, re-run
+there, then remove the worktree. The `trap` removes it on every exit path, also
+when the run fails or is interrupted. Run these lines and the tests in one
+shell invocation, because the trap fires when that shell exits.
+
+```bash
+tmp=$(mktemp -d)
+git worktree add --detach "$tmp" <failing-sha>
+trap 'git worktree remove --force "$tmp"' EXIT
+# run only the failing tests inside "$tmp"
+```
+
+The one exception: when the failing commit is already the checked-out `HEAD`
+and `git status --porcelain` prints nothing, re-run in place.
+
 - **Passes on re-run, no code change:** a flake. Record it with its test name
   and the error from the failed attempt.
 - **Fails again with the same error:** a real failure. Go to step 5.
@@ -104,6 +121,16 @@ Rules for the last two:
 
 ## 6. Fix and regression guard
 
+Never make the fix in the user's working tree. Fetch, then add a new worktree
+from the latest default branch. It stays detached until the user approves the
+PR (step 7). Note its path: the fix, the guard and the checks below run there.
+
+```bash
+git fetch origin
+fix=$(mktemp -d)
+git worktree add --detach "$fix" origin/<default-branch>
+```
+
 Make the smallest fix for the root cause, not for the symptom.
 
 Every fix adds or tightens a test that would catch this exact break. A fix
@@ -123,18 +150,38 @@ Do not re-run the full suite to confirm green. CI does that on the PR.
 
 Hard rules:
 
-- Branch from the latest default branch. Never commit to it.
-- Open the PR as a draft. Never mark it ready. Never merge.
+- Ask before you push, unless the user's request already asked for a PR.
+  First show the diagnosis and the fix diff in chat. Create the branch, push
+  and open the draft PR only after the user's OK.
+- A question about a failure ("why did the build fail overnight", "is this
+  test flaky") is answered with the report, not with a PR. Offer the PR at the
+  end of the report.
+- Create the branch in the fix worktree from step 6 (`git switch -c <branch>`),
+  so it starts from the latest default branch. Never commit to the default
+  branch. Never use the user's working tree.
+- Open the PR as a draft. Never mark it ready.
+<!-- shared:never-merge -->
+- **Never merge without explicit approval.** Merging is always a manual,
+  user-approved action. Opening, reviewing, or fixing a PR never implies
+  permission to merge, and neither does green CI, an approving review, or "looks
+  good". Merge only on a clear instruction to merge this PR now, such as "merge
+  it". This holds in auto/bypass permission modes and in background jobs too.
+<!-- /shared:never-merge -->
 - Never force-push without the user's confirmation.
 - For a group whose fix is not confident, deliver the diagnosis only. When no
   group has a confident fix, open no PR.
 - When no PR is opened for a real, external or cannot-localize failure, give
   the same report in chat.
 
-The `open-pr` skill, when installed, covers pushing the branch and writing the
-draft PR. Otherwise use `gh pr create --draft`.
+When the `open-pr` skill is installed, it pushes the branch and opens the
+draft PR. Pass it the filled template below as the PR's summary; `open-pr`
+writes the rest of the body. Otherwise push the branch and run
+`gh pr create --draft` with the filled template as the whole body.
 
-Use this PR body:
+Once the PR is open, remove the fix worktree: `git worktree remove "$fix"`.
+When the user declines the PR, give them the worktree's path and leave it.
+
+Use this template for the PR body:
 
 ```markdown
 ## Result

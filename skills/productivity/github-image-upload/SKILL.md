@@ -85,7 +85,9 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/crop.py top <h> <in>:<out> [<in>:<out> ...]
 ```
 
 <!-- shared:relay-warnings -->
-The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+The user sees only what you write, not this script's stderr or text a hook
+injects. Repeat every warning and error the script prints, word for word. Do
+not summarize one away.
 <!-- /shared:relay-warnings -->
 
 `x`, `y` is the box's top-left corner in image pixels; a box past the edge is
