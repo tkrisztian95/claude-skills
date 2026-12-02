@@ -521,5 +521,131 @@ class Cli(unittest.TestCase):
         self.assertEqual(res["error"], "no_repo")
 
 
+def draft(categories=("behaviour", "scope-risk", "decisions", "verification")):
+    return {"slots": [{"category": c, "where": f"src/app.py › handler_{i}()",
+                       "truth": {"text": f"truth {i}", "evidence": f"src/app.py:{i}"},
+                       "lie": {"text": f"lie {i}", "evidence": f"src/app.py:{i + 10}",
+                               "actual": f"actual {i}"}}
+                      for i, c in enumerate(categories)]}
+
+
+class Sealed(unittest.TestCase):
+    """seal / check / reveal keep the lie's position out of the asking agent's output."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = os.path.realpath(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *args):
+        p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True)
+        return p.returncode, json.loads(p.stdout), p.stdout
+
+    def seal(self, rnd="1", d=None):
+        with open(os.path.join(self.work, f"round-{rnd}.draft.json"), "w") as fh:
+            json.dump(draft() if d is None else d, fh)
+        return self.run_cli("seal", "--work", self.work, "--round", rnd)
+
+    def key(self, rnd="1"):
+        with open(os.path.join(self.work, f"round-{rnd}.key.json")) as fh:
+            return json.load(fh)
+
+    def verdict(self, lines, rnd="1"):
+        with open(os.path.join(self.work, f"round-{rnd}.verdict.txt"), "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+    def honest_verdict(self, rnd="1"):
+        lie = self.key(rnd)["lie"]
+        self.verdict([f"{lab}: {'false' if lab == lie else 'true'} — src/app.py:1 — reason"
+                      for lab in "ABCD"], rnd)
+
+    def test_seal_output_never_says_which_statement_is_the_lie(self):
+        code, res, raw = self.seal()
+        self.assertEqual(code, 0)
+        self.assertEqual([s["label"] for s in res["statements"]], list("ABCD"))
+        self.assertEqual(set(res["statements"][0]), {"label", "category", "text", "where"})
+        self.assertEqual(res["statements"][2]["where"], "src/app.py › handler_2()")
+        for word in ('"lie"', '"true"', "evidence", "actual"):
+            self.assertNotIn(word, raw)
+
+    def test_seal_puts_the_lie_text_in_the_drawn_slot_and_truths_elsewhere(self):
+        _, res, _ = self.seal()
+        lie = "ABCD".index(self.key()["lie"])
+        for i, st in enumerate(res["statements"]):
+            self.assertEqual(st["text"], f"{'lie' if i == lie else 'truth'} {i}")
+
+    def test_key_file_is_private(self):
+        self.seal()
+        mode = os.stat(os.path.join(self.work, "round-1.key.json")).st_mode & 0o777
+        self.assertEqual(mode, 0o600)
+
+    def test_every_position_gets_drawn(self):
+        seen = set()
+        for i in range(60):
+            self.seal(rnd=str(i))
+            seen.add(self.key(str(i))["lie"])
+        self.assertEqual(seen, set("ABCD"))
+
+    def test_bad_drafts_are_rejected(self):
+        self.assertEqual(self.seal(d={"slots": draft()["slots"][:3]})[1]["error"], "bad_draft")
+        d = draft()
+        d["slots"][1]["category"] = "style"
+        self.assertEqual(self.seal(d=d)[1]["error"], "bad_draft")
+        d = draft()
+        d["slots"][0]["where"] = "  "
+        self.assertEqual(self.seal(d=d)[1]["error"], "bad_draft")
+        d = draft()
+        del d["slots"][2]["lie"]["actual"]
+        self.assertEqual(self.seal(d=d)[1]["error"], "bad_draft")
+        d = draft()
+        d["slots"][3]["lie"]["text"] = d["slots"][3]["truth"]["text"]
+        self.assertEqual(self.seal(d=d)[1]["error"], "bad_draft")
+        self.assertEqual(self.run_cli("seal", "--work", self.work, "--round", "../x")[1]["error"], "bad_args")
+
+    def test_check_matches_an_agreeing_verifier_and_prints_no_labels(self):
+        self.seal()
+        self.honest_verdict()
+        code, res, _ = self.run_cli("check", "--work", self.work, "--round", "1")
+        self.assertEqual((code, res), (0, {"round": "1", "match": True}))
+
+    def test_check_reports_disagreements(self):
+        self.seal()
+        self.verdict([f"{lab}: true — x — y" for lab in "ABCD"])  # finds no lie
+        _, res, _ = self.run_cli("check", "--work", self.work, "--round", "1")
+        self.assertFalse(res["match"])
+        self.assertEqual([d["label"] for d in res["disagree"]], [self.key()["lie"]])
+
+    def test_check_accepts_markdown_decoration_and_needs_all_four(self):
+        self.seal()
+        lie = self.key()["lie"]
+        self.verdict([f"- **{lab}**: {'FALSE' if lab == lie else 'True'} — x" for lab in "ABCD"])
+        self.assertTrue(self.run_cli("check", "--work", self.work, "--round", "1")[1]["match"])
+        self.verdict(["A: true — x"])
+        self.assertEqual(self.run_cli("check", "--work", self.work, "--round", "1")[1]["error"], "bad_verdict")
+
+    def test_reseal_drops_the_old_verdict(self):
+        self.seal()
+        self.honest_verdict()
+        self.seal()
+        self.assertEqual(self.run_cli("check", "--work", self.work, "--round", "1")[1]["error"], "no_verdict")
+
+    def test_reveal_right_and_wrong_pick(self):
+        self.seal(d=draft(("decisions",) * 4))
+        lie = self.key()["lie"]
+        _, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "1", "--pick", lie.lower())
+        self.assertTrue(res["correct"])
+        self.assertNotIn("missed_category", res)
+        self.assertEqual(sum(not s["true"] for s in res["statements"]), 1)
+        wrong = next(lab for lab in "ABCD" if lab != lie)
+        _, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "1", "--pick", wrong)
+        self.assertEqual((res["correct"], res["lie"], res["missed_category"]), (False, lie, "decisions"))
+
+    def test_reveal_before_seal_is_an_error(self):
+        code, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "9", "--pick", "A")
+        self.assertEqual((code, res["error"]), (1, "not_sealed"))
+
+
 if __name__ == "__main__":
     unittest.main()

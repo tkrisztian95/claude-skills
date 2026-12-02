@@ -9,6 +9,22 @@ Used by the pr-quiz skill and by the pr-quiz gate hook. Standard library only.
                     --result pass|fail|skip [--rounds N] [--missed cat,cat]
                     [--answer-seconds S] [--kind author|review] [--reason TEXT] [--cwd DIR]
   pr_quiz.py config [--scope user|project] [--set-mode off|soft|hard] [--dry-run] [--cwd DIR]
+  pr_quiz.py seal   --work DIR --round ID [--draft FILE]
+  pr_quiz.py check  --work DIR --round ID
+  pr_quiz.py reveal --work DIR --round ID --pick A|B|C|D
+
+Sealed rounds keep the lie's position out of the asking agent's hands, so it
+cannot leak it in chat before the user picks. A drafter writes
+<work>/round-<id>.draft.json: {"slots": [4 x {"category", "where", "truth":
+{"text", "evidence"}, "lie": {"text", "evidence", "actual"}}]}, in label order
+A-D. "where" points the user to the place to read (a repo path and the
+enclosing function or module); truth and lie share it.
+`seal` draws the lie's slot with `secrets`, writes <work>/round-<id>.key.json
+(mode 600) and prints only the 4 statements. The verifier writes one
+"<label>: true|false ..." line per statement to <work>/round-<id>.verdict.txt;
+`check` compares it with the key and prints only "match" (plus the
+disagreeing labels on a mismatch, when the round is thrown away). `reveal`
+prints the key after the pick.
 
 Config (JSON), merged in this order, later overrides earlier key by key:
   1. built-in defaults
@@ -49,6 +65,7 @@ import fnmatch
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -430,6 +447,131 @@ def cmd_log(a):
     return {"logged": entry, "path": path}
 
 
+# --- sealed rounds ------------------------------------------------------------
+# The lie's position is drawn here and kept in a key file, so the agent that
+# asks the question never learns it and cannot let it slip in chat before the
+# user picks. `seal` prints only the 4 statements, `check` only whether the
+# verifier agreed, and `reveal` opens the key after the pick.
+
+LABELS = ("A", "B", "C", "D")
+ROUND_ID = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+VERDICT_LINE = re.compile(r"^[^A-Za-z]*([A-D])[^A-Za-z]*[:\-][^A-Za-z]*(true|false)\b", re.IGNORECASE)
+
+
+def round_paths(work, rnd):
+    if not ROUND_ID.match(rnd or ""):
+        raise Fail("bad_args", "--round must be 1-32 letters, digits, '-' or '_'")
+    if not os.path.isdir(work or ""):
+        raise Fail("bad_args", f"--work {work!r} is not a directory")
+    base = os.path.join(work, f"round-{rnd}")
+    return {"draft": base + ".draft.json", "key": base + ".key.json", "verdict": base + ".verdict.txt"}
+
+
+def read_draft(path):
+    try:
+        with open(path) as fh:
+            draft = json.load(fh)
+    except FileNotFoundError:
+        raise Fail("no_draft", f"no draft at {path}")
+    except json.JSONDecodeError as e:
+        raise Fail("bad_draft", f"{path} is not valid JSON: {e}")
+    slots = draft.get("slots") if isinstance(draft, dict) else None
+    if not isinstance(slots, list) or len(slots) != 4:
+        raise Fail("bad_draft", "the draft needs \"slots\": a list of exactly 4, in label order A-D")
+    for i, s in enumerate(slots):
+        where = f"slot {LABELS[i]}"
+        if not isinstance(s, dict) or s.get("category") not in CATEGORIES:
+            raise Fail("bad_draft", f"{where}: \"category\" must be one of {', '.join(CATEGORIES)}")
+        if not isinstance(s.get("where"), str) or not s["where"].strip():
+            raise Fail("bad_draft", f"{where}: \"where\" must point to the place to read: a repo path "
+                       "and the enclosing function, class, component or module, or a ticket / PR body section")
+        for side in ("truth", "lie"):
+            v = s.get(side)
+            if not isinstance(v, dict) or not str(v.get("text") or "").strip() \
+                    or not str(v.get("evidence") or "").strip():
+                raise Fail("bad_draft", f"{where}: \"{side}\" needs non-empty \"text\" and \"evidence\"")
+        if not str(s["lie"].get("actual") or "").strip():
+            raise Fail("bad_draft", f"{where}: \"lie\" needs \"actual\", what is really true")
+        if s["truth"]["text"].strip() == s["lie"]["text"].strip():
+            raise Fail("bad_draft", f"{where}: the truth and the lie are the same text")
+    return slots
+
+
+def write_private(path, obj):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(obj, fh, indent=1)
+        fh.write("\n")
+
+
+def read_key(paths):
+    try:
+        with open(paths["key"]) as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        raise Fail("not_sealed", f"no sealed round at {paths['key']}; run seal first")
+
+
+def cmd_seal(a):
+    paths = round_paths(a.work, a.round)
+    slots = read_draft(a.draft or paths["draft"])
+    lie = secrets.randbelow(4)
+    statements = []
+    for i, s in enumerate(slots):
+        side = "lie" if i == lie else "truth"
+        # "where" belongs to the slot, not to the truth or the lie, so showing it gives nothing away.
+        st = {"label": LABELS[i], "category": s["category"], "text": s[side]["text"].strip(),
+              "where": s["where"].strip(), "true": i != lie, "evidence": s[side]["evidence"].strip()}
+        if i == lie:
+            st["actual"] = s["lie"]["actual"].strip()
+        statements.append(st)
+    write_private(paths["key"], {"round": a.round, "lie": LABELS[lie], "statements": statements})
+    if os.path.exists(paths["verdict"]):
+        os.remove(paths["verdict"])  # a verdict on an earlier draw says nothing about this one
+    return {"round": a.round, "sealed": True, "verdict_file": paths["verdict"],
+            "statements": [{k: st[k] for k in ("label", "category", "text", "where")} for st in statements]}
+
+
+def cmd_check(a):
+    paths = round_paths(a.work, a.round)
+    key = read_key(paths)
+    try:
+        with open(paths["verdict"]) as fh:
+            lines = fh.read().splitlines()
+    except FileNotFoundError:
+        raise Fail("no_verdict", f"no verdict at {paths['verdict']}; the verifier writes it there")
+    verdicts = {}
+    for line in lines:
+        m = VERDICT_LINE.match(line)
+        if m:
+            verdicts.setdefault(m.group(1).upper(), (m.group(2).lower() == "true", line.strip()))
+    missing = [lab for lab in LABELS if lab not in verdicts]
+    if missing:
+        raise Fail("bad_verdict", f"no true/false verdict for {', '.join(missing)} in {paths['verdict']}; "
+                   "each line must start '<label>: true|false'")
+    disagree = [{"label": st["label"], "verifier_line": verdicts[st["label"]][1]}
+                for st in key["statements"] if verdicts[st["label"]][0] != st["true"]]
+    if not disagree:
+        return {"round": a.round, "match": True}
+    # A round that fails the check is thrown away and never asked, so naming the
+    # disagreeing labels gives nothing away. The key itself stays sealed.
+    return {"round": a.round, "match": False, "disagree": disagree}
+
+
+def cmd_reveal(a):
+    paths = round_paths(a.work, a.round)
+    key = read_key(paths)
+    pick = (a.pick or "").strip().upper()
+    if pick not in LABELS:
+        raise Fail("bad_args", "--pick must be one of A, B, C, D")
+    lie = next(st for st in key["statements"] if st["label"] == key["lie"])
+    res = {"round": a.round, "pick": pick, "lie": key["lie"], "correct": pick == key["lie"],
+           "statements": key["statements"]}
+    if pick != key["lie"]:
+        res["missed_category"] = lie["category"]
+    return res
+
+
 def cmd_config(a):
     cfg, sources, warnings = load_config(a.cwd)
     paths = {"user": user_config_path(), "project": project_config_path(a.cwd)}
@@ -497,13 +639,25 @@ def parser():
     c.add_argument("--set-mode", choices=MODES)
     c.add_argument("--dry-run", action="store_true", help="show before/after without writing")
     c.add_argument("--cwd")
+    se = sub.add_parser("seal", help="draw the lie's position for a drafted round and seal the key")
+    se.add_argument("--work", required=True, help="the quiz's private work directory")
+    se.add_argument("--round", required=True, help="round id, e.g. 1, 2, 1f (follow-up)")
+    se.add_argument("--draft", help="draft JSON (default: <work>/round-<id>.draft.json)")
+    ck = sub.add_parser("check", help="compare the verifier's verdict file with the sealed key")
+    ck.add_argument("--work", required=True)
+    ck.add_argument("--round", required=True)
+    rv = sub.add_parser("reveal", help="open the sealed key after the user's pick")
+    rv.add_argument("--work", required=True)
+    rv.add_argument("--round", required=True)
+    rv.add_argument("--pick", required=True)
     return ap
 
 
 def main(argv=None):
     try:
         a = parser().parse_args(argv)
-        res = {"mode": cmd_mode, "status": cmd_status, "log": cmd_log, "config": cmd_config}[a.cmd](a)
+        res = {"mode": cmd_mode, "status": cmd_status, "log": cmd_log, "config": cmd_config,
+               "seal": cmd_seal, "check": cmd_check, "reveal": cmd_reveal}[a.cmd](a)
     except Fail as e:
         out({"error": e.code, "message": e.message, **e.extra})
         return 1
