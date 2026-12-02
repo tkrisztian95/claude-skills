@@ -10,10 +10,13 @@ checks whether the PR carries evidence that someone ran the change and saw it
 work, and whether that evidence is real, current, and covers the change.
 
 The lens is read-only like every other lens. It does **not** run tests, start
-the app, or call the service. It reads what the PR shows and checks it against
-the diff, the checks on the head commit, and the code at `$head`. When it
-cannot verify a piece of proof from the repo and GitHub, it says "claimed, not
-verified" — it never upgrades a claim to a fact.
+the app, or call the service, with one exception: to find where a failing
+test comes from, it may run that one test on the merge-base in a temporary
+worktree (see "Failures: introduced or pre-existing?"). It reads what the PR
+shows and checks it against the diff, the checks on the head commit, and the
+code at `$head`. When it cannot verify a piece of proof from the repo and
+GitHub, it says "claimed, not verified" — it never upgrades a claim to a
+fact.
 
 ## 1. Collect the proof the PR offers
 
@@ -100,6 +103,62 @@ Proof is a claim too. Check each piece:
 - **A tick is not proof on its own.** A ticked test-plan item with no result,
   output, link or test behind it is "claimed, not verified".
 
+### Failures: introduced or pre-existing?
+
+When a test or check fails on `$head`, determine whether the failure also
+occurs on the merge-base:
+
+```bash
+mb=$(git merge-base $base $head)
+```
+
+1. **CI first.** Use the base branch's latest CI run when one exists
+   (`gh run list --branch <baseRefName> --limit 5`, then `gh run view <id>`).
+   A run on the merge-base commit itself is the best match
+   (`gh api repos/{owner}/{repo}/commits/$mb/check-runs`). Read whether the
+   same test or check failed there.
+2. **Otherwise run that one test.** Add a temporary detached worktree at the
+   merge-base, run only the failing test there, then remove the worktree.
+   Never use the user's working tree. The `trap` removes the worktree on every
+   exit path, also when the test run fails or is interrupted. Run these lines
+   and the test in one shell invocation, because the trap fires when that
+   shell exits.
+
+   ```bash
+   tmp=$(mktemp -d)
+   git worktree add --detach "$tmp" "$mb"
+   trap 'git worktree remove --force "$tmp"' EXIT
+   # run only the failing test inside "$tmp"
+   ```
+
+   Do not run a test that writes outside the temporary worktree: one that
+   uses a shared database, calls the network, or writes to a shared cache.
+   Then the origin is unknown.
+
+Both steps need a shell (`gh`, `git worktree`, the test runner). With no
+shell tool, the origin is unknown: say that no shell was available, and do
+not guess.
+
+Then classify the failure:
+
+- **Pre-existing**: it also occurs on the merge-base. Report it, list it
+  separately from the PR's findings, and suggest tracking it in a follow-up
+  (a ticket or a separate PR). It does not count against the PR: it does not
+  lower the `Proof:` status, and the orchestrator puts it in **Pre-existing
+  (propose a follow-up)**. Start its problem with `pre-existing:` and name the
+  source (the base CI run URL, or "ran on merge-base <short-sha>").
+- **Introduced**: it occurs only on `$head`. A test that does not exist on the
+  merge-base is introduced too. Report it as a finding of this PR. When the
+  failure is not deterministic (it passed on an earlier run of `$head`, or the
+  test depends on timing or order), note that a single green run on the
+  merge-base may hide a flaky test. The classification stays introduced.
+- **Origin unknown**: neither source can answer. Examples: no base CI run and
+  the test cannot run in the worktree (missing services, secrets or
+  dependencies), the test writes outside the worktree, or there is no shell.
+  Start its problem with `origin unknown:`, then say why and what you tried.
+  Do not guess. Report it with the PR's findings, because unknown scope counts
+  as introduced. The report row keeps the `origin unknown:` prefix.
+
 ## 4. Findings
 
 Return findings in the usual four fields, `severity | file:line | problem |
@@ -109,7 +168,8 @@ proof that would close it.
 
 | Situation | Severity |
 | --------- | -------- |
-| The PR claims proof that is false: the named test does not exist or does not call the change, a ticked "tests pass" with a failing test check on `$head` | Blocking |
+| The PR claims proof that is false: the named test does not exist or does not call the change, a ticked "tests pass" with a failing test check on `$head` that is not pre-existing | Blocking |
+| A test or check that fails on `$head` with origin unknown (`origin unknown:`), when no ticked "tests pass" item claims it passes | Should fix |
 | A behaviour change with no proof at all | Should fix |
 | A bug fix whose test passes on `$base` too (traced), or with no regression test and no repro | Should fix |
 | A change to UI code (including a refactor or a change with no visual change expected) with no before/after screenshots and no tracked test-plan item for the visual check | Should fix |

@@ -7,11 +7,12 @@ description: >-
   diff, stops on a closed or merged PR, triages it, and runs agents by lens
   (correctness, edge cases, security, tests, stack quality, performance,
   architecture against the repo's stated structure, refactoring value with a
-  "leave as is" list, always-on spec and CLAUDE.md compliance, history for
-  files with recent fixes, diagrams (a schema or mermaid chart) for database or
-  data-flow changes, UI input validation, and always-on proof: tests passing on
-  head, a run test plan, before/after screenshots for any UI code change), each
-  loading the relevant skills. Also lists what is already on the PR (bot comments, check-run
+  "leave as is" list, setup docs gone stale, always-on spec and CLAUDE.md
+  compliance, history for files with recent fixes, diagrams (a schema or
+  mermaid chart) for database or data-flow changes, UI input validation, and
+  always-on proof: tests passing on head (a failure also on base is
+  pre-existing), a run test plan, before/after screenshots for any UI code
+  change), each loading the relevant skills. Also lists what is already on the PR (bot comments, check-run
   annotations, unresolved threads), even new issues under a passed SonarCloud
   gate. Shows findings at confidence 80 or more; `all` adds 50–79. Use whenever
   you want to review your own PR before asking for human review, or the user
@@ -126,8 +127,8 @@ A cheap first step. Do it inline from the `gh pr view` output, or hand it to one
   skipped either. On a reduced set, run it inline rather than in agent C: read
   `references/proof.md`, the PR body and the checks on `$head`, and write the
   proof line (often `Proof: n/a — docs only`).
-  The performance, architecture and refactoring-value lenses (12–14) never
-  join a reduced set, even when their triage check matches.
+  The performance, architecture, refactoring-value and doc-drift lenses
+  (12–15) never join a reduced set, even when their triage check matches.
   The re-check and the scoring still run on whatever the reduced set finds.
 - **Draft** → **review it.** The official code-review plugin skips drafts. This
   skill does not, on purpose: a draft is exactly the PR you want reviewed before
@@ -195,6 +196,20 @@ touches. This drives which review lenses you run and which skills each one loads
 - **Large change?** — the diff has more than about 150 changed lines of
   non-test code. Count them with `git diff --numstat $base...$head`, leaving
   out test files. Yes → run the refactoring-value lens.
+- **Setup files changed?** — the diff touches a file that a newcomer's setup
+  depends on: a setup or bootstrap script, an env example file, a dependency
+  manifest or lockfile, a toolchain version file, a container or
+  dev-environment definition, a git-hook config, CI workflow files, or a new
+  top-level service or package directory. These commands find most of them:
+
+  ```bash
+  git diff --name-only $base...$head | grep -iE '(^|/)(setup|bootstrap)[^/]*$|(^|/)\.env\.(example|sample|template)$|(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|go\.(mod|sum)|Cargo\.toml|Gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?)$|(\.lock|-lock\.(json|ya?ml))$|(^|/)\.(nvmrc|node-version|python-version|ruby-version|tool-versions)$|(^|/)(mise\.toml|Dockerfile[^/]*|(docker-)?compose[^/]*\.ya?ml|\.pre-commit-config\.yaml|lefthook\.ya?ml)$|(^|/)(\.devcontainer|\.husky|\.githooks)/|^\.github/workflows/'
+  comm -13 <(git ls-tree -d --name-only $base | sort) <(git ls-tree -d --name-only $head | sort)
+  ```
+
+  The second command lists new top-level directories. Also count a new
+  directory under one that holds services or packages (such as `services/`,
+  `packages/` or `apps/`). Any match → run the doc-drift lens.
 - **Agent guidance on the path?** — list the `CLAUDE.md` and `AGENTS.md` files
   that govern each changed file at `$head` (root down to the file's directory;
   command in `references/spec-compliance.md`). Pass the list to the
@@ -253,7 +268,17 @@ The lenses. Run the ones triage flagged as relevant — skip ones that don't app
     request and response for an API change, output for a migration. When the
     screenshots are not feasible in the PR, it requires a test-plan item for
     the visual check, tracked in a ticket. Checks that the proof exists, covers the change, and is newer
-    than the last change to the code it proves. Returns its findings and one
+    than the last change to the code it proves. When a test or check fails on
+    `$head`, it determines whether the failure also occurs on the merge-base
+    (`git merge-base $base $head`): from the base branch's latest CI run when
+    one exists, and otherwise by running that one test on the merge-base in a
+    temporary worktree. A failure that also occurs on the merge-base is
+    reported as pre-existing, listed separately, does not count against the
+    PR, and comes with a suggestion to track it in a follow-up. A failure that
+    occurs only on `$head` is introduced by the PR. When neither source can
+    answer (including when no shell is available), the lens says the origin
+    is unknown and does not guess: the problem starts with `origin unknown:`
+    and the report row keeps that prefix. Returns its findings and one
     `Proof:` summary line for the report. Lens detail: `references/proof.md`.
 12. **Performance** — runs on performance-relevant code. Looks for a query or
     network call inside a loop (N+1); an unbounded query, or a list endpoint
@@ -281,17 +306,32 @@ The lenses. Run the ones triage flagged as relevant — skip ones that don't app
     boilerplate and duplicated test setup are not findings. It also returns
     an explicit **Leave as is** list: code that looks untidy but is stable and
     rarely touched, so the author is not pushed to polish it.
+15. **Doc drift** — runs when setup files changed. Reads the documents that
+    describe setup, at `$head`, so a document the PR already updated is not
+    flagged: `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`,
+    onboarding pages under `docs/`, and an onboarding skill under
+    `.claude/skills/`. Reports each statement in them that the diff made false
+    or incomplete: a tool or version no longer required or newly required, a
+    changed command, a new environment variable, a new setup step. A finding
+    names the document, the line and the diff hunk that contradicts it: its
+    `file:line` is the document line, and its problem names the hunk by path
+    and line range. The scope of a doc-drift finding is judged by that hunk,
+    not by blame on the document line: drift caused by a hunk in this PR is
+    introduced, even when the document line is old. It reports nothing when
+    the documents never mention the changed thing.
 
 **Lens agents: at most 6.** Group the lenses into these agents, in this order.
 Start an agent only when at least one of its lenses applies. Agent C always
 starts, because the proof lens always applies (on a reduced set the proof check
-runs inline instead; see "Skip check"):
+runs inline instead; see "Skip check"). The doc-drift lens has no agent of its
+own: it joins agent C, the proof-lens agent, because agent E is never merged
+with another lens:
 
 | Agent | Lenses | Model |
 | ----- | ------ | ----- |
 | A | correctness + edge cases (1, 2) | `opus` |
 | B | security (4) | `opus` |
-| C | regressions + tests + history + proof (3, 5, 10, 11), always started | `sonnet` |
+| C | regressions + tests + history + proof + doc drift (3, 5, 10, 11, 15), always started | `sonnet` |
 | D | stack-specific quality + performance + refactoring value (6, 12, 14), one agent for every stack | `sonnet` |
 | E | spec compliance with CLAUDE.md (7), never merged with another lens | `sonnet` |
 | F | diagrams + input validation + architecture (8, 9, 13) | `sonnet` |
@@ -309,7 +349,7 @@ count.
 **Each agent loads only its own lenses.** For lenses 7–11, give the agent the
 path of each reference file it needs (this skill's directory + the relative path
 above, e.g. `<skill-dir>/references/diagrams.md`) and tell it to read and follow
-that file first. Don't paste all of them into every agent. Lenses 12–14 have
+that file first. Don't paste all of them into every agent. Lenses 12–15 have
 no reference file: paste that lens's text from the list above into the prompt
 of the agent that runs it.
 
@@ -317,14 +357,16 @@ of the agent that runs it.
 triaged stack via the `Skill` tool; name the ones to consider in its prompt. Load
 only what's installed and relevant. `references/skill-map.md` has the lens → skill
 map and when to use repo code-intelligence (e.g. GitNexus) for blast radius.
-For lenses 12–14: the performance lens loads the triaged stack's framework
+For lenses 12–15: the performance lens loads the triaged stack's framework
 skills (for example a React performance skill for re-renders) and any installed
 query or database skill; the architecture lens uses repo code-intelligence, if
-present, to follow imports across boundaries; the refactoring-value lens needs
-none.
+present, to follow imports across boundaries; the refactoring-value and
+doc-drift lenses need none.
 
 **Standing rules for every agent:** **read-only** (Read/Grep/Glob and read-only
-Bash only — no edits, no `gh` writes, no checkout), review against the
+Bash only — no edits, no `gh` writes, no checkout; the one exception is the
+proof lens running one failing test on the merge-base in a temporary worktree,
+as `references/proof.md` describes), review against the
 surrounding code at `$head` rather than in a vacuum, skip pure formatting a
 linter owns, and return each finding as
 `severity | file:line | problem | suggested fix`. Tell each agent to return
@@ -367,8 +409,11 @@ don't drop one on your own second look either. Give every **Blocking** and
   `PRE-EXISTING` or `UNKNOWN` (checked with `git diff $base...$head`,
   `git blame $head`, and `git show $base:<path>`); a 0–100 confidence; and
   `file:line` evidence.
-- Findings from the performance, architecture and refactoring-value lenses
-  get the same checker and confidence scoring as any other lens's.
+- Findings from the performance, architecture, refactoring-value and
+  doc-drift lenses get the same checker and confidence scoring as any other
+  lens's. A doc-drift finding's checker also gets the diff hunk the finding
+  names, and judges scope by that hunk, not by blame on the document line
+  (see `references/verification.md`).
 - Nits and open questions get no checker. They stay `UNCHECKED`, and you score
   them yourself.
 - More findings than the budget allows → check the files with the most severe
@@ -378,8 +423,11 @@ Then apply the results:
 
 - `REFUTED` → drop it, and list it in one "Dropped after re-checking" line.
 - `PRE-EXISTING` → move it to **Pre-existing (propose a follow-up)**. It is not a
-  finding of this PR.
-- `UNKNOWN` scope counts as `INTRODUCED`.
+  finding of this PR. A test or check failure that the proof lens found on the
+  merge-base too goes there as well.
+- `UNKNOWN` scope counts as `INTRODUCED`. A proof finding whose problem starts
+  with `origin unknown:` stays with the PR's findings and keeps that prefix in
+  its report row.
 - A performance or refactoring-value finding is never rated above **Should
   fix**, unless the checker confirms a concrete failure (a timeout, an
   outage, data loss) in its evidence. Without that evidence, lower a Blocking

@@ -38,6 +38,10 @@ Give the checker:
   whether the working tree is at `$head` (see SKILL.md, "Pin the base and the
   head");
 - the file path and its diff hunk(s);
+- for a doc-drift finding (a document line made false by a change in another
+  file), also the diff hunk that the finding names, because the document line
+  itself is often unchanged. Pass it as a related hunk, without saying which
+  lens found it;
 - for each finding: an ID, the `file:line`, and the **claim** in one or two
   sentences. A CLAUDE.md or spec finding includes the quoted rule and the path
   of the file it comes from, because that rule is part of the claim.
@@ -74,6 +78,8 @@ on disk are not the PR.
 File: <path>
 Diff hunk(s):
 <hunks>
+Related hunk(s) in other files, named by a claim (omit when none):
+<related hunks>
 
 For each claim below:
 1. Verdict. Try to prove it AND try to disprove it. Read the surrounding code,
@@ -89,6 +95,10 @@ For each claim below:
    PRE-EXISTING = the same problem exists on the base branch and the PR does
    not make it reachable in a new way. UNKNOWN = you cannot tell (for example,
    the base version cannot be read).
+   A claim that a document line is now false because of a related hunk is
+   judged by that hunk, not by blame on the document line: INTRODUCED when
+   the hunk is in `git diff $base...$head`, even when the document line is
+   old.
 3. Confidence: any integer from 0 to 100. These anchors are reference points:
    0   = not confident: a false positive that fails light scrutiny
    25  = somewhat confident: might be real, could not verify
