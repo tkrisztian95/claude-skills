@@ -136,7 +136,12 @@ user picked:
    problem (the verifier's probe or the checker's evidence is a good start).
    If it doesn't fail, the finding is wrong: drop it and say why.
 2. **Fix, then green.** The probe passes. Also check the opposite case still
-   works, so the fix doesn't break the inverse path.
+   works, so the fix doesn't break the inverse path. When `pr-findings` found
+   a GitNexus index, run `gitnexus impact <symbol> --direction upstream` on
+   each symbol before you change it (tell the user first when it reports
+   `HIGH` or `CRITICAL` risk). Before the commit, check that
+   `gitnexus detect-changes --scope staged` lists only the symbols the
+   finding is about.
 3. **Scope.** If the problem also exists on the base branch, it is
    pre-existing: propose a follow-up (an issue or a separate PR) instead of
    fixing it here, unless this PR cannot work without it. Create the follow-up

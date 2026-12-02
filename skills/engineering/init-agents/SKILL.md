@@ -57,7 +57,10 @@ Templates live in this skill's `assets/`:
        `docs/decisions`) → **adr-workflow**.
      - `openspec/` dir → **openspec-workflow**.
      - A GitHub remote → **issue-first**.
-     - `.gitnexus/` or a GitNexus index / MCP → **gitnexus**.
+     - `.gitnexus/` or a GitNexus index / MCP → **gitnexus**. When the
+       `gitnexus` CLI is on `PATH` but `gitnexus status` prints `Repository
+       not indexed.`, don't pre-select it; in step 3 label it "recommended —
+       run `gitnexus analyze` first", since the module's rules need an index.
      - `docs/data-structure.md` or a `src/lib/storage.ts` + `types.ts` → **data-structure-sync**.
      - `@playwright/*` or Playwright MCP → **playwright-visual**.
      - `next`/`react` deps → likely **ui-ux-pro-max** + **ui-accessible-components**.

@@ -350,6 +350,22 @@ These pair well with this plugin, but are not bundled with it.
   claude plugin install mattpocock-skills@claude-plugins-official
   ```
 
+- **[GitNexus](https://github.com/abhigyanpatwari/GitNexus)**: indexes a repo
+  into a call graph. When a repo has an index, `pr-findings` (and so
+  `self-review` and `pr-review`) counts a change's callers from the graph
+  instead of `git grep`, and `self-review` and `address-review` check a
+  symbol's blast radius before they change it. Without it they fall back to
+  `git grep`, and the `pr-findings` report says so in one line.
+  `/tkrisztian95-skills-setup` checks for it and offers to index the repo.
+  GitNexus is under the PolyForm Noncommercial 1.0.0 license: free for
+  non-commercial use only. Install and index (needs Node.js 22.18 or 24.11+):
+
+  ```bash
+  npm install -g gitnexus
+  gitnexus analyze   # in each repo; writes .gitnexus/ and, unless you pass
+                     # --skip-agents-md --skip-skills, a section in AGENTS.md/CLAUDE.md
+  ```
+
 ## Repo layout
 
 ```

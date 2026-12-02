@@ -12,7 +12,8 @@ description: >-
   "/tkrisztian95-skills-setup".
   Also checks what `self-review`, `address-review` (python3 for its
   review-reply gate), `second-opinion` (the gemini / ollama CLIs),
-  `server-audit`, `linear` (the Linear MCP server) and `ci-triage` (gh) need.
+  `server-audit`, `linear` (the Linear MCP server) and `ci-triage` (gh) need,
+  and recommends GitNexus (a call-graph index) for the review skills.
 disable-model-invocation: true
 ---
 
@@ -33,7 +34,9 @@ It covers these skills:
 - **pre-mortem** — no config; just confirm it's present.
 - **pr-review** — relies only on the `gh` CLI; its attribution and never-merge
   rules live in the skill itself.
-- **self-review** / **pr-findings** — no config; need `gh`.
+- **self-review** / **pr-findings** — no config; need `gh`. They use a
+  GitNexus index for call-graph reach when the repo has one (optional,
+  recommended; `address-review` uses it too).
 - **address-review** — needs `gh`, plus `python3` for its review-reply gate (a
   hook the skill registers itself when invoked; an always-on variant is optional).
 - **second-opinion** — needs the `gemini` and/or `ollama` CLI.
@@ -65,6 +68,9 @@ Check what's installed and what's missing. Don't assume — look:
   - `python3` (address-review's gate) — `command -v python3`.
   - `gemini` / `ollama` (second-opinion) — `command -v gemini`,
     `command -v ollama`; one of them is enough.
+  - `gitnexus` (optional, recommended for pr-findings, self-review and
+    address-review) — `command -v gitnexus`, and in the repo `gitnexus status`
+    (`Repository not indexed.`, `Status: ⚠️ stale`, or an up-to-date index).
 - **Jira env vars**: whether `$JIRA_SITE`, `$JIRA_USER_EMAIL`, `$JIRA_API_TOKEN`
   are set (check presence only — never echo the token).
 - **Sonar config**: whether `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` /
@@ -163,6 +169,34 @@ explainer.
 > `gh` (auth from step 1), fans out read-only review agents, and never posts
 > anything. `self-review` runs it on your own PR and fixes on your branch;
 > `pr-review` runs it on someone else's. Just confirm `gh auth status` is good.
+
+**Code intelligence — GitNexus** (optional, recommended)
+
+> GitNexus indexes a repo into a call graph. With an index, `pr-findings`
+> counts a change's callers from the graph instead of `git grep`, and
+> `self-review` and `address-review` check a symbol's blast radius before
+> they change it. Without it they fall back to `git grep`, and each
+> `pr-findings` report says so in one line.
+
+1. **License first.** GitNexus is under the PolyForm Noncommercial 1.0.0
+   license. Say so before recommending it: for commercial code the user needs
+   a commercial license from its author, or should skip it.
+2. **CLI.** `command -v gitnexus`. If missing, give the user the install
+   command to run themselves: `npm install -g gitnexus` (Node.js 22.18 or
+   24.11 and later).
+3. **Agent wiring (optional).** `gitnexus setup --coding-agent claude`
+   adds the GitNexus MCP server, skills and hooks to the user's Claude Code
+   config. It edits files outside the repo: describe what it changes and run
+   it only when the user says yes. The review skills work through the CLI
+   without it.
+4. **Index this repo.** Run `gitnexus status` here. When it prints
+   `Repository not indexed.` or `Status: ⚠️ stale`, offer
+   `gitnexus analyze`. Tell the user first what it writes: a `.gitnexus/`
+   folder (add it to `.gitignore`), and, unless they pass `--skip-agents-md`
+   and `--skip-skills`, a GitNexus section in `AGENTS.md` and `CLAUDE.md` plus
+   skill files under `.claude/skills/`. Run it only after an explicit yes,
+   with the flags the user picked. Re-run it after big changes, or ask for
+   `gitnexus analyze --watch` to keep it current.
 
 **F — address-review**
 
@@ -382,7 +416,8 @@ Show a draft of anything you're about to write — the `.claude/jira.md` and
 `.claude/sonar.md` contents, any CLAUDE.md additions — and let the user edit
 before you write. Only `.claude/` config and CLAUDE.md are written — plus the
 always-on address-review hook in `~/.claude/settings.json`, and only if the user
-asked for it. Credentials go to the shell profile / keychain by the user, never to the repo.
+asked for it. `gitnexus setup` and `gitnexus analyze` run only after the user
+says yes to each, as section "Code intelligence — GitNexus" describes. Credentials go to the shell profile / keychain by the user, never to the repo.
 
 If `.claude/jira.md` or `.claude/sonar.md` already exists, update it in place
 rather than clobbering user edits.

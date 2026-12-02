@@ -145,6 +145,20 @@ an unreachable path, a contract or spec that says this is intended, an
 indirect use (re-export, dynamic lookup) the reviewer missed. Write down where
 you looked even when you found nothing.
 
+**Callers from the call graph, when the repo has one.** GitNexus (optional,
+recommended) indexes the repo into a call graph. Check once per run:
+`command -v gitnexus >/dev/null && gitnexus status`. When it prints an
+`Indexed commit:` (and no `not indexed`), list the callers of the symbol a
+claim is about with `gitnexus impact <symbol> --direction upstream` (or the
+`gitnexus_impact` MCP tool) instead of only `git grep`: it finds callers
+through re-exports and aliases that a text search misses. With
+`Status: ⚠️ stale`, treat its list as a lower bound and add `git grep`. An
+empty list (`"risk": "UNKNOWN"`) is not proof of no callers: confirm it with
+`git grep`. Record
+which method you used in the ledger's probe field. Don't run
+`gitnexus analyze` during a probe: it rewrites `.gitnexus/` and the repo's
+`AGENTS.md` / `CLAUDE.md`; suggest it to the user instead.
+
 **Verdict.**
 - `real` — confirmed, and the disprove probe found nothing.
 - `reviewer-wrong` — evidence shows the code is already correct.
@@ -201,7 +215,12 @@ For `introduced` and `pre-existing-required`:
 
 1. Keep the failing probe from step 3 — ideally committed as a test. It must
    fail without the fix.
-2. Make the smallest fix for exactly the claim. No drive-by refactors.
+2. Make the smallest fix for exactly the claim. No drive-by refactors. With a
+   GitNexus index (see step 3), run `gitnexus impact <symbol> --direction
+   upstream` on each symbol you are about to change, and tell the user before
+   editing when it reports `HIGH` or `CRITICAL` risk. Before you commit,
+   check that `gitnexus detect-changes --scope staged` lists only the symbols
+   the claim is about.
 3. Re-run the probe **locally, before you push** → it passes. Record the
    command and result in `Verify (after)`. Pushing and waiting for CI is not
    verification — CI runs after, as a backstop. Use the strongest rung of the

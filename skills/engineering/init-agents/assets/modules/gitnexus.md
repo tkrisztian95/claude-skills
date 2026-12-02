@@ -13,6 +13,9 @@ code, assess impact, and navigate safely.
 - **Run `gitnexus_detect_changes()` before committing** to verify changes only
   touch expected symbols and flows.
 - **Warn on HIGH or CRITICAL risk** before proceeding.
+- **Treat an empty impact result as unknown, not safe.** With no callers found,
+  `gitnexus_impact` reports risk `UNKNOWN`: confirm with a text search before
+  calling the change safe.
 - Explore with `gitnexus_query({query: "concept"})` instead of grepping; get full
   symbol context with `gitnexus_context({name: "symbolName"})`.
 

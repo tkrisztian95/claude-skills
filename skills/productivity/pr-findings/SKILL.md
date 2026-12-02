@@ -229,6 +229,18 @@ touches. This drives which review lenses you run and which skills each one loads
 - **Blast radius** — does it change public APIs, shared utilities, or stored data
   others depend on? Triage only needs a yes or no here, to pick the lenses. The
   impact step below measures it.
+- **Code intelligence?** — is the repo indexed by GitNexus (the recommended
+  call-graph tool; optional)? Check once:
+
+  ```bash
+  command -v gitnexus >/dev/null && gitnexus status 2>&1 | grep -E 'not indexed|Indexed commit|Current commit|Status'
+  ```
+
+  Record `fresh`, `stale` or `none` (the table is in `references/skill-map.md`,
+  "Code intelligence — GitNexus"), plus the indexed commit. Pass the state to
+  the impact helper, the correctness, regressions, history and architecture
+  lenses, and the checkers. Never run `gitnexus analyze` here: it writes to
+  the repo.
 
 The git lookups are mechanical: run them inline or in one `haiku` helper agent.
 Keep triage to a couple of sentences (in your head or a note to the user).
@@ -390,12 +402,12 @@ of the agent that runs it.
 **Skills per lens.** Each agent pulls in the skills that match its lenses and the
 triaged stack via the `Skill` tool; name the ones to consider in its prompt. Load
 only what's installed and relevant. `references/skill-map.md` has the lens → skill
-map and when to use repo code-intelligence (e.g. GitNexus) for blast radius.
-For lenses 12–15: the performance lens loads the triaged stack's framework
-skills (for example a React performance skill for re-renders) and any installed
-query or database skill; the architecture lens uses repo code-intelligence, if
-present, to follow imports across boundaries; the refactoring-value and
-doc-drift lenses need none.
+map, and which agents use a GitNexus index and how ("Code intelligence —
+GitNexus"). For lenses 12–15: the performance lens loads the triaged stack's
+framework skills (for example a React performance skill for re-renders) and any
+installed query or database skill; the architecture lens uses the GitNexus
+index, when triage found one, to follow calls across boundaries; the
+refactoring-value and doc-drift lenses need none.
 
 **Standing rules for every agent:** **read-only** (Read/Grep/Glob and read-only
 Bash only — no edits, no `gh` writes, no checkout; the one exception is the
@@ -517,6 +529,18 @@ severity sections like any other finding.
 The **Impact** and **Business** lines come right after the Proof line, always.
 They are not findings and get no confidence score. Their format is in
 `references/impact.md`.
+
+When triage found the GitNexus index `stale` or `none`, add one line after the
+"Dropped", "Not shown" and "Not re-checked" lines (once per run, not per
+finding):
+
+```
+Code intelligence: none — callers counted with git grep. Install GitNexus (npm i -g gitnexus, then gitnexus analyze in this repo) for call-graph reach; /tkrisztian95-skills-setup walks you through it.
+Code intelligence: stale index (indexed 4db868f, head 1bfa8c2) — run gitnexus analyze and re-run for exact reach.
+```
+
+With a `fresh` index, print no such line; the `Impact:` line already names
+`gitnexus` as its method.
 
 Severity buckets: **Blocking** (correctness/security/regression — would break prod
 or callers), **Should fix** (real but not release-stopping), **Nits** (cosmetic),
