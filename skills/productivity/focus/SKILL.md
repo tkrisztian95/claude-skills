@@ -216,7 +216,10 @@ and lists the bucket's other topics. Without hooks, use the topic you loaded.
   tickets and tooling, and quick factual questions that start no new work.
   When unsure, ask in one line rather than warn.
 - **Every third drift** in a session and every **long session** (the hook
-  says so): suggest wrapping up and continuing in a fresh session.
+  says so): suggest finishing the open item and continuing in a fresh
+  session, where `/focus join <slug>` relinks the topic and `/recap` picks up
+  the old session. Do not point to `/wrap` or `/focus done` for this: `wrap`
+  is the end-of-day sweep and `done` closes the topic.
 
 ## Topic tree markers
 
