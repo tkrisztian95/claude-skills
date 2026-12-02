@@ -152,6 +152,8 @@ Then show:
 - what is already on the PR, from the report's "Already on the PR" section:
   each quality gate's result and counts, and every open bot or human signal,
   so the user sees a gate that passed with open issues;
+- on an approval after fixes, the author's summary comment(s) you will 👍
+  (see "Approving after fixes");
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
   why. Never approve or request changes on your own; propose it and let the user
   choose. Don't propose `APPROVE` when the impact is `high` or `critical` and a
@@ -255,6 +257,49 @@ After posting, **remember every thread you opened** — note each comment URL
 the substantive point it made. An in-conversation list is enough; persist to
 memory only if the session spans a long gap. This list is what lets you answer
 "what's happening on PR #N?" in one shot later without re-reading the diff.
+
+### Approving after fixes: 👍 the author's summary
+
+When the author fixed what you raised and left a comment that thanks you or
+sums up what they fixed, add a 👍 reaction to that comment when you approve.
+It is the marker that the comment was read; the approval says the rest, so
+don't also post a "thanks" reply unless the user asks for one.
+
+1. **Find the comment.** Look at comments by the PR author (not bots) posted
+   after the user's last review: top-level comments
+   (`gh api repos/<owner>/<repo>/issues/<num>/comments`), review bodies
+   (`gh api repos/<owner>/<repo>/pulls/<num>/reviews`) and replies in the
+   threads the user opened (`gh api repos/<owner>/<repo>/pulls/<num>/comments`).
+   Pick the one that thanks or summarizes the fixes; if there are several such
+   summaries, each gets one. A plain "Fixed in `<sha>`" thread reply is not a
+   summary: leave it unless the user asks.
+2. **Show it at the gate.** Next to the `APPROVE` event, list each comment
+   you will react to (author, first line, link) as "👍 on: …". The user's
+   go-ahead for the approval covers these reactions; if they drop one, skip
+   it. Nothing is reacted to before that go-ahead.
+3. **Skip if already there.** Check the comment's reactions first, e.g.
+   `gh api repos/<owner>/<repo>/issues/comments/<id>/reactions --jq '.[] |
+   select(.content=="+1" and .user.login=="<me>")'` (`pulls/comments/<id>`
+   for a thread reply; `<me>` from `gh api user -q .login`). If the user
+   already left 👍, add nothing. (Re-posting the same reaction is harmless:
+   GitHub returns the existing one.)
+4. **React, then approve.** Use the endpoint for the comment's kind:
+
+   ```bash
+   # top-level PR comment
+   gh api -X POST repos/<owner>/<repo>/issues/comments/<id>/reactions -f content=+1
+   # reply in a review thread
+   gh api -X POST repos/<owner>/<repo>/pulls/comments/<id>/reactions -f content=+1
+   # review body (GraphQL; <node_id> from the reviews list)
+   gh api graphql -f query='mutation($id:ID!){addReaction(input:{subjectId:$id,content:THUMBS_UP}){reaction{content}}}' -f id=<node_id>
+   ```
+
+   Then post the approval. Report both in one line: "Approved; 👍 on
+   <author>'s summary (<link>)."
+
+If the author's summary claims a fix that the new commits don't show (see
+"Following through", step 2), say so at the gate instead of reacting: a 👍
+reads as "agreed", not only "read".
 
 ## Following through until merge
 
