@@ -158,6 +158,39 @@ class GateTest(unittest.TestCase):
         self.write_ledger(INTRODUCED)
         self.assertAllowed(self.run_gate("gh api graphql -F query=@q.graphql"))
 
+    # --- reply bodies kept in files -------------------------------------------
+    # Thread ids can differ only by letter case (…UTCX / …UTCx). On a
+    # case-insensitive disk (macOS, Windows) files named by them overwrite each
+    # other, and one thread gets another thread's reply.
+    @staticmethod
+    def reply_from(body_arg):
+        return (
+            f"gh api graphql -f threadId={TID} {body_arg} -f query='mutation($threadId:ID!,$body:String!)"
+            "{ addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId, body:$body})"
+            "{ comment { url } } }'"
+        )
+
+    def test_body_file_named_by_thread_id_blocks(self):
+        self.write_ledger(INTRODUCED)
+        for body_arg in (
+            f"-F body=@{TID}.md",
+            f"-F body=@/tmp/replies/{TID}.md",
+            f'-f body="$(cat replies/{TID}.txt)"',
+            f"-F body=@replies/{TID}/body.md",
+        ):
+            with self.subTest(body_arg=body_arg):
+                self.assertBlocked(self.run_gate(self.reply_from(body_arg)), "named by a thread id")
+
+    def test_body_file_named_by_index_passes(self):
+        self.write_ledger(INTRODUCED)
+        for body_arg in (
+            "-F body=@reply-6.md",
+            '-f body="$(cat /tmp/replies/reply-6.md)"',
+            f"-f body='Fixed in commit 0123abcd. See {TID}.'",
+        ):
+            with self.subTest(body_arg=body_arg):
+                self.assertAllowed(self.run_gate(self.reply_from(body_arg)))
+
     def test_every_thread_in_a_batch_is_checked(self):
         self.write_ledger(INTRODUCED)
         cmd = RESOLVE + " && gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_other\"}) { thread { id } } }'"

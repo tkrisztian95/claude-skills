@@ -26,6 +26,10 @@ MUTATION_RE = re.compile(r"\b(addPullRequestReviewThreadReply|resolveReviewThrea
 REST_REPLY_RE = re.compile(r"pulls/(?:\d+/)?comments/\d+/replies")
 LEGACY_REPLY_RE = re.compile(r"\baddPullRequestReviewComment\b[\s\S]*?\binReplyTo\b")
 THREAD_ID_RE = re.compile(r"\bPRRT_[A-Za-z0-9_-]+")
+# A path naming a file (`PRRT_x.md`) or folder (`PRRT_x/`) after a thread id.
+# Thread ids can differ only by letter case, so on a case-insensitive disk two
+# threads share one file and one gets the other's reply.
+PATH_NAMED_BY_ID_RE = re.compile(r"\bPRRT_[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+\b|/)")
 WRITE_FLAG_RE = re.compile(r"(?:^|\s)(?:-f|-F|--field|--raw-field|--input|-X\s*POST|--method\s+POST)\b", re.I)
 
 PLACEHOLDER_RE = re.compile(r"^(?:todo|tbd|\?+|-+|…|\.\.\.|_+|<[^>]*>|n/?a)$", re.I)
@@ -180,6 +184,14 @@ def main():
         return 0
 
     action = "resolve" if "resolveReviewThread" in mutations else "reply"
+    named = PATH_NAMED_BY_ID_RE.search(command)
+    if named:
+        block(
+            f"`{named.group(0)}` is a path named by a thread id. Thread ids can differ only by letter case "
+            "(…UTCX / …UTCx), and on a case-insensitive disk such files overwrite each other, so a thread "
+            "gets another thread's reply. Name reply files by the batch number (`reply-3.md`) or pass the "
+            "body inline."
+        )
     thread_ids = sorted(set(THREAD_ID_RE.findall(text)))
     if not thread_ids:
         block(
