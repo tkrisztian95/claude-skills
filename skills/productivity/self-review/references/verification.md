@@ -163,7 +163,8 @@ severity | file:line | problem | suggested fix | confidence | verdict | evidence
   `UNCHECKED`.
 - `verdict`: `CONFIRMED`, `UNSURE`, or `UNCHECKED`. `REFUTED` rows are dropped
   and only counted. Pre-existing rows keep their verdict and sit in their own
-  section.
+  section. After the opt-in verifier round (see "Second pass" below), a row can
+  also be `PROVEN`.
 - `evidence`: at least one `file:line` (or `spec-file:line`, or a commit SHA;
   for a proof finding, the PR body section, a comment URL or a check-run URL),
   then one sentence. From the checker, or the orchestrator for `UNCHECKED`.
@@ -193,3 +194,155 @@ Blocking claim at 75 is still in front of whoever decides to mark the PR ready.
 Pre-existing findings follow the same threshold, inside their own section: 80
 or more by default; with `all`, a pre-existing finding at 50–79 is also listed
 in **Pre-existing (propose a follow-up)**, not in **Lower confidence**.
+
+## Second pass: verifiers that run a probe (opt-in)
+
+The checker reads code and reasons about it. Some claims can't be settled that
+way: they score 50–79, or come back `UNSURE`. A **verifier** goes one step
+further: it **runs** something that proves or disproves the claim, such as a
+failing test, a script or a command. It works only in throwaway worktrees.
+This round never starts on its own. It runs only when the user picks it after
+the report (see SKILL.md, "After the report — verify or go on").
+
+### Candidates
+
+In this order:
+
+1. every **Blocking** finding under 80, at any score (the ones the "Not shown"
+   line names);
+2. **Should fix** findings at 50–79;
+3. **Blocking** and **Should fix** findings left `UNCHECKED` over the agent
+   budget;
+4. any shown finding whose verdict is `UNSURE`;
+5. Nits and Open questions at 50–79, only when the user picks them by
+   `file:line`.
+
+Findings below 50 and pre-existing findings are candidates only when the user
+names them. A `REFUTED` finding is a candidate only when the user brings it
+back from the "Dropped" line.
+
+### Budget and models
+
+A separate round, with its own budget: **at most 4 verifier agents**, one per
+file, in a single message so they run in parallel. Fill the slots in the order
+of the candidate list. When files are left over, put two small files (one or
+two findings each) into one verifier before you leave anything out. Name what
+is left out in the updated report. Model: `opus` when any finding in the file
+is a bug, logic, edge-case or security finding; `sonnet` otherwise. If the
+model is not available, omit `model`.
+
+Before you start them, say what will run: "Verify 5 findings in 3 files with 3
+agents (2 opus, 1 sonnet). Each runs a probe in a throwaway worktree." That
+sentence is part of the question the user answers, so they approve the cost.
+
+**Running a probe runs the PR's code** (its tests, its install scripts, its
+build) on this machine. On the user's own PR that is their own code. On
+someone else's PR, and always on a PR from a fork (`gh pr view <num> --json
+isCrossRepository,author`), say so in the option, plainly: "This runs code
+from <author>'s PR (a fork) on your machine." Run it only when the user picks
+that option after reading it. If the repo has a dev container or a sandbox
+setup, tell the verifiers to run the probe inside it.
+
+### What a verifier gets
+
+The same as a checker (see "What a checker gets, and what it does not"): the
+PR title and body, `$base`, `$head`, the file and its hunks, and each claim
+with its ID and `file:line`. Not the lens agent's reasoning, the severity, the
+suggested fix, the lens name, or the first checker's verdict and score. It
+must reach its own view.
+
+### Verifier prompt
+
+Adapt this. Keep the sandbox rules and the return format word for word.
+
+`````text
+You are a verifier. You prove or disprove claims about a pull request by
+running a probe: a test, a script or a command that shows the problem happens
+or cannot happen. You do not review the PR for new problems and you do not
+fix anything.
+
+Sandbox rules, all of them hard:
+- Work only in throwaway detached worktrees that you create and remove:
+    head_dir="$(mktemp -d)"; git worktree add --detach "$head_dir" <head>
+    base_dir="$(mktemp -d)"; git worktree add --detach "$base_dir" <base>
+  Never edit, check out or run anything in the user's working tree. Never
+  create a branch, commit, push, or run a gh command that changes anything.
+- You may write new test or script files inside those worktrees, install the
+  project's dependencies there with its own install command, and run its tests
+  or your script there.
+- No calls to production or shared services, no real credentials, no reading
+  .env or secret files, no migrations against a real database. Use the
+  project's test setup, an in-memory or local stand-in, or a stub.
+- One probe per claim, a few minutes each. If the probe can't run here (it
+  needs production data, a device, a paid or third-party service, or setup you
+  can't do), stop and say so. Never guess a result.
+- Before you return, remove both worktrees:
+    git worktree remove --force "$head_dir"; git worktree remove --force "$base_dir"
+
+PR: <title>
+Body:
+<body>
+base=<origin/baseRefName>   head=<headRefOid>
+File: <path>
+Diff hunk(s):
+<hunks>
+
+For each claim below:
+1. Design the smallest probe that fails if the claim is true and passes if it
+   is false: a test that calls the code with the input the claim names, a
+   script, or a command.
+2. Run it on head. Red (the problem happens) = PROVEN. Green with the input
+   the claim names = DISPROVEN. Could not run, or the result does not decide
+   it = UNSURE, with the reason.
+3. Scope: run the same probe on base. Red on head and on base = PRE-EXISTING.
+   Red on head, green on base = INTRODUCED. Could not run on base = UNKNOWN.
+4. Confidence 0-100, on the checker's scale. A probe you ran that shows the
+   problem directly may score 80 or more. A probe that only shows something
+   close to the claim scores 50 or less.
+
+Claims:
+<ID> | <file:line> | <claim>
+...
+
+Return only these blocks, one per claim, nothing else:
+<ID> | PROVEN|DISPROVEN|UNSURE | INTRODUCED|PRE-EXISTING|UNKNOWN | <0-100> | probe: <command> -> <red|green|did not run: reason> | <file:line evidence>: <one sentence>
+```<language>
+<the probe, 40 lines at most; omit the block when nothing ran>
+```
+`````
+
+### Applying the results
+
+- **PROVEN** → the verdict becomes `PROVEN` and the confidence becomes the
+  verifier's score. This is the one case where a score may go up: a run is new
+  evidence, not a second opinion. At 80 or more the finding moves into its
+  severity section. Keep the probe: the report shows it under the finding,
+  because it is the regression test the author will want.
+- **DISPROVEN** → drop it. Add it to the "Dropped after re-checking" line with
+  the probe command, so the user can see why.
+- **UNSURE** → the finding stays where it was, with its old score, and gets
+  `verify: UNSURE — <reason>` added to its evidence.
+- **PRE-EXISTING** (with PROVEN or UNSURE) → move it to **Pre-existing
+  (propose a follow-up)**, as for a checker.
+- A result with no `probe:` part, or a PROVEN verdict whose probe did not run,
+  counts as `UNSURE`.
+
+After the round, check that no worktree was left behind: `git worktree list`
+must not show any of the verifiers' temporary directories. Remove any that is
+left (`git worktree remove --force <dir>`), and say so in the report.
+
+### The updated report
+
+Do not reprint the whole report. Print the result of the round:
+
+```
+Verified 5 of 5 findings with 3 agents: 2 proven, 1 disproven, 2 unsure.
+### Proven
+- Blocking | src/lib/session.ts:142 | resume() divides by `total` without guarding 0 | return early when total is 0 | 92 | PROVEN | probe: npm test -- session.resume -> red on head, green on base | src/lib/session.ts:138: no zero check before the division
+  (the probe, in a code block)
+### Still unsure
+- Should fix | src/lib/c.ts:9 | the retry loop has no upper bound | cap it at 3 attempts | 60 | UNSURE | verify: UNSURE — needs the production queue config
+Dropped after verifying (1): src/a.ts:12 — probe `node probe-a.js` -> green on head.
+```
+
+Then repeat the **Overall** paragraph only if the result changes it.
