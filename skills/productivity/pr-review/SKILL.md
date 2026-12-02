@@ -168,6 +168,10 @@ Before you post an `APPROVE`, check that the user understands the change:
   never post it.
 <!-- /shared:pr-quiz-gate -->
 
+<!-- shared:relay-warnings -->
+The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+<!-- /shared:relay-warnings -->
+
 ## Leaving the review
 
 Only after the approval gate above. Write findings as review-thread comments anchored to the relevant lines where you

@@ -342,6 +342,11 @@ explainer.
 
    Report the base mode, which rules can make a PR hard, and which file sets
    them. If the file exists, offer changes only; never replace it.
+
+<!-- shared:relay-warnings -->
+The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+<!-- /shared:relay-warnings -->
+
 2. **Offer it.** Show the example config from the skill's
    `assets/pr-quiz.example.json` and explain it in a few lines: soft by
    default, off for tiny PRs (20 changed lines or fewer), hard for 400+ changed

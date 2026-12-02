@@ -519,6 +519,11 @@ is author-added, leave it.
   For someone else's PR, use `/pr-quiz <n> review`. The quiz stays private:
   never post it.
 <!-- /shared:pr-quiz-gate -->
+
+<!-- shared:relay-warnings -->
+The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+<!-- /shared:relay-warnings -->
+
 - **Branch falls behind the base** while the PR is open: rebase it, as in
   "Before opening". Never merge the base into it, and push only with a
   confirmed `--force-with-lease`.

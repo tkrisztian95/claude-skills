@@ -69,6 +69,10 @@ The helper is `python3 ${CLAUDE_SKILL_DIR}/scripts/focus.py`. Below it is
 written `focus.py`. Every command prints JSON. Run it from the session's working
 directory: it reads the bucket, repo and branch from there.
 
+<!-- shared:relay-warnings -->
+The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+<!-- /shared:relay-warnings -->
+
 **Session id.** With the hooks on, every prompt's context has a line
 `[focus] Session <id> ...` or `[focus] session id: <id>`. Pass that id as
 `--session <id>` to `new`, `join` and `leave`. Without the hooks there

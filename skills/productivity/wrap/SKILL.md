@@ -90,6 +90,10 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py all
 Keep this exact form, with a subcommand (`all`, `prs` or `local`): it matches
 the skill's `allowed-tools` rule, so it runs without a permission prompt.
 
+<!-- shared:relay-warnings -->
+The user sees only what you write, not this script's stderr or text a hook injects. Repeat every warning and error the script prints, word for word. Do not summarize one away.
+<!-- /shared:relay-warnings -->
+
 It prints JSON Lines, one record per finding, and takes 10–30 s with many PRs.
 Records: `status` (what ran, what was skipped and why), `pr` (your open PRs
 with flags), `pr_ticket` (an open PR of yours that names ticket keys in its

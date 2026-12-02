@@ -11,10 +11,11 @@ description: >-
   after merge pulls main, retargets or rebases the next PR, removes merged
   branches and worktrees, and moves linked tickets to done. Never merges; asks
   before every force-push and every outward action.
-  Use when the user says "ship it", "ship the stack", "finish this PR", "get
-  this ready for review", "mark ready", "add reviewers", "check if CI passed",
-  "check again", "update the artifact", "update the status page", "merged",
-  "it's merged, clean up", or "/ship-stack".
+  Runs only when the user types `/ship-stack`. It covers situations like "ship
+  it", "ship the stack", "finish this PR", "get this ready for review", "mark
+  ready", "add reviewers", "check if CI passed", "check again", "update the
+  artifact", "update the status page", "merged", "it's merged, clean up".
+disable-model-invocation: true
 ---
 
 # Ship stack
