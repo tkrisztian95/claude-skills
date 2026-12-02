@@ -532,13 +532,16 @@ def untracked_context(reg, data, sid, repo, branch, how, candidates, first):
     return "\n".join(lines)
 
 
-def nudge(sess, cfg):
+def nudge(sess, cfg, slug=None):
     n = sess.get("prompts", 0)
     limit = cfg.get("nudge_after_prompts") or 0
     parts = []
     if limit and n >= limit and (n - limit) % 10 == 0:
-        parts.append(f"This session has had {n} prompts. Suggest wrapping up: finish the open item, "
-                     "run /focus done or /wrap, and continue in a fresh session.")
+        carry = f"/focus join {slug} links it to this topic and " if slug else ""
+        parts.append(f"This session has had {n} prompts. Suggest a fresh session once the open item is "
+                     f"finished: in the new session, {carry}/recap picks up where this one left off. "
+                     "Do not suggest /wrap or /focus done for this: /wrap is the end-of-day sweep and "
+                     "/focus done closes the topic, and neither starts a fresh session.")
     d = sess.get("drift", 0)
     if d and d % 3 == 0:
         parts.append(f"{d} drift warnings so far in this session. Suggest a new session for the side topics.")
@@ -804,7 +807,7 @@ def hook(event, payload):
         else:
             ctx = untracked_context(reg, data, sid, repo, branch, how, candidates, first=first)
             msg = "focus: untracked · /focus join <slug> | /focus new <name>"
-        extra = nudge(sess, cfg)
+        extra = nudge(sess, cfg, slug)
         if extra:
             ctx += "\n" + extra
             msg += " · " + ("long session, consider a fresh one" if "prompts" in extra else "many drifts")

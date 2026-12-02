@@ -185,8 +185,12 @@ class PromptHook(FocusCase):
         r = self.repo(self.work, "api", "feat/x")
         self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
         outs = [self.hook(r, "prompt", prompt=f"p{i}") for i in range(3)]
-        self.assertNotIn("Suggest wrapping up", self.ctx(outs[1]))
-        self.assertIn("Suggest wrapping up", self.ctx(outs[2]))
+        self.assertNotIn("Suggest a fresh session", self.ctx(outs[1]))
+        ctx = self.ctx(outs[2])
+        self.assertIn("Suggest a fresh session", ctx)
+        self.assertIn("/focus join t1", ctx)
+        self.assertIn("Do not suggest /wrap", ctx)
+        self.assertNotIn("run /focus done or /wrap", ctx)
 
     def test_drift_counter_and_every_third_nudge(self):
         r = self.repo(self.work, "api", "feat/x")
