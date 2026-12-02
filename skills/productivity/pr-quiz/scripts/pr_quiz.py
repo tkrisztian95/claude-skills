@@ -7,7 +7,7 @@ Used by the pr-quiz skill and by the pr-quiz gate hook. Standard library only.
   pr_quiz.py status --repo OWNER/NAME --pr N [--cwd DIR]
   pr_quiz.py log    --repo OWNER/NAME --pr N --head-sha SHA --mode off|soft|hard
                     --result pass|fail|skip [--rounds N] [--missed cat,cat]
-                    [--answer-seconds S] [--kind author|review] [--reason TEXT] [--cwd DIR]
+                    [--answer-seconds S] [--kind auto|author|review] [--reason TEXT] [--cwd DIR]
   pr_quiz.py config [--scope user|project] [--set-mode off|soft|hard] [--dry-run] [--cwd DIR]
   pr_quiz.py seal   --work DIR --round ID [--draft FILE]
   pr_quiz.py check  --work DIR --round ID
@@ -59,6 +59,14 @@ Any other value is treated as false and reported. Each entry records the value
 at log time, so `status` does not judge an old skip's reason again (except that
 a current "never" ignores all skips).
 
+`log --kind` defaults to auto: the script compares the PR author's login
+(`gh pr view --json author`) with the signed-in user (`gh api user`). Same
+login: "author"; another login: "review". The detected kind wins over a
+--kind flag that disagrees (the entry records "kind_source": "gh" and a
+warning); --kind is used only when gh cannot tell ("kind_source": "flag").
+A soft-mode skip needs --reason: the user's one line, or "none given" when
+they decline to give one. A hard-mode skip never accepts "none given".
+
 Every command prints one JSON object on stdout. Errors print
 {"error": "<code>", "message": "..."} and exit 1.
 """
@@ -77,6 +85,7 @@ from datetime import datetime, timedelta, timezone
 MODES = ("off", "soft", "hard")
 RESULTS = ("pass", "fail", "skip")
 KINDS = ("author", "review")
+NO_REASON = "none given"  # logged when the user declines to say why a soft-mode skip is fine
 CATEGORIES = ("behaviour", "scope-risk", "decisions", "verification")
 SKIP_POLICIES = (False, True, "never")  # values of allow_skip_in_hard
 WHEN_KEYS = ("min_changed_lines", "max_changed_lines", "min_files", "paths", "labels", "base")
@@ -91,7 +100,7 @@ FILLER = {
     "skip", "skipping", "skipped", "skip it", "no", "time", "no time", "n/a", "na", "n", "a", "later",
     "ok", "okay", "not", "now", "not now", "none", "nothing", "it", "the", "this", "quiz", "please",
     "pls", "just", "for", "i", "m", "am", "im", "too", "busy", "whatever", "fine", "yes", "go",
-    "ahead", "do", "dont", "don't", "need", "want", "to", "in", "hurry", "rush", "again", "one",
+    "ahead", "do", "dont", "don't", "need", "want", "to", "in", "hurry", "rush", "again", "one", "given",
 }
 
 
@@ -279,6 +288,37 @@ def pr_facts(repo, pr):
     }
 
 
+def gh_json(cmd):
+    """Run a read-only gh command that prints JSON; return the parsed object or None."""
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode != 0:
+        return None
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return None
+
+
+def detect_kind(repo, pr):
+    """Return ("author" | "review", None) from gh, or (None, why) when gh cannot tell.
+
+    "author" when the PR author's login equals the signed-in user's login, else
+    "review". Deterministic: it never depends on which skill ran earlier.
+    """
+    view = gh_json(["gh", "pr", "view", str(pr), "--repo", repo, "--json", "author"])
+    author = ((view or {}).get("author") or {}).get("login") if isinstance(view, dict) else None
+    if not author:
+        return None, f"could not read the author of PR {pr} in {repo} with `gh pr view --json author`"
+    me = gh_json(["gh", "api", "user"])
+    login = me.get("login") if isinstance(me, dict) else None
+    if not login:
+        return None, "could not read the signed-in user with `gh api user`"
+    return ("author" if author.lower() == login.lower() else "review"), None
+
+
 # --- log --------------------------------------------------------------------
 
 def log_path():
@@ -433,21 +473,41 @@ def cmd_log(a):
     reason = (a.reason or "").strip() or None
     cfg, _, _ = load_config(a.cwd)
     allow = cfg["allow_skip_in_hard"]
+    if a.mode == "soft" and a.result == "skip" and not reason:
+        raise Fail("reason_missing",
+                   "a soft-mode skip needs a reason: ask the user once, in one line, why the quiz is not "
+                   f"needed here, and pass their words as --reason; if they decline, pass --reason \"{NO_REASON}\"")
     if a.mode == "hard" and a.result == "skip":
         if allow == "never":
             raise Fail("skip_not_allowed", "skip not allowed: allow_skip_in_hard is never")
         problem = None if allow is True else reason_problem(reason)
         if problem:
             raise Fail("reason_required", f"skip rejected in hard mode: {problem} (allow_skip_in_hard is false)")
+    warnings = []
+    detected, why = detect_kind(a.repo, a.pr)
+    if detected:
+        kind, kind_source = detected, "gh"
+        if a.kind not in ("auto", detected):
+            warnings.append(f"--kind {a.kind} ignored: gh shows this PR is {'yours' if detected == 'author' else 'not yours'}, "
+                            f"so kind is {detected}")
+    elif a.kind != "auto":
+        kind, kind_source = a.kind, "flag"
+        warnings.append(f"{why}; using --kind {a.kind}")
+    else:
+        raise Fail("kind_unknown", f"{why}; pass --kind author (your PR) or --kind review (someone else's)")
     entry = {
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "repo": a.repo, "pr": a.pr, "head_sha": a.head_sha, "mode": a.mode, "kind": a.kind,
+        "repo": a.repo, "pr": a.pr, "head_sha": a.head_sha, "mode": a.mode, "kind": kind,
+        "kind_source": kind_source,
         "result": a.result, "rounds": a.rounds, "missed": missed,
         "answer_seconds": None if a.answer_seconds is None else int(round(a.answer_seconds)),
         "reason": reason, "allow_skip_in_hard": allow,
     }
     path = append_log(entry)
-    return {"logged": entry, "path": path}
+    res = {"logged": entry, "path": path}
+    if warnings:
+        res["warnings"] = warnings
+    return res
 
 
 # --- sealed rounds ------------------------------------------------------------
@@ -649,9 +709,11 @@ def parser():
     lg.add_argument("--rounds", type=int, default=1)
     lg.add_argument("--missed", default="")
     lg.add_argument("--answer-seconds", type=float)
-    lg.add_argument("--kind", choices=KINDS, default="author")
-    lg.add_argument("--reason", help="skip reason in the user's own words (required for a hard-mode skip "
-                    "unless allow_skip_in_hard is true)")
+    lg.add_argument("--kind", choices=("auto",) + KINDS, default="auto",
+                    help="auto (default) compares the PR author with `gh api user`; a flag is used only "
+                    "when gh cannot tell")
+    lg.add_argument("--reason", help="skip reason in the user's own words (required for a soft-mode skip, "
+                    f"'{NO_REASON}' when they decline; for a hard-mode skip unless allow_skip_in_hard is true)")
     lg.add_argument("--cwd", help="directory whose repo holds the project config (default: current)")
     c = sub.add_parser("config", help="show the effective config; --set-mode writes one scope")
     c.add_argument("--scope", choices=("user", "project"))
