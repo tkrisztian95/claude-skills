@@ -159,6 +159,23 @@ blocks it, whatever the other answers say. A no-option that repeats the verb
 ("Not yet, merge after CI") blocks too. A message you send while Claude is working
 counts as your latest typed message too.
 
+A question is not consent. A typed sentence that ends with `?`, or starts
+with can, could, should, would, shall, is, are, do, does, did, how, what, why,
+when, where or which, names nothing: "can we close the issue?" does not let
+`gh issue close` through, and neither does "could you merge PR 3?" (Claude asks
+back, and your "yes" passes). Other sentences in the same message still count:
+"can we close it? yes close it" passes, and so does a tag question like "close
+the issue, ok?" or a condition like "when CI is green, merge it". An either/or
+question ("close it, or leave it open?") blocks. Answers in the question dialog
+are never treated as questions.
+
+A bulk status change needs a scope. When your message asks to move, close or
+set the status of tickets in bulk ("move tickets to done if they are merged")
+and names no ticket id (`ABC-123`), `#N`, tracker URL or single project ("the
+Payments project"), an MCP call that sets an issue's state is blocked, and
+Claude is told to list the tickets it would move (id, project, current and new
+status) and ask you first.
+
 On a block, Claude is told to show you the exact draft and ask with an explicit
 verb.
 
@@ -255,6 +272,47 @@ from `hooks/hooks.json` into its own `settings.json`. To check that it is
 live, look for it in `/hooks`. Then, in a repo with `PR_QUIZ_MODE=hard`, ask
 Claude to run `gh pr ready` on an unquizzed draft PR: it must be blocked.
 
+### Readiness gate (on by default)
+
+A `PreToolUse` hook that stops Claude from marking a PR ready for review, or
+approving it, over open items you have not seen. Before the call it reads the
+PR and lists:
+
+- unticked checkboxes (`- [ ]`) in the PR body that are neither a post-merge
+  item ("after deploy", "post-merge", "once merged", "in prod", or any box
+  under a heading that says so) nor linked to a ticket (an issue or tracker
+  URL, `#N`, `owner/repo#N`, or an id like `ABC-123`). Boxes in code fences
+  and HTML comments don't count;
+- CI checks that `gh pr checks` reports as failing, cancelled or pending.
+
+If either list is non-empty, the call is blocked, and Claude is told to show
+you the list and ask. It passes when your latest message names the action with
+an override word ("mark ready anyway", "approve it regardless", "ignore the
+lint failure and approve"), or says yes to Claude's question that did ("CI is
+pending. Mark PR 12 ready anyway?", you: "yes"). A plain "mark it ready" or a
+question is not an override.
+
+**Gated:** the same calls as the pr-quiz gate: `gh pr ready` (not `--undo`),
+`gh pr review --approve`, the GraphQL and REST forms, and the GitHub MCP
+server's approving review tools and `update_pull_request` with `draft: false`.
+
+It is on by default. **Disable** it with `TKRISZTIAN95_READY_GATE=0` in `env`
+of `~/.claude/settings.json`. It needs `python3` and `gh`.
+
+**Failure.** The gate never blocks on its own error. If `gh` is missing or
+fails, there is no network or an answer cannot be parsed, it allows the call,
+and Claude Code shows a hook-error notice whose first line is
+`ready gate: <reason>, gate is OFF for this call`. If only one of the two
+checks fails, the other still runs, and a block names what was not checked. A
+missing script shows `ready gate: script not found at <path>, gate is OFF for
+this call`.
+
+The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
+[`scripts/ready-gate.py`](./scripts/ready-gate.py), which reuses the parsers
+of the pr-quiz and consent gates. A `link-skills.sh` symlink install must copy
+its two `PreToolUse` entries into its own `settings.json`, as for the gates
+above.
+
 ### Ticket start (on by default)
 
 A `PostToolUse` hook for one failure: a ticket is created in a session, work
@@ -297,6 +355,37 @@ The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
 [`scripts/ticket-start.py`](./scripts/ticket-start.py). A `link-skills.sh`
 symlink install must copy its three `PostToolUse` entries into its own
 `settings.json`, as for the gates above.
+
+### Wrong-folder warning (on by default)
+
+A `UserPromptSubmit` hook for one failure: a session started in one repo is
+used to work on a PR or issue of another. Claude Code files the transcript and
+the per-project memory by the working folder, so that work is filed under the
+wrong project, and `/recap`, `session-retro` and memory miss it.
+
+When your prompt names a GitHub PR, issue or repo URL
+(`https://github.com/OWNER/REPO/...`) or a cross-ref (`OWNER/REPO#N`) that
+matches none of the current folder's GitHub remotes, it asks Claude to warn you
+once, in one line, and to suggest starting the session in a checkout of that
+repo or a worktree of it. Claude then goes on with the request unless you want
+to switch. Each foreign repo is warned about once per session. There is no
+warning when the folder is not a git repo, has no GitHub remote, or when the
+named repo is one of its remotes (`origin`, or `upstream` in a fork).
+
+State is one file per session in `~/.claude/cwd-check/` (or `$CWD_CHECK_DIR`),
+deleted after 14 days. It needs `python3` and `git`.
+
+It is on by default because it only adds context. **Disable** it with
+`TKRISZTIAN95_CWD_CHECK=0` in `env` of `~/.claude/settings.json`.
+
+**Failure.** The hook never blocks. An error shows
+`cwd check: <reason>, check is OFF for this call`; a missing script shows
+`cwd check: script not found at <path>, check is OFF for this call`.
+
+The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
+[`scripts/cwd-check.py`](./scripts/cwd-check.py). A `link-skills.sh` symlink
+install must copy its `UserPromptSubmit` entry into its own `settings.json`,
+as for the gates above.
 
 ### Focus hints (opt-in)
 
@@ -365,7 +454,7 @@ These pair well with this plugin, but are not bundled with it.
 .claude-plugin/plugin.json   # plugin manifest — lists every shipped skill
 .claude-plugin/marketplace.json # one-plugin marketplace pointing at this repo
 skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
-hooks/hooks.json              # plugin hooks (consent gate, pr-quiz gate, ticket start, focus hints)
+hooks/hooks.json              # plugin hooks (consent, pr-quiz and readiness gates, ticket start, wrong-folder warning, focus hints)
 docs/usage.md                 # usage guide: entry points, PR lifecycle, hooks, cheat sheet
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
 scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)
