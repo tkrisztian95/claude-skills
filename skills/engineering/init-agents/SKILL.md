@@ -63,7 +63,7 @@ Templates live in this skill's `assets/`:
      - `next`/`react` deps → likely **ui-ux-pro-max** + **ui-accessible-components**.
      - `@radix-ui/*` or `components/ui` (shadcn) → **ui-accessible-components**.
      - `docs/ideas.md` → **ideas-inbox**.
-     - `self-review` / `pr-review` skills installed, or any GitHub PR workflow →
+     - `self-review` / `pr-review` / `pr-findings` skills installed, or any GitHub PR workflow →
        **review-skills** (stack-agnostic process module; pre-select by default).
      - A `.claude/rules/` directory, or two or more nested `AGENTS.md` or
        `CLAUDE.md` files → **path-rules**.

@@ -27,5 +27,6 @@ the results into one report. The lenses:
 
 The split: `self-review` is the private pre-flight on your own PR (nothing
 leaves the chat); `pr-review` is the public, tracked review of someone else's.
-Same finding engine (`pr-findings`), different destination. If a tool like `/code-review` already produced findings, hand those
-to `pr-review` instead of re-running the fan-out.
+Same finding engine (`pr-findings`), different destination. If a tool like
+`/code-review` already produced findings, hand those to `pr-review` instead of
+re-running the fan-out.

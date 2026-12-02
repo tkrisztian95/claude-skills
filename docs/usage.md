@@ -44,18 +44,22 @@ flowchart LR
   linear --> plan
   plan --> work["build it"]
   work --> openpr["/open-pr<br/>draft by default"]
-  openpr -.->|"offers"| selfrev
-
-  Q -->|"my PR is done"| ship["/ship-stack<br/>personal, not shipped"]
-  ship --> selfrev["self-review<br/>your PR, fixes on your yes"]
+  openpr -.->|"offers"| selfrev["/self-review<br/>your PR, fixes on your yes"]
+  selfrev -->|"no-ask"| findings["pr-findings<br/>report only, any PR"]
   selfrev -->|"quiz gate"| quiz["/pr-quiz"]
   quiz --> ready["you mark ready"]
+
+  Q -->|"my PR is done"| ship["/ship-stack<br/>personal, not shipped"]
+  ship -->|"no-ask, per PR"| findings
+  ship -->|"quiz gate"| quiz
+  Q -->|"findings only, no comments"| findings
 
   Q -->|"review feedback landed"| addr["/address-review"]
   addr -.->|"offers a re-run after fixes"| selfrev
   Q -->|"lost track, many PRs or sessions"| focus["/focus<br/>one board per topic"]
 
   Q -->|"reviewing someone else's PR"| prrev["/pr-review<br/>shows findings first"]
+  prrev -->|"all no-ask, if no findings yet"| findings
   prrev -->|"quiz gate, before an approve"| quizrev["/pr-quiz N review"]
   quizrev --> approve["you approve"]
 
@@ -192,7 +196,7 @@ stateDiagram-v2
   end note
 ```
 
-`sonar-gate` works the same way on a PR that is already ready for review. `ship-stack` also drives the Draft to Self-review step. `self-review` reviews drafts on purpose; it stops only on a closed or merged PR.
+`sonar-gate` works the same way on a PR that is already ready for review. `ship-stack` also drives the Draft to Self-review step, through `pr-findings`. `pr-findings` reviews drafts on purpose and stops only on a closed or merged PR; `self-review` also stops on a PR that is not yours (use `pr-review` or `pr-findings` there).
 
 The go-ahead points, and what holds each one:
 
@@ -261,7 +265,7 @@ flowchart LR
   end
 
   ship --> openpr
-  ship --> selfrev
+  ship -->|"no-ask"| findings
   ship -.-> qrule
   ship -.->|"post-merge checks, ticket moves"| tracker
   wrap -.->|"hands off"| openpr
@@ -277,7 +281,7 @@ flowchart LR
   openpr -.->|"post-merge checks"| tracker
   pm -.->|"reads the jira epic"| tracker
   prrev -->|"no findings yet"| findings
-  selfrev --> findings
+  selfrev -->|"no-ask"| findings
   openpr -.->|"offers"| selfrev
   addr -.->|"offers a re-run"| selfrev
   prrev -.-> qrule
@@ -328,7 +332,7 @@ The calls, with their source:
 | From | To | When | Source |
 | ---- | -- | ---- | ------ |
 | `ship-stack` | `open-pr` | screenshot upload and safe PR body edits | `skills/personal/ship-stack/SKILL.md`, "This skill reuses other skills" and step 2 |
-| `ship-stack` | `self-review` | before asking to mark ready | ship-stack step 3 |
+| `ship-stack` | `pr-findings` | before asking to mark ready, with `no-ask`; ship-stack asks the fix question itself | ship-stack step 3 |
 | `ship-stack`, `open-pr`, `pr-review` | `pr-quiz` | the shared quiz rule: offers in soft mode, requires a pass in hard mode, nothing when off | the `shared:pr-quiz-gate` block in each SKILL.md |
 | `ship-stack` | tracker | before merge: post-merge checks into the ticket, on your yes; after merge: ticket moves, on your yes | ship-stack step 3 and step 5 |
 | `pr-review` | `pr-findings` | when there are no findings yet | `pr-review` "Getting the findings" |

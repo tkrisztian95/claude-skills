@@ -28,7 +28,8 @@ This skill reuses other skills instead of repeating them:
 
 - **`open-pr`**: screenshot capture and the safe way to edit a PR body.
 - **`github-image-upload`**: uploading a screenshot through the PR's comment box.
-- **`self-review`**: the findings shown before a PR is marked ready.
+- **`pr-findings`**: the findings shown before a PR is marked ready (the
+  engine behind `self-review`, run report-only with `no-ask`).
 - **`jira`**, a Linear MCP server, or `gh issue`: ticket moves after merge.
 
 If a skill is not installed, do that step by hand with the same rules, or skip
@@ -269,10 +270,12 @@ Write temporary body files to the session scratchpad, not to the repo.
 
 ## Step 3: Ready for review
 
-1. **Self-review.** Run `self-review` on each PR, bottom first. Show the merged
+1. **Self-review.** Run `pr-findings <pr> no-ask` on each PR, bottom first
+   (the report-only engine behind `self-review`; this step asks the fix
+   question once for the whole stack instead of per PR). Show the merged
    findings. If there are blocking findings, stop and ask whether to fix them
    first. That includes a Blocking finding named in the report's "Not shown"
-   line: a low confidence score does not clear it. Self-review never posts,
+   line: a low confidence score does not clear it. `pr-findings` never posts,
    and neither does this step.
 2. **Track post-merge checks.** Read each PR's `## Test plan`. For every
    unticked item that can only be verified after merge or deploy and has no
