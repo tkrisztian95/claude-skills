@@ -4,11 +4,13 @@ description: >-
   How to leave review comments on a pull request and follow through after.
   Covers attribution on comments posted under the user's account, tracking the
   threads you open until merge, watching for replies and follow-up commits, and
-  handling unchecked tasks in the PR description. Use whenever you review a PR,
-  post a review or review-thread comment, reply to a PR comment, or the user
+  handling unchecked tasks in the PR description. For someone else's PR; for
+  your own use `self-review`. Use
+  whenever you review a PR, post a review or review-thread comment, reply to a
+  PR comment, or the user
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
-  findings, it invokes `self-review` to generate them (parallel read-only lens
+  findings, it invokes `pr-findings` to generate them (parallel read-only lens
   agents, including spec compliance, a proof lens with before/after
   screenshots for UI changes, diagrams for database and data-flow changes,
   and UI input validation, then a checker that scores each finding's
@@ -27,8 +29,14 @@ description: >-
 
 This skill covers *getting the findings, leaving the review comments, and
 following through after*. If you already have findings — from your own read,
-`/code-review`, `self-review`, or another reviewer skill — skip straight to the
+`/code-review`, `pr-findings`, or another reviewer skill — skip straight to the
 approval gate, then posting and tracking.
+
+This skill is for **someone else's** PR — one you were asked to review. When
+the PR is the user's own (its author equals `gh api user -q .login`), say so
+in one line and switch: `self-review` hardens their own PR and fixes on their
+branch, and `address-review` handles reviewer feedback that landed on it.
+GitHub doesn't let an author approve or request changes on their own PR anyway.
 
 Four guardrails apply whenever you post on a PR:
 
@@ -63,17 +71,17 @@ Four guardrails apply whenever you post on a PR:
 
 ## Getting the findings
 
-If you don't have findings yet, invoke the `self-review` skill (Skill tool) on
+If you don't have findings yet, invoke the `pr-findings` skill (Skill tool) on
 the PR to produce them, **always with the `all` and `no-ask` arguments**
 (`<pr> all no-ask`), so you get every finding at 50 or more, apply the
 threshold yourself, and ask the "verify or go on" question at your own gate. It is the single home of the finding engine: triage, the
 parallel read-only lens agents (spec compliance, diagrams, input validation and
 the rest), skills per lens, the merge, and the re-check by a separate checker
 agent. Don't re-run the fan-out yourself. Take its findings, including any draft
-diagrams, to the approval gate below. `self-review` stops at a chat report; this
+diagrams, to the approval gate below. `pr-findings` stops at a chat report; this
 skill goes on to post (after approval) and track.
 
-Each `self-review` finding is one report line holding a seven-field row:
+Each `pr-findings` finding is one report line holding a seven-field row:
 `severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
 `confidence` is an integer 0–100, `verdict` is `CONFIRMED`, `UNSURE`,
 `UNCHECKED`, or `PROVEN` after the verifier round (refuted findings are already
@@ -84,7 +92,7 @@ from those fields:
 - **Draft a comment** only for a finding with confidence **80 or more** (or the
   threshold the user chose, such as "include 50 and up") and verdict
   `CONFIRMED`, `PROVEN` or `UNSURE`. For a `PROVEN` finding, put the probe in
-  the comment: it is the failing test the author can add. A threshold below 50 is not available: `self-review`
+  the comment: it is the failing test the author can add. A threshold below 50 is not available: `pr-findings`
   names those findings only by `file:line`, in its "Not shown" line. If the
   user wants one of them, re-check it first.
 - **Hidden Blocking findings.** The "Not shown" line names every Blocking
@@ -107,10 +115,10 @@ from those fields:
   `config.js` are worth fixing first"), with no list and no checkboxes.
 
 Findings from another source (your own read, `/code-review`, another reviewer)
-have no `self-review` re-check. Treat them as `UNCHECKED`: show them, and draft
-a comment only for those the user picks. Or hand them to `self-review` first.
+have no `pr-findings` re-check. Treat them as `UNCHECKED`: show them, and draft
+a comment only for those the user picks. Or hand them to `pr-findings` first.
 Either way, still read what is already on the PR: follow
-`../self-review/references/pr-signals.md` (relative to this skill's directory),
+`../pr-findings/references/pr-signals.md` (relative to this skill's directory),
 so the gate shows the bot findings and you don't duplicate them.
 
 ## Approval gate — show findings before posting
@@ -158,13 +166,13 @@ Then show:
 report has lower-confidence findings (every Blocking finding under 80, Should
 fix findings at 50–79, Blocking and Should fix findings left unchecked, and
 `UNSURE` ones; the full list is in
-`../self-review/references/verification.md`, "Second pass"), ask about them
+`../pr-findings/references/verification.md`, "Second pass"), ask about them
 **in the same question** as the findings and the event. Use AskUserQuestion
 when it is available; in a background job, ask in plain text and end the turn.
 Offer two ways:
 
 - **Verify first.** Run the verifier round from
-  `../self-review/references/verification.md`, "Second pass": up to 4 agents,
+  `../pr-findings/references/verification.md`, "Second pass": up to 4 agents,
   one per file, each running a probe (a failing test, a script or a command) in
   a throwaway worktree at the head and the base. State the cost in the option
   (findings, files, agents, models). This runs the PR author's code on the
@@ -259,7 +267,7 @@ A review isn't done when you post it. Track the PR until it merges:
    to be asked.
 
    Re-read the bots too, on the current head commit (same commands as
-   `../self-review/references/pr-signals.md`). SonarCloud edits its one comment
+   `../pr-findings/references/pr-signals.md`). SonarCloud edits its one comment
    in place on each analysis, so compare its `updated_at` and the Sonar check
    run's commit, not the comment count. Report what changed: "Sonar: 2 new
    issues before, 0 now", a new CodeRabbit or Copilot review, a thread that

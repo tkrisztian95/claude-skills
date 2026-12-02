@@ -181,7 +181,7 @@ fields from there.
 | 50-79 | counted in the "Not shown" line | shown in **Lower confidence** |
 | below 50 | counted in the "Not shown" line | named by `file:line` in the "Not shown" line |
 
-`all` is the skill argument (`/self-review 123 all`). The user asking for
+`all` is the skill argument (`/pr-findings 123 all`, or `/self-review 123 all`). The user asking for
 "everything", "all findings" or "lower confidence too" counts as `all`.
 `pr-review` always passes `all` and applies its own threshold. Severity and
 confidence are separate: a Nit can score 100, and a Blocking claim can score 40.

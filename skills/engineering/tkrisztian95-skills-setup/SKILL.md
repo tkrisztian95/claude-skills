@@ -33,7 +33,7 @@ It covers these skills:
 - **pre-mortem** — no config; just confirm it's present.
 - **pr-review** — relies only on the `gh` CLI; its attribution and never-merge
   rules live in the skill itself.
-- **self-review** — no config; needs `gh`.
+- **self-review** / **pr-findings** — no config; need `gh`.
 - **address-review** — needs `gh`, plus `python3` for its review-reply gate (a
   hook the skill registers itself when invoked; an always-on variant is optional).
 - **second-opinion** — needs the `gemini` and/or `ollama` CLI.
@@ -157,11 +157,12 @@ explainer.
 > these as always-on rules outside PR work — e.g. for Slack/commits — offer to
 > add them to `~/.claude/CLAUDE.md`, but the skill doesn't depend on that.)
 
-**E — self-review**
+**E — self-review and pr-findings**
 
-> No config. It's the report-only sibling of pr-review: it reads the PR with
+> No config. `pr-findings` is the shared finding engine: it reads the PR with
 > `gh` (auth from step 1), fans out read-only review agents, and never posts
-> anything. Just confirm `gh auth status` is good.
+> anything. `self-review` runs it on your own PR and fixes on your branch;
+> `pr-review` runs it on someone else's. Just confirm `gh auth status` is good.
 
 **F — address-review**
 

@@ -12,19 +12,20 @@ the results into one report. The lenses:
   performance, architecture, refactoring value, and doc drift (setup files
   changed, so setup docs may be stale).
 
-- **Before requesting human review — self-review (report-only).** Run the
-  `self-review` skill on your own PR. It fans out the review agents, dedupes their
+- **Before requesting human review — self-review (your own PR).** Run the
+  `self-review` skill on your own PR, usually right after opening the draft. It
+  runs the `pr-findings` engine (fans out the review agents, dedupes their
   findings, re-checks each serious one with a separate checker agent, scores its
-  confidence, and reports them **in chat only** — it never posts, edits, or merges.
-  Fix what it surfaces before you hand the PR to a human. Treat a clean self-review
-  as the bar for "ready for review", not a formality.
-- **When posting a review — pr-review.** Use the `pr-review` skill to post. It runs
-  the same fan-out to generate findings (when you don't already have them), then
+  confidence), reports them **in chat only**, and offers to fix them on your
+  branch. It never posts or merges. Treat a clean self-review as the bar for
+  "ready for review", not a formality.
+- **When reviewing someone else's PR — pr-review.** Use the `pr-review` skill. It
+  runs the same `pr-findings` engine (when you don't already have findings), then
   owns the etiquette: attribution on every comment, no `@`-handle, no accidental
   `#N` auto-links, tracking each thread you open through to merge, and **never
   merging without explicit approval**.
 
-The split: `self-review` is the private pre-flight (nothing leaves the chat);
-`pr-review` is the public, tracked review. Same finding engine, different
-destination. If a tool like `/code-review` already produced findings, hand those
+The split: `self-review` is the private pre-flight on your own PR (nothing
+leaves the chat); `pr-review` is the public, tracked review of someone else's.
+Same finding engine (`pr-findings`), different destination. If a tool like `/code-review` already produced findings, hand those
 to `pr-review` instead of re-running the fan-out.

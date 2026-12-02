@@ -493,6 +493,10 @@ is author-added, leave it.
 
 ## After opening
 
+- **Offer a self-review.** End the report with one line: "Draft is up. Run
+  `self-review` on it now?" (it hardens the PR before a human sees it). Only
+  offer: a self-review starts up to 10 agents, so wait for the user's yes.
+  Skip the offer when `self-review` is not installed.
 <!-- shared:never-merge -->
 - **Never merge without explicit approval.** Merging is always a manual,
   user-approved action. Opening, reviewing, or fixing a PR never implies
@@ -529,5 +533,6 @@ not summarize one away.
 - **Branch falls behind the base** while the PR is open: rebase it, as in
   "Before opening". Never merge the base into it, and push only with a
   confirmed `--force-with-lease`.
-- For reviewing the PR and following up on comments, that's the `pr-review`
-  skill's job.
+- For hardening your own PR, that's `self-review`. For feedback reviewers
+  leave on it, that's `address-review`. For reviewing someone else's PR,
+  that's `pr-review`.
