@@ -288,7 +288,8 @@ showing it first.
 its ledger record with the time, what went out (`reply only` or
 `reply + resolve`), and the user's exact words:
 `- Posted: 2026-11-10T14:03Z, reply + resolve, approved by "post and resolve 1, 3"`,
-or `- Posted: 2026-11-10T14:03Z, reply only, approved by "post"`. For an item
+or `- Posted: 2026-11-10T14:03Z, reply only, approved by "post"`. Add the
+read-back result (see **Post**): `read back: matches`. For an item
 that does not go out (left out of the subset, held, the user said no, or the
 post failed), write `- Not posted: <reason>` instead. If the thread is
 resolved later on its own approval, update the line to `reply + resolve` and
@@ -309,6 +310,28 @@ mutation($threadId:ID!){ resolveReviewThread(input:{threadId:$threadId}){ thread
 
 The REST `/replies` route 404s in some setups and has no thread id for the
 gate, so don't use it.
+
+**Keep each body apart.** When a reply body goes through a file, name the file
+by its batch number (`reply-3.md`), never by its thread id. Thread ids can
+differ only by letter case (`PRRT_…UTCX` and `PRRT_…UTCx`). On a
+case-insensitive disk (macOS, Windows) the two files are one file, and the
+first thread gets the second thread's reply. The gate blocks a reply whose
+command names a `PRRT_…` file or folder.
+
+**Read each reply back before the next.** Post one item at a time. After a
+reply posts, read the thread back by its id and compare its newest comment
+with the batch item the user approved for that thread:
+
+```bash
+gh api graphql -f id=PRRT_xxx -f query='
+query($id:ID!){ node(id:$id){ ... on PullRequestReviewThread {
+  path line comments(last:1){ nodes{ databaseId body } } } } }'
+```
+
+If the body or the `path:line` is not that item's, stop. Do not post the
+rest. Tell the user which thread got which text, and fix it only on their word
+(edit the comment in place:
+`gh api -X PATCH repos/<owner>/<repo>/pulls/comments/<databaseId> -F body=@reply-<n>.md`).
 
 A reply that needs a screenshot as evidence (the fixed layout, the corrected
 output): `gh` cannot upload images. Get a `user-attachments` URL with the
@@ -354,7 +377,8 @@ from a `-F query=@file` — it finds each `PRRT_` id's ledger record and blocks
 - `needs-discussion`: replying is allowed, resolving is blocked.
 
 It also blocks the REST `/replies` route and `addPullRequestReviewComment(inReplyTo)`,
-which bypass thread ids. Empty values and placeholders (`TODO`, `TBD`, `?`,
+which bypass thread ids, and a reply or resolve whose command names a file or
+folder after a thread id (`PRRT_….md`, `PRRT_…/`), which can collide by case. Empty values and placeholders (`TODO`, `TBD`, `?`,
 `n/a`, `<...>`) count as missing. It does not see GitHub MCP tools or top-level
 PR comments. Every other Bash command passes through untouched.
 
