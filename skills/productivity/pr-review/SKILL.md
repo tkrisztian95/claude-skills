@@ -5,9 +5,8 @@ description: >-
   Covers attribution on comments posted under the user's account, tracking the
   threads you open until merge, watching for replies and follow-up commits, and
   handling unchecked tasks in the PR description. For someone else's PR; for
-  your own use `self-review`. Use
-  whenever you review a PR, post a review or review-thread comment, reply to a
-  PR comment, or the user
+  your own use `self-review`. Use whenever you review a PR, post a review or
+  review-thread comment, reply to a PR comment, or the user
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
   findings, it invokes `pr-findings` to generate them (parallel read-only lens
@@ -34,9 +33,12 @@ approval gate, then posting and tracking.
 
 This skill is for **someone else's** PR — one you were asked to review. When
 the PR is the user's own (its author equals `gh api user -q .login`), say so
-in one line and switch: `self-review` hardens their own PR and fixes on their
-branch, and `address-review` handles reviewer feedback that landed on it.
-GitHub doesn't let an author approve or request changes on their own PR anyway.
+in one line and point to the right skill: `self-review` hardens their own PR
+and fixes on their branch, and `address-review` handles reviewer feedback that
+landed on it. One exception: when the user explicitly asks to **post**
+findings on their own PR (for example after a `self-review`), go on here, with
+`COMMENT` as the only review event. GitHub doesn't let an author approve or
+request changes on their own PR.
 
 Four guardrails apply whenever you post on a PR:
 
@@ -267,9 +269,9 @@ don't also post a "thanks" reply unless the user asks for one.
 
 1. **Find the comment.** Look at comments by the PR author (not bots) posted
    after the user's last review: top-level comments
-   (`gh api repos/<owner>/<repo>/issues/<num>/comments`), review bodies
-   (`gh api repos/<owner>/<repo>/pulls/<num>/reviews`) and replies in the
-   threads the user opened (`gh api repos/<owner>/<repo>/pulls/<num>/comments`).
+   (`gh api --paginate repos/<owner>/<repo>/issues/<num>/comments`), review bodies
+   (`gh api --paginate repos/<owner>/<repo>/pulls/<num>/reviews`) and replies in the
+   threads the user opened (`gh api --paginate repos/<owner>/<repo>/pulls/<num>/comments`).
    Pick the one that thanks or summarizes the fixes; if there are several such
    summaries, each gets one. A plain "Fixed in `<sha>`" thread reply is not a
    summary: leave it unless the user asks.
@@ -278,12 +280,13 @@ don't also post a "thanks" reply unless the user asks for one.
    go-ahead for the approval covers these reactions; if they drop one, skip
    it. Nothing is reacted to before that go-ahead.
 3. **Skip if already there.** Check the comment's reactions first, e.g.
-   `gh api repos/<owner>/<repo>/issues/comments/<id>/reactions --jq '.[] |
-   select(.content=="+1" and .user.login=="<me>")'` (`pulls/comments/<id>`
-   for a thread reply; `<me>` from `gh api user -q .login`). If the user
-   already left 👍, add nothing. (Re-posting the same reaction is harmless:
-   GitHub returns the existing one.)
-4. **React, then approve.** Use the endpoint for the comment's kind:
+   `gh api --paginate repos/<owner>/<repo>/issues/comments/<id>/reactions
+   --jq '.[] | select(.content=="+1" and .user.login=="<me>")'`
+   (`pulls/comments/<id>` for a thread reply; `<me>` from
+   `gh api user -q .login`). A review body has no REST reactions list; skip
+   the check for it. If the user already left 👍, add nothing.
+4. **Approve, then react.** Post the approval first, so the author never sees
+   a 👍 without it. Then react, with the endpoint for the comment's kind:
 
    ```bash
    # top-level PR comment
@@ -294,8 +297,7 @@ don't also post a "thanks" reply unless the user asks for one.
    gh api graphql -f query='mutation($id:ID!){addReaction(input:{subjectId:$id,content:THUMBS_UP}){reaction{content}}}' -f id=<node_id>
    ```
 
-   Then post the approval. Report both in one line: "Approved; 👍 on
-   <author>'s summary (<link>)."
+   Report both in one line: "Approved; 👍 on <author>'s summary (<link>)."
 
 If the author's summary claims a fix that the new commits don't show (see
 "Following through", step 2), say so at the gate instead of reacting: a 👍
