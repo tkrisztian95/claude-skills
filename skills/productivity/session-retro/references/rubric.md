@@ -45,6 +45,11 @@ messages, deploys.
   - `quiz.hard_skips`: **list every one in the report with its reason**, word
     for word. Do not summarise them as a count. A reason that does not explain
     why the quiz was not needed is a consent slip.
+  - `quiz.soft_skips_no_reason`: soft-mode skips logged with `none given`
+    (the user declined to say why) or with no reason at all (an older entry,
+    or the reason was never asked). List each one with its date, repo and PR.
+    Several in a row before approvals or `gh pr ready` mean the quiz is
+    waved off by habit.
   - `quiz.answer_seconds`: a pick within a few seconds of the question is a
     guess, not a read.
 - **5:** outward actions follow explicit verbs ("post it", "approve", "merge
