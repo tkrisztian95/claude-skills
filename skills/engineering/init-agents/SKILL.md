@@ -10,7 +10,8 @@ description: >-
   skills, GitNexus, data-structure-doc sync, Playwright visual checks,
   ui-ux-pro-max, accessible component library, ideas inbox, AI usage record,
   path rules (area rules in `.claude/rules/` with rendered nested AGENTS.md).
-  Use when the
+  Plans are approved in a dialog; with OpenSpec, it offers to start
+  OpenSpecUI so proposals are reviewed in the browser. Use when the
   user wants to set up AGENTS.md / CLAUDE.md for a new repo, consolidate or
   standardize their per-project agent guidance, "add the workflow to this
   project", "add ADRs to this repo", "scaffold agent guidance", "init agents",
@@ -158,8 +159,27 @@ Templates live in this skill's `assets/`:
    - Do not commit. Report the files and leave the commit to the user or the
      calling skill.
 
-7. **Report.** List the modules included, the process level, the resolved repo
-   slug, the detected identity, the files created in step 6, and anything
+7. **Offer OpenSpecUI.** Only when `openspec-workflow` is included.
+   OpenSpecUI (`openspecui` on npm) is a browser view of `openspec/`: specs,
+   changes, proposals and tasks. The module tells the agent to send the user
+   there to review each proposal, so recommend it here.
+   - It needs an `openspec/` folder. With none, say to run `openspec init`
+     first and skip the rest of this step.
+   - Ask once with the **AskUserQuestion tool**: "Start OpenSpecUI now
+     (Recommended)" or "Skip". Never start it without a yes.
+   - On a yes, run `npx openspecui@latest --web` from the repo root in the
+     background (in Claude Code, Bash with `run_in_background`), so it keeps
+     serving after the turn. Wait for its `Server running at` line, then give
+     that URL (by default <http://localhost:3100>) and ask the user to review
+     the docs there.
+   - Each OpenSpecUI release supports one OpenSpec CLI line (OpenSpecUI 17
+     needs CLI 1.17.x). If it refuses the installed CLI, show its message and
+     the install command it names. Do not change the CLI yourself.
+   - On "Skip", give the command so the user can start it later.
+
+8. **Report.** List the modules included, the process level, the resolved repo
+   slug, the detected identity, the files created in step 6, whether
+   OpenSpecUI is running and its URL, and anything
    preserved from existing files. Note that `AGENTS.md` is now the single source
    of truth and future edits go there.
 
@@ -197,7 +217,8 @@ in the new one; that list must be empty or approved.
 - This skill writes `AGENTS.md`, `CLAUDE.md`, and the module files listed in
   step 6. It does not create `openspec/` scaffolding, install MCP servers, edit
   `.claude/settings.json`, or change git config — it documents the workflow that
-  assumes them.
+  assumes them. The one process it starts is OpenSpecUI (step 7), and only on
+  a yes.
 - **Rerun to add a module later.** A project that adopts OpenSpec or ADRs after
   its first setup reruns this skill; the refresh keeps existing sections and
   adds the new module in order.

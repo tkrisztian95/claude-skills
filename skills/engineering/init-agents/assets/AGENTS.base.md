@@ -25,6 +25,13 @@ code, file or branch.** The plan says what changes, where, in what order, and
 how a failure would be noticed (logs, metrics, errors; `n/a` and why for a
 change with no runtime surface). Typo-level fixes may skip it.
 
+- **Ask for approval in an approval dialog.** When the agent has a question
+  dialog, use it: in Claude Code, `ExitPlanMode` in plan mode, otherwise
+  `AskUserQuestion` with "Approve" and "Change it" options. The dialog can hide
+  earlier chat text, so put the plan inside the dialog (the question, or an
+  option's preview), not only in the chat above it. Without a dialog, ask in
+  chat and wait for an explicit yes. A section below that writes the plan as
+  files says how that plan is reviewed instead.
 - Approval covers what was shown. If the plan changes while you work, stop and
   get the changed plan approved.
 - A question about how something could or should be done is answered with a

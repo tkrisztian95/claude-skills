@@ -4,7 +4,7 @@ Features and behaviour changes go through an OpenSpec change. The OpenSpec
 proposal is that plan: `/opsx:propose` satisfies the plan-before-changes rule,
 and the user approves the proposal before `/opsx:apply`.
 
-Two points where this section refines the base rules:
+Three points where this section refines the base rules:
 
 - **The plan is written as files.** Creating the proposal's own branch and
   files (`openspec/changes/<slug>/**`) and committing them is writing the plan,
@@ -12,6 +12,12 @@ Two points where this section refines the base rules:
   user approves the proposal.
 - **Commit size during `/opsx:apply`.** Here one logical step is one task
   section of `tasks.md`: commit when the section is done, not after each box.
+- **The user reviews the proposal files, instead of the approval dialog.** Do
+  not copy the proposal into a dialog. Name the change and its files, and
+  point the user to it in OpenSpecUI, the browser view of `openspec/`:
+  <http://localhost:3100> when it is running. If it is not running, offer to
+  start it (`npx openspecui@latest`, as a background process) and start it
+  only on a yes. Then ask for approval.
 
 ### Orient
 

@@ -86,7 +86,9 @@ hide inside feature plans.
 One rule holds on both tracks and on every process level: **nothing
 non-trivial changes without a plan I approved first.** The plan says what
 changes, where, in what order, and how a failure would be noticed. A project
-without OpenSpec still plans; it just plans in the chat or in the issue.
+without OpenSpec still plans; the agent shows the plan in an approval dialog
+(or in the issue) and waits for my yes. With OpenSpec the proposal files are
+the plan, and I review them in OpenSpecUI, a browser view of `openspec/`.
 
 ## ADR rules
 

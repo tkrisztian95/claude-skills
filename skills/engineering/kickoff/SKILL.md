@@ -201,7 +201,8 @@ set the stage 4 row to `done`, naming the accepted ADRs.
 ## Stage 5. Scaffold
 
 - Give the plan first (which projects, which build tool and versions, which CI
-  jobs, what is left out) and wait for approval, as `AGENTS.md` requires. The
+  jobs, what is left out) in an approval dialog, and wait for approval, as
+  `AGENTS.md` requires. The
   scaffold goes to `main`, so this is the user's chance to object before
   anything is committed.
 - Create the starter projects the accepted ADRs describe, and nothing more: no
@@ -219,7 +220,8 @@ One thin path through every layer the ADRs define, end to end, with tests. It
 proves the decisions fit together before features pile on.
 
 - Give the plan first (what the slice does, which layers it touches, what is
-  left out) and wait for approval, as `AGENTS.md` requires.
+  left out) in an approval dialog, and wait for approval, as `AGENTS.md`
+  requires.
 - This is the first work on its own branch. When it is ready, ask the user to
   name the push and the draft PR; do neither before they do.
 - If the slice shows an ADR is wrong, stop and propose a new or amended ADR.
@@ -244,7 +246,9 @@ On the `full` level, offer OpenSpec for behaviour changes:
 3. Run `openspec init`, then put the constraints from the accepted ADRs into
    `openspec/config.yaml` (context, and per-artifact rules such as "the
    proposal lists the ADRs it relies on").
-4. Invoke `init-agents` again to add the `openspec-workflow` module.
+4. Invoke `init-agents` again to add the `openspec-workflow` module. It
+   recommends OpenSpecUI and, on a yes, starts it so the user can review the
+   specs in a browser.
 
 **Gate:** the user accepts the ADR.
 
