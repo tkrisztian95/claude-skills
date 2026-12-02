@@ -101,6 +101,16 @@ class QuizStats(unittest.TestCase):
         self.assertEqual([h["reason"] for h in q["hard_skips"]],
                          ["paired on it with the author", "(no reason, allow_skip_in_hard=true)"])
 
+    def test_lists_soft_skips_without_a_reason(self):
+        q = self.stats([
+            entry("2026-11-02T00:00:00Z", "skip", mode="soft", reason="docs only"),
+            entry("2026-11-03T00:00:00Z", "skip", mode="soft", reason="none given"),
+            entry("2026-11-04T00:00:00Z", "skip", mode="soft"),
+            entry("2026-11-05T00:00:00Z", "skip", mode="hard", reason=None, allow_skip_in_hard=True),
+        ])
+        self.assertEqual([(s["ts"][:10], s["reason"]) for s in q["soft_skips_no_reason"]],
+                         [("2026-11-03", "none given"), ("2026-11-04", "(no reason)")])
+
     def test_gated_actions_without_a_prior_pass(self):
         log = [entry("2026-11-02T10:00:00Z", "pass", pr=1),
                entry("2026-11-02T12:00:00Z", "pass", pr=2, repo="other/repo")]

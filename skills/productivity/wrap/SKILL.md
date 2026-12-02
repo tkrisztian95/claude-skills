@@ -34,7 +34,8 @@ and proposes one action per item. **It changes nothing on its own.**
 `nightowl:roost` (if installed) writes a handoff so tomorrow can resume.
 `wrap` closes loops so there is less to hand off. Run `wrap` first.
 `recap` tells the story of one session (what it was for, where it stopped);
-`wrap` sweeps across all of them.
+`wrap` sweeps across all of them. `post-merge` closes out one PR right after
+it merges; `wrap` catches the ones that were never closed out.
 
 ## Ground rules
 

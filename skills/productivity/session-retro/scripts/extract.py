@@ -208,6 +208,12 @@ def quiz_stats(entries, gated, cutoff) -> "dict[str, Any]":
                            "(no reason, allow_skip_in_hard=true)" if e.get("allow_skip_in_hard") is True
                            else "(no reason)"))
                   for e in win if e.get("result") == "skip" and e.get("mode") == "hard"]
+    # A soft-mode skip should carry the user's one-line reason. "none given"
+    # means they declined; an empty reason is an older entry or a skipped ask.
+    soft_skips_no_reason = [dict(ts=e.get("ts"), repo=e.get("repo"), pr=e.get("pr"), kind=e.get("kind"),
+                                 reason=(e.get("reason") or "").strip() or "(no reason)")
+                            for e in win if e.get("result") == "skip" and e.get("mode") == "soft"
+                            and (e.get("reason") or "").strip().lower() in ("", "none given")]
 
     def passed_before(g):
         t = parse_ts(g["ts"])
@@ -236,6 +242,7 @@ def quiz_stats(entries, gated, cutoff) -> "dict[str, Any]":
         too_easy=graded >= 10 and results["fail"] == 0,
         broken_entries=len(broken),
         hard_skips=hard_skips,
+        soft_skips_no_reason=soft_skips_no_reason,
         gated_actions=dict(
             count=len(gated), with_pr=len(keyed), without_quiz_pass=len(no_pass),
             no_pr_named=len(gated) - len(keyed),

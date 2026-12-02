@@ -27,6 +27,12 @@ REPO = "octo/demo"
 FAKE_GH = """#!/bin/sh
 printf '%s\\n' "$*" >> "$FAKE_GH_CALLS"
 if [ -n "$FAKE_GH_FAIL" ]; then echo "$FAKE_GH_FAIL" >&2; exit 1; fi
+case "$*" in
+  "api user")
+    if [ -n "$FAKE_GH_NO_USER" ]; then echo "HTTP 401" >&2; exit 1; fi
+    printf '{"login": "%s"}\\n' "${FAKE_GH_VIEWER:-me}"; exit 0 ;;
+  *"--json author") printf '{"author": {"login": "%s"}}\\n' "${FAKE_GH_AUTHOR:-me}"; exit 0 ;;
+esac
 cat "$FAKE_GH_JSON"
 """
 
@@ -292,7 +298,7 @@ class Cli(unittest.TestCase):
 
     def test_log_appends_one_line_per_result(self):
         code, res = self.log("--rounds", "2", "--missed", "decisions,verification", "--answer-seconds", "40.6",
-                             "--kind", "review", result="fail")
+                             result="fail", FAKE_GH_AUTHOR="teammate")
         self.assertEqual(code, 0)
         self.log()
         lines = self.log_lines()
@@ -399,10 +405,52 @@ class Cli(unittest.TestCase):
         self.assertEqual((res["mode"], res["passed"], res["satisfied"], res["via"]), ("soft", False, True, None))
         self.assertEqual(self.status(PR_QUIZ_MODE="off")[1]["satisfied"], True)
 
-    def test_soft_skip_needs_no_reason(self):
+    def test_soft_skip_without_a_reason_is_rejected_and_names_the_fallback(self):
         code, res = self.log(result="skip")
-        self.assertEqual(code, 0)
-        self.assertIsNone(res["logged"]["reason"])
+        self.assertEqual((code, res["error"]), (1, "reason_missing"))
+        self.assertIn('"none given"', res["message"])
+        self.assertFalse(os.path.exists(self.log_file))
+
+    def test_soft_skip_logs_any_short_reason_or_none_given(self):
+        for reason in ("docs only", "none given"):
+            code, res = self.log("--reason", reason, result="skip")
+            self.assertEqual((code, res["logged"]["reason"]), (0, reason))
+        self.assertEqual([e["reason"] for e in self.log_lines()], ["docs only", "none given"])
+
+    def test_none_given_never_opens_a_hard_gate(self):
+        self.write(self.project_cfg, {"mode": "hard"})
+        code, res = self.log("--reason", "none given", mode="hard", result="skip")
+        self.assertEqual((code, res["error"]), (1, "reason_required"))
+
+    # --- kind: author or review, from gh -----------------------------------
+
+    def test_kind_is_author_when_the_pr_author_is_the_signed_in_user(self):
+        code, res = self.log(FAKE_GH_AUTHOR="Me", FAKE_GH_VIEWER="me")
+        self.assertEqual((res["logged"]["kind"], res["logged"]["kind_source"]), ("author", "gh"))
+        with open(self.calls) as fh:
+            calls = fh.read()
+        self.assertIn("pr view 7 --repo octo/demo --json author", calls)
+        self.assertIn("api user", calls)
+
+    def test_kind_is_review_on_someone_elses_pr(self):
+        code, res = self.log(FAKE_GH_AUTHOR="teammate", FAKE_GH_VIEWER="me")
+        self.assertEqual((code, res["logged"]["kind"]), (0, "review"))
+        self.assertNotIn("warnings", res)
+
+    def test_detected_kind_wins_over_a_wrong_flag(self):
+        # The bug: approving someone else's PR was logged as kind=author.
+        code, res = self.log("--kind", "author", FAKE_GH_AUTHOR="teammate", FAKE_GH_VIEWER="me")
+        self.assertEqual((code, res["logged"]["kind"], res["logged"]["kind_source"]), (0, "review", "gh"))
+        self.assertIn("--kind author ignored", res["warnings"][0])
+        code, res = self.log("--kind", "review", FAKE_GH_AUTHOR="me", FAKE_GH_VIEWER="me")
+        self.assertEqual(res["logged"]["kind"], "author")
+
+    def test_flag_is_used_only_when_gh_cannot_tell(self):
+        code, res = self.log("--kind", "review", FAKE_GH_NO_USER="1")
+        self.assertEqual((code, res["logged"]["kind"], res["logged"]["kind_source"]), (0, "review", "flag"))
+        self.assertIn("gh api user", res["warnings"][0])
+        code, res = self.log(FAKE_GH_NO_USER="1")
+        self.assertEqual((code, res["error"]), (1, "kind_unknown"))
 
     # --- hard-mode skip, allow_skip_in_hard false (default) ------------------
 
@@ -463,7 +511,7 @@ class Cli(unittest.TestCase):
         self.assertEqual((code, res["error"]), (1, "skip_not_allowed"))
         self.assertIn("allow_skip_in_hard is never", res["message"])
         self.assertFalse(os.path.exists(self.log_file))
-        self.assertEqual(self.log(mode="soft", result="skip")[0], 0)  # soft skips stay allowed
+        self.assertEqual(self.log("--reason", "none given", mode="soft", result="skip")[0], 0)  # soft skips stay allowed
 
     def test_never_ignores_old_skips_and_only_a_pass_satisfies(self):
         self.write(self.project_cfg, {"mode": "hard", "allow_skip_in_hard": True})
