@@ -172,7 +172,7 @@ stateDiagram-v2
   PreMortem --> Draft : open-pr links the report
   Draft --> SelfReview : self-review
   SelfReview --> Draft : fix on your yes, then offers a re-run
-  SelfReview --> Quiz : pr-quiz
+  SelfReview --> Quiz : pr-quiz gate before ready (open-pr, ship-stack rule)
   Quiz --> Ready : YOU mark ready
   Ready --> Feedback : reviewers comment
   Feedback --> Ready : address-review, YOU approve the replies

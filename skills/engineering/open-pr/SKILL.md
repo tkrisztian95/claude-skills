@@ -433,8 +433,9 @@ Or `--body "$(cat <<'EOF' … EOF)"`. Add `--web` to open it in the browser for
 final review.
 
 Return the PR URL and say it is a draft, with the command to mark it ready:
-`gh pr ready <n>`. If `pr-quiz` is installed, offer `/pr-quiz <n>` before the
-user marks it ready (rule in "After opening"). Then write the approved ticket edits or issues and link them (see
+`gh pr ready <n>`. If `pr-quiz` is installed, remind the user to run
+`/pr-quiz <n>` before they mark it ready (a statement, not a question; the
+rule in "After opening" applies when they mark it ready). Then write the approved ticket edits or issues and link them (see
 "Post-merge checks get tracked").
 
 ## Adding a screenshot through the browser
@@ -517,7 +518,7 @@ is author-added, leave it.
 - **Offer a self-review** as the closing question: "Draft is up. Run
   `self-review` on it now?" (it hardens the PR before a human sees it). Only
   offer: a self-review starts up to 10 agents, so wait for the user's yes.
-  Skip it when `self-review` is not installed.
+  Skip it when `self-review` or `pr-findings` is not installed.
 <!-- shared:never-merge -->
 - **Never merge without explicit approval.** Merging is always a manual,
   user-approved action. Opening, reviewing, or fixing a PR never implies

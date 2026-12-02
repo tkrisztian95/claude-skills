@@ -36,7 +36,7 @@ branch. Typical moments:
 ## 1. Check it is your PR
 
 Resolve the PR from the argument, or from the current branch
-(`gh pr view --json number,author,headRefName,headRefOid,state,isDraft`). Then
+(`gh pr view --json number,author,baseRefName,headRefName,headRefOid,state,isDraft`). Then
 compare its author with `gh api user -q .login`.
 
 - **Yours** → go on.
@@ -76,8 +76,11 @@ and leave the report itself as it is:
   an ancestor of the new one (`git merge-base --is-ancestor <old> <new>`),
   list `git log --oneline <old>..<new>`. If not, the branch was rebased: use
   `git range-diff <base> <old> <new>` with the pinned base
-  (`origin/<baseRefName>`), so commits the rebase pulled in from the base are
-  not counted as PR changes, and say it was rebased.
+  (`origin/<baseRefName>`; with no PR, the base `pr-findings` used), so
+  commits the rebase pulled in from the base are not counted as PR changes,
+  and say it was rebased. If the PR's base branch changed since the last run
+  (retargeted, for example after a stacked parent merged), say "base changed;
+  delta not reliable" and list only the new head's commits.
 - **Findings**: name each shown finding on a file or line those commits
   changed, and mark every finding that was also in the previous run "still
   open", wherever it is.
@@ -116,26 +119,29 @@ name what is left instead of calling it ready.
 
 ## 4. Fix on your branch
 
+**Before the first fix, check once that you fix the code that was reviewed.**
+The working tree must be on `headRefName` (with no PR, the branch you
+reviewed), at exactly the `Reviewed head:` sha (`headRefOid`; with no PR, the
+`git rev-parse HEAD` recorded in step 2), and clean: `git branch --show-current`, `git rev-parse HEAD` and
+`git status --porcelain`. If any check fails, stop and tell the user what to
+do: switch to the branch, pull it, push the unpushed commits and re-run (they
+were not reviewed), or commit or stash their changes. Never switch, pull or
+stash for them. Later fixes in the same round go on top of your own fix
+commits.
+
 A finding is still a claim until a probe confirms it. For each finding the
 user picked:
 
-1. **Fix only on the code that was reviewed.** The working tree must be on
-   `headRefName`, at exactly `headRefOid`, and clean: `git branch
-   --show-current`, `git rev-parse HEAD` and `git status --porcelain`. With
-   no PR: the current branch, clean. If any check fails, stop and tell the
-   user what to do: switch to the branch, pull it, push the unpushed commits
-   and re-run (they were not reviewed), or commit or stash their changes.
-   Never switch, pull or stash for them.
-2. **Red first.** Write the failing test or run the probe that shows the
+1. **Red first.** Write the failing test or run the probe that shows the
    problem (the verifier's probe or the checker's evidence is a good start).
    If it doesn't fail, the finding is wrong: drop it and say why.
-3. **Fix, then green.** The probe passes. Also check the opposite case still
+2. **Fix, then green.** The probe passes. Also check the opposite case still
    works, so the fix doesn't break the inverse path.
-4. **Scope.** If the problem also exists on the base branch, it is
+3. **Scope.** If the problem also exists on the base branch, it is
    pre-existing: propose a follow-up (an issue or a separate PR) instead of
    fixing it here, unless this PR cannot work without it. Create the follow-up
    only after the user agrees.
-5. **Commit** each fix on its own, or one per file, with a message that names
+4. **Commit** each fix on its own, or one per file, with a message that names
    the finding.
 
 Then show the user what you did per finding (probe, before → after, commit
