@@ -22,6 +22,9 @@ report as an Open question.
 ## 1. Fetch
 
 ```bash
+# Merge state: can the PR merge into its base? (see "Merge state" below)
+gh pr view <num> --json mergeable,mergeStateStatus
+
 # Top-level PR comments: SonarCloud, Codecov, CodeRabbit summaries, people
 gh api --paginate "repos/{owner}/{repo}/issues/<num>/comments" \
   --jq '.[] | {user: .user.login, type: .user.type, updated_at, url: .html_url, body}'
@@ -56,6 +59,44 @@ also annotate runner notices ("Node.js 20 is deprecated") with the path
 A bot is a user whose `type` is `Bot` or whose login ends in `[bot]`.
 
 ## 2. Read each source
+
+### Merge state
+
+A PR with a merge conflict cannot merge, however clean its code is. Read the
+two fields from the fetch above:
+
+| `mergeable` | `mergeStateStatus` | Meaning | Report |
+| ----------- | ------------------ | ------- | ------ |
+| `CONFLICTING` | `DIRTY` | conflicts with the base branch | `conflicts` + the files |
+| `MERGEABLE` | `BEHIND` | no conflict, but the base moved and branch protection wants the branch up to date | `behind base` |
+| `MERGEABLE` | `BLOCKED` | no conflict; a required review or check is missing | `clean` (the checks and reviews are reported elsewhere) |
+| `MERGEABLE` | `CLEAN`, `UNSTABLE`, `HAS_HOOKS`, `DRAFT` | no conflict | `clean` |
+| `UNKNOWN` | `UNKNOWN` | GitHub has not computed it yet | ask again once after a few seconds; then use the local check |
+
+GitHub does not name the conflicting files. Find them with a local trial
+merge of the pinned refs. It writes objects only, never the working tree,
+the index or a ref, so it is safe in the user's checkout:
+
+```bash
+git merge-tree --write-tree --name-only --no-messages "$base" "$head"
+# exit 0: merges cleanly. exit 1: conflicts; the lines after the first
+# (a tree id) are the conflicting paths. Any other exit: the check failed.
+```
+
+It needs git 2.38 or later. On an older git, or when it fails, report the
+GitHub state alone and say the files are unknown. Use the local result also
+when GitHub still says `UNKNOWN`, and when there is no PR (the local-branch
+fallback): it then is the only merge check, and the report says so.
+
+When the two disagree (GitHub says `CONFLICTING`, the local merge is clean),
+the local `$base` is likely stale: run `git fetch origin <baseRefName>` once
+and check again. If they still disagree, report both.
+
+Report the result in the **Mergeable** line (SKILL.md, "The report"), not as a
+finding: it gets no checker and no confidence score. Conflicts or `behind base`
+are work left on the PR. The fix is to rebase the branch onto its base,
+resolve each conflict, and run the tests again. Never merge the base into the
+branch to fix it. This skill only reports it.
 
 ### SonarCloud / SonarQube
 

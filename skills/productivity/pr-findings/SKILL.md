@@ -10,8 +10,9 @@ description: >-
   spec and CLAUDE.md compliance, history, diagrams for database or data-flow
   changes, UI input validation, and always-on proof: tests green on head, a
   run test plan, before/after screenshots for UI changes). Lists what is
-  already on the PR (bot comments, check-run annotations, unresolved threads,
-  new issues under a passed SonarCloud gate). Rates technical and business
+  already on the PR (merge conflicts with the base and the files they are
+  in, bot comments, check-run annotations, unresolved threads, new issues
+  under a passed SonarCloud gate). Rates technical and business
   impact, low to critical. Shows findings at confidence 80 or more; `all`
   adds 50–79. Then offers to verify lower-confidence findings with agents
   that run a probe in a throwaway worktree. The shared engine behind
@@ -73,7 +74,7 @@ The target is a PR, yours or someone else's, identified by a link or number:
 Pull the diff and context read-only:
 
 ```bash
-gh pr view <num> --json title,body,state,isDraft,baseRefName,headRefName,headRefOid,author,files,additions,deletions
+gh pr view <num> --json title,body,state,isDraft,baseRefName,headRefName,headRefOid,author,files,additions,deletions,mergeable,mergeStateStatus
 gh pr diff <num>
 ```
 
@@ -148,15 +149,17 @@ A cheap first step. Do it inline from the `gh pr view` output, or hand it to one
 
 ## Read what is already on the PR
 
-Before triage, collect the findings the PR already carries: bot comments and
+Before triage, collect the findings the PR already carries: the merge state
+(does it conflict with its base, and in which files), bot comments and
 reviews (SonarCloud, CodeRabbit, Copilot, Codecov), check runs and their
 `file:line` annotations, and unresolved review threads from anyone. A quality
 gate that **passed** can still list new issues, security hotspots, or low
 coverage on new code: report those whatever the gate says. The fetch commands,
 how to read each source, and how to get each Sonar issue's `file:line` are in
 `references/pr-signals.md`. Read it and follow it. Run it inline or in one
-`haiku` helper; it does not count toward the agent budget. Skip it only when
-there is no PR (the local-branch fallback).
+`haiku` helper; it does not count toward the agent budget. Skip it when there
+is no PR (the local-branch fallback), except the local merge check
+(`git merge-tree`, in "Merge state"), which runs on every run.
 
 Give the lens agents the list as "already flagged on the PR". Give agent C
 (the proof lens) the author's comments and the check runs on `$head` too: they
@@ -486,6 +489,7 @@ Re-checked 8 of 10 blocking and should-fix findings with 4 checkers. Showing con
 Proof: partial — CI "test" green on head; src/lib/session.test.ts:40 fails on base (traced, not run); no screenshot for the Timer.tsx UI change.
 Impact: high — resume() signature changed (7 callers in 3 packages, git grep); new persisted session shape, migration has a down step (rollback: needs care); no flag. Watch: resume errors in the API log; no alert covers them.
 Business: every user who resumes a session (issue 41, "resume after crash"); visible: restored timers; no money or personal data; needs a release note.
+Mergeable: conflicts with main (GitHub: CONFLICTING) in src/lib/session.ts, package-lock.json. Rebase onto main and resolve them.
 ### Blocking
 - Blocking | src/lib/session.ts:142 | resume() divides by `total` without guarding 0 | return early when total is 0 | 95 | CONFIRMED | src/lib/session.ts:138: no zero check before the division
 ### Should fix
@@ -518,6 +522,12 @@ The **Impact** and **Business** lines come right after the Proof line, always.
 They are not findings and get no confidence score. Their format is in
 `references/impact.md`.
 
+The **Mergeable** line comes right after the Business line, always. It holds
+`clean`, `behind base`, `conflicts` (with the conflicting files) or `unknown`,
+the GitHub state in parentheses, and the source when there is no PR
+(`local merge-tree only`). How to get it is in `references/pr-signals.md`,
+"Merge state". It is not a finding and gets no confidence score.
+
 Severity buckets: **Blocking** (correctness/security/regression — would break prod
 or callers), **Should fix** (real but not release-stopping), **Nits** (cosmetic),
 **Open questions / coverage** (things to confirm, missing tests). With `all`, add
@@ -547,7 +557,9 @@ Then a one-paragraph **Overall**: is the change sound, **is it proven** (does
 the PR show it works, or only claim it), **what is its impact** (the level and
 what drives it), what (if anything) blocks it, what
 you'd want before it's ready for human review. A PR whose proof is `missing` is
-not ready for human review, even with no other finding. Be honest — if it's clean, say
+not ready for human review, even with no other finding. Neither is a PR with
+merge conflicts: the reviewer would review code that changes when the
+conflicts are resolved. Be honest — if it's clean, say
 so plainly; don't manufacture findings to look thorough.
 
 ## After the report — verify or go on
