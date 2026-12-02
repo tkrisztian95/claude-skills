@@ -159,6 +159,23 @@ blocks it, whatever the other answers say. A no-option that repeats the verb
 ("Not yet, merge after CI") blocks too. A message you send while Claude is working
 counts as your latest typed message too.
 
+A question is not consent. A typed sentence that ends with `?`, or starts
+with can, could, should, would, shall, is, are, do, does, did, how, what, why,
+when, where or which, names nothing: "can we close the issue?" does not let
+`gh issue close` through, and neither does "could you merge PR 3?" (Claude asks
+back, and your "yes" passes). Other sentences in the same message still count:
+"can we close it? yes close it" passes, and so does a tag question like "close
+the issue, ok?" or a condition like "when CI is green, merge it". An either/or
+question ("close it, or leave it open?") blocks. Answers in the question dialog
+are never treated as questions.
+
+A bulk status change needs a scope. When your message asks to move, close or
+set the status of tickets in bulk ("move tickets to done if they are merged")
+and names no ticket id (`ABC-123`), `#N`, tracker URL or single project ("the
+Payments project"), an MCP call that sets an issue's state is blocked, and
+Claude is told to list the tickets it would move (id, project, current and new
+status) and ask you first.
+
 On a block, Claude is told to show you the exact draft and ask with an explicit
 verb.
 

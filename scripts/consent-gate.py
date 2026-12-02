@@ -18,6 +18,18 @@ its own, judged by the same three rules, with the question as Claude's message
 ("Approve the stg deploy now?" — picked "Yes"). It replaces any older typed
 message, so a "Not yet" there, or a dismissed dialog, blocks.
 
+A typed question is not consent: "can we close the issue?" or "how is the
+release now? did you publish it?" names nothing. Only the message's
+non-question sentences count, so "can we close it? yes close it" and the tag
+question "close the issue, ok?" still consent (see imperative_part). Dialog
+answers are not treated as questions.
+
+A bulk status change needs a scope: when the consenting message asks to move,
+close or set the status of tickets in bulk ("move tickets to done if they are
+merged") and names no ticket id, #N, tracker URL or single project, an MCP
+write that sets an issue's state is blocked until Claude confirms which
+project or tickets (see unscoped_bulk).
+
 A bare "ok", "do it", "retry" or "do as suggested" is not consent for an
 outward action. Local work (files, git commit, git push, gh pr edit, reads) is
 never gated. One write passes without a named verb: moving a ticket to its
@@ -167,9 +179,10 @@ AFFIRM_RE = re.compile(
 DENY_RE = re.compile(r"\b(?:no|nope|not|don'?t|do\s+not|never|wait|hold|stop|later|instead)\b", re.I)
 
 
-def answers_question(user_text, claude_text, family):
-    """User said yes to a question of Claude's that named the action."""
-    if not claude_text or not AFFIRM_RE.search(user_text) or DENY_RE.search(user_text):
+def answers_question(user_text, claude_text, family, deny_text=None):
+    """User said yes to a question of Claude's that named the action. deny_text (default user_text) is the
+    text checked for a no-word: the whole message, when user_text is only its imperative part."""
+    if not claude_text or not AFFIRM_RE.search(user_text) or DENY_RE.search(deny_text or user_text):
         return False
     questions = [q for q in re.split(r"(?<=[.!?:\n])\s+", claude_text) if re.search(r"\?[\s*_`)\]]*$", q)]
     return any(names_action(q, family) for q in questions)
@@ -220,6 +233,124 @@ def consents(user_text, claude_text, family):
             or picks_defined_reply(user_text, claude_text, family))
 
 
+# --- questions ------------------------------------------------------------------
+# A typed question never consents: "can we close the issue?" asks, it does not tell. The rule, per sentence
+# (split at . ! ? ; followed by a space, and at line breaks):
+#   - a sentence that ends with "?", or starts with a question word (QUESTION_START_RE, after leading
+#     whitespace and fillers like "so", "and"), is a question and is dropped;
+#   - a tag question is not a question: "close the issue, ok?" is judged as "close the issue";
+#   - a leading yes is its own sentence: "yes, and can you also delete the branch?" keeps "yes";
+#   - "when/where X, Y" without "?" is a condition: only Y is judged ("when CI is green, merge it").
+# The rules then run on the sentences left (the imperative part). A no-word anywhere in the message still
+# cancels a yes. Dialog answers are not filtered: Claude wrote the options, and a pick is an answer.
+
+QUESTION_START_RE = re.compile(
+    r"^\W*(?:(?:so|and|but|also|then|well|now|hey|hmm|btw)\b[\s,]*)*"
+    r"(?:can|could|should|would|shall|is|are|does|did|how|what|why|when|where|which|"
+    r"do(?!\s+(?:it|so|that|this|both|all|as|the|them|those|these|one|a|an|my|our|your)\b))\b",
+    re.I,
+)
+ENDS_WITH_Q_RE = re.compile(r"\?[!?.\s)\]*_`'\"]*$")
+TAG_QUESTION_RE = re.compile(
+    r",\s*(?:ok(?:ay)?|alright|all\s+right|right|yes|yeah|please|k|cool|good|sure|thanks)\s*\?+[!?.\s]*$", re.I)
+LEAD_AFFIRM_RE = re.compile(r"^(\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|great|perfect|good|thanks)\b)\s*[,:;\-–—]\s*",
+                            re.I)
+CONDITION_RE = re.compile(r"^\W*(?:when|where)\b[^,?]*,\s*(\S[\s\S]*)$", re.I)
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
+
+
+def is_question(sentence):
+    return bool(ENDS_WITH_Q_RE.search(sentence) or QUESTION_START_RE.match(sentence))
+
+
+def imperative_part(text):
+    """The sentences of a typed message that are not questions, joined; "" when it only asks."""
+    kept = []
+    for s in SENTENCE_SPLIT_RE.split(text or ""):
+        s = s.strip()
+        m = LEAD_AFFIRM_RE.match(s)
+        if m:
+            kept.append(m.group(1).strip())
+            s = s[m.end():]
+        tag = TAG_QUESTION_RE.search(s)
+        if tag:
+            s = s[: tag.start()]
+        cond = CONDITION_RE.match(s)
+        if cond and not ENDS_WITH_Q_RE.search(s):
+            s = cond.group(1)
+        if s.strip() and not is_question(s):
+            kept.append(s.strip())
+    return ". ".join(kept)
+
+
+def typed_consents(user_text, claude_text, family):
+    """consents() for a typed message: only its imperative part can name the action or say yes."""
+    told = imperative_part(user_text)
+    return (names_action(told, family) or answers_question(told, claude_text, family, deny_text=user_text)
+            or picks_defined_reply(told, claude_text, family))
+
+
+# --- bulk status changes -----------------------------------------------------------
+# "move tickets to done if they are merged" names the verb but not which tickets. A status change on an
+# issue then needs a scope in the same message: a ticket id (ABC-123), a #N, a tracker URL, or one named
+# project ("the Payments project", "project Payments"). Or the message is a yes to Claude's question that
+# named the scope ("Move ABC-12 and ABC-13 to Done?" — "yes").
+
+STATUS_FIELDS = ("state", "status", "stateId", "statusId", "state_id", "status_id", "stateName", "statusName",
+                 "transition", "transitionId", "transition_id")
+ISSUE_TOOL_RE = re.compile(r"issue|ticket|workitem|story", re.I)
+STATUS_TOOL_VERBS = ("save", "update", "edit", "transition", "move", "set", "close")
+STATUS_VERBS = verbs("move", "close", "set", "mark", "transition", "resolve", "cancel", "complete", "finish",
+                     "update")
+BULK_NOUN_RE = re.compile(
+    r"\b(?:tickets|issues|stories|tasks|work\s*items|bugs|cards)\b|"
+    r"\b(?:all|every|each|any)\b(?:\s+[\w-]+){0,3}?\s+(?:tickets?|issues?|stor(?:y|ies)|tasks?|work\s*items?|"
+    r"bugs?|cards?)\b", re.I)
+SCOPE_KEY_RE = re.compile(r"(?<![\w/.-])(?!(?:utf|sha|iso|rfc|cve|pep|es|md)-)[A-Za-z][A-Za-z0-9]{1,9}-\d{1,7}(?![\w-])",
+                          re.I)
+SCOPE_REF_RE = re.compile(r"(?<![\w&])#\d+\b|https?://\S+/(?:issues?|browse|tickets?|workitems?)/\S+", re.I)
+NOT_A_NAME = (r"(?:the|this|that|these|those|our|my|your|their|its|a|an|same|right|wrong|other|each|every|any|"
+              r"all|one|current|whole|entire|is|was|that|which|where|and|or|to|in|with|for|of|on|at)\b")
+SCOPE_PROJECT_RE = re.compile(
+    r"\bproject\s+(?:named\s+|called\s+)?[\"'“]?(?!" + NOT_A_NAME + r")[A-Za-z0-9]|"
+    r"(?<![\w-])(?!" + NOT_A_NAME + r")[A-Za-z0-9][\w.&-]*[\"'”]?\s+project\b", re.I)
+
+
+def is_status_change(payload):
+    """An MCP write on an issue that sets its state: save_issue {state}, transitionJiraIssue, update_issue."""
+    tool = payload.get("tool_name") or ""
+    if not tool.startswith("mcp__") or "__" not in tool[5:]:
+        return False
+    name = tool.rsplit("__", 1)[1]
+    words = []
+    for part in re.split(r"[_\-]+", name):
+        words.extend(camel_words(part) or [part.lower()])
+    if not ISSUE_TOOL_RE.search("".join(words)) or not any(w in STATUS_TOOL_VERBS for w in words):
+        return False
+    if "transition" in words:
+        return True
+    ti = payload.get("tool_input")
+    ti = ti if isinstance(ti, dict) else {}
+    fields = ti.get("fields") if isinstance(ti.get("fields"), dict) else {}
+    return any(d.get(f) not in (None, "", [], {}) for d in (ti, fields) for f in STATUS_FIELDS)
+
+
+def has_scope(text):
+    return bool(SCOPE_KEY_RE.search(text or "") or SCOPE_REF_RE.search(text or "")
+                or SCOPE_PROJECT_RE.search(text or ""))
+
+
+def unscoped_bulk(pairs, family):
+    """The user text of the first turn that asks for a bulk status change with no scope, or None."""
+    for u, c in pairs:
+        if not (names_action(u, STATUS_VERBS) and BULK_NOUN_RE.search(u)) or has_scope(u):
+            continue
+        if c and has_scope(c) and answers_question(u, c, family):
+            continue  # "yes, move them" to Claude's question that listed the tickets
+        return u
+    return None
+
+
 # A verb right after one of these words is used as a noun: "after the merge", "which merge method".
 NOUN_BEFORE_RE = re.compile(r"\b(?:the|a|an|this|that|which|what|each|every|its|your|my|our|their)\s+$", re.I)
 
@@ -247,7 +378,7 @@ def turn_consents(kind, turns, family):
     if kind == "dismissed":
         return False
     if kind == "typed":
-        return any(consents(u, c, family) for u, c in turns)
+        return any(typed_consents(u, c, family) for u, c in turns)
     if not any(consents(u, c, family) and not DENY_RE.search(u) for u, c in turns):
         return False
     return not any(DENY_RE.search(u) for u, c in turns if asks_about(c or "", family))
@@ -727,6 +858,23 @@ def block(actions, user_text):
     sys.exit(2)
 
 
+def block_bulk(actions, user_text):
+    names = ", ".join(f"`{label}`" for label, _ in actions)
+    quoted = user_text.strip().replace("\n", " ")
+    quoted = quoted[:117] + "..." if len(quoted) > 120 else quoted
+    sys.stderr.write(
+        f"consent gate: blocked {names}. It changes a ticket's status, and the user's message (\"{quoted}\") asks "
+        "for a bulk status change without naming which project or tickets: no ticket id, no #N, no tracker URL "
+        "and no single named project.\n"
+        "Before you move any ticket, confirm which project or tickets the user means. Show the exact draft: each "
+        "ticket you would change with its id, title, project and current -> new status. Then ask, for example \"Move ABC-12 and "
+        "ABC-13 (project Payments) from In Review to Done?\". Run the moves only after they answer yes or name "
+        "the tickets or the project. If you are a subagent, stop and report the list to your caller instead. Do "
+        "not reword, split or wrap the call to get past this gate.\n"
+    )
+    sys.exit(2)
+
+
 def main():
     if os.environ.get(ENV_VAR) != "1":
         return 0
@@ -748,12 +896,17 @@ def main():
         kind, pairs = turns
         user_text = None if kind == "dismissed" else "; ".join(u for u, _ in pairs)
         missing = [(label, fam) for label, fam in actions if not turn_consents(kind, pairs, fam)]
+        bulk = None
         if missing and ticket_start_allows(payload):
             missing = []
+        elif not missing and is_status_change(payload):
+            bulk = unscoped_bulk(pairs, actions[0][1])
     except Exception:  # noqa: BLE001 - fail open on anything unexpected
         return 0
     if missing:
         block(missing, user_text)
+    if bulk:
+        block_bulk(actions, bulk)
     return 0
 
 

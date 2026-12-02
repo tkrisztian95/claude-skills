@@ -523,6 +523,108 @@ class GateTest(unittest.TestCase):
         entries[-len(filler) - 1] = human("yes")
         self.assertAllowed(self.run_gate(bash("gh pr merge 3"), entries))
 
+    # --- a question is not consent ------------------------------------------------
+    # A typed sentence that asks (ends with "?", or starts with can, could, should,
+    # would, shall, is, are, do, does, did, how, what, why, when, where or which)
+    # never names an action. An imperative sentence in the same message still does.
+
+    CLOSE_MUTATION = "gh api graphql -f query='mutation { closeIssue(input: {issueId: \"I_1\"}) { issue { id } } }'"
+
+    def test_question_does_not_consent(self):
+        cases = [
+            ("gh issue close 4", "can we close the issue?"),
+            ("gh api -X PATCH repos/o/r/issues/4 -f state=closed", "can we close the issue?"),
+            (self.CLOSE_MUTATION, "can we close the issue?"),
+            ("gh api -X POST repos/o/r/releases -f tag_name=v1", "how is the release now? did you publish it?"),
+            ("gh pr merge 3", "should we merge it?"),
+            ("gh pr merge 3", "Could you merge PR 3?"),
+            ("gh pr merge 3", "  is it ready to merge"),
+            ("gh pr merge 3", "what if we merge it after CI?"),
+            ("gh pr comment 3 --body x", "Why didn't you post the comment?"),
+            ("gh pr close 3", "close it, or leave it open?"),
+            ("gh pr merge 3", "CI is green. Merge it?"),
+        ]
+        for command, reply in cases:
+            with self.subTest(command=command, reply=reply):
+                self.assertBlocked(self.run_gate(bash(command), [said("Done."), human(reply)]))
+
+    def test_question_does_not_consent_for_mcp(self):
+        self.assertBlocked(self.run_gate(mcp("mcp__linear__save_comment"), [human("did you post a comment on it?")]))
+
+    def test_imperative_next_to_a_question_still_consents(self):
+        cases = [
+            ("gh issue close 4", "can we close the issue? yes close it"),
+            ("gh issue close 4", "close the issue, ok?"),
+            ("gh pr merge 3", "merge it, alright?"),
+            ("gh pr merge 3", "Is CI green now?\nIf so, merge it."),
+            ("gh pr merge 3", "when CI is green, merge it"),
+            ("gh pr merge 3", "CI green? great. Merge it"),
+        ]
+        for command, reply in cases:
+            with self.subTest(command=command, reply=reply):
+                self.assertAllowed(self.run_gate(bash(command), [said("Done."), human(reply)]))
+
+    def test_yes_followed_by_a_question_still_answers_yours(self):
+        self.assertAllowed(self.run_gate(bash("gh pr merge 3"), [
+            said("Merge PR 3 into main now?"), human("yes, and can you also delete the branch after?")]))
+
+    def test_dialog_answer_is_not_a_question(self):
+        question = "Close issue 4 now?"
+        entries = [said("Issue 4 is fixed."), ask(question, "Yes, close it", "No"),
+                   answered({question: "Yes, close it"}, {question: "can you link the PR too?"})]
+        self.assertAllowed(self.run_gate(bash("gh issue close 4"), entries))
+
+    # --- bulk status changes need a named scope ------------------------------------
+    # "move tickets to done if they are merged" names the verb, but not which
+    # tickets: a status change on an issue then needs ids or one named project.
+
+    def assertBulkBlocked(self, proc):
+        self.assertBlocked(proc)
+        self.assertIn("which project or tickets", proc.stderr)
+
+    def test_bulk_status_change_without_scope_blocks(self):
+        cases = [
+            (mcp("mcp__linear__save_issue", id="ABC-12", state="Done"), "move tickets to done if they are merged"),
+            (mcp("mcp__linear__save_issue", id="ABC-12", state="Done"), "mark all the issues in review as done"),
+            (mcp("mcp__github__update_issue", owner="o", repo="r", issue_number=4, state="closed"),
+             "mark the issues that shipped as closed"),
+            (mcp("mcp__linear__save_issue", id="ABC-12", state="Done"), "move the tickets in this project to done"),
+        ]
+        for payload, reply in cases:
+            with self.subTest(reply=reply):
+                self.assertBulkBlocked(self.run_gate(payload, [said("Done."), human(reply)]))
+
+    def test_bulk_status_change_with_scope_allows(self):
+        cases = [
+            "move ABC-12 and ABC-13 to done if they are merged",
+            "move tickets in the Payments project to done if they are merged",
+            "move the tickets in project Payments to done",
+            "move issues #12 and #14 to done",
+            "move the tickets https://linear.app/acme/issue/ABC-12 to done",
+        ]
+        for reply in cases:
+            with self.subTest(reply=reply):
+                self.assertAllowed(self.run_gate(mcp("mcp__linear__save_issue", id="ABC-12", state="Done"),
+                                                 [said("Done."), human(reply)]))
+
+    def test_single_ticket_status_change_allows(self):
+        for reply in ("move it to done", "mark this ticket as done", "move the ticket to In Progress"):
+            with self.subTest(reply=reply):
+                self.assertAllowed(self.run_gate(mcp("mcp__linear__save_issue", id="ABC-12", state="Done"),
+                                                 [said("Done."), human(reply)]))
+
+    def test_bulk_words_do_not_gate_other_writes(self):
+        self.assertAllowed(self.run_gate(mcp("mcp__linear__save_issue", id="ABC-12", title="New title"),
+                                         [human("update the tickets with the new titles")]))
+        self.assertAllowed(self.run_gate(mcp("mcp__linear__save_comment", issueId="ABC-12", body="x"),
+                                         [human("post a comment on the tickets that are merged")]))
+
+    def test_yes_to_a_scoped_question_after_a_bulk_request_allows(self):
+        question = "Move ABC-12 and ABC-13 (project Payments) from In Review to Done?"
+        self.assertAllowed(self.run_gate(mcp("mcp__linear__save_issue", id="ABC-12", state="Done"),
+                                         [human("move tickets to done if they are merged"), said(question),
+                                          human("yes")]))
+
     # --- low impact: never blocked --------------------------------------------
 
     def test_low_impact_is_never_blocked(self):
