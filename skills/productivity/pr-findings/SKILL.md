@@ -471,6 +471,13 @@ Then apply the results:
   one to Should fix.
 - the rest → keep it with the checker's confidence, verdict and evidence.
 
+A stacked PR is not a finding, not even a nit. Drop any finding that says the
+PR is stacked on another PR, or that its body still says "Stacked on #N" after
+that PR merged. When the PR below merges and its branch is deleted, GitHub
+retargets the stacked PR to that PR's base on its own. If `baseRefName` still
+names a branch whose PR has merged (the branch was not deleted), say so on the
+Mergeable line, not as a finding.
+
 Every finding is now a seven-field row:
 `severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
 
