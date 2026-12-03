@@ -36,7 +36,7 @@ LISTING_CAP=1536
 DESC_MAX=1024
 BODY_LINES_MAX=500
 # Skills whose body is still over BODY_LINES_MAX. Shrink the list, never grow it.
-BODY_LINES_ALLOW="open-pr pr-findings"
+BODY_LINES_ALLOW=""
 ALLOWED_KEYS="name description when_to_use argument-hint arguments
 disable-model-invocation user-invocable allowed-tools disallowed-tools model
 effort context agent background hooks paths shell metadata license
