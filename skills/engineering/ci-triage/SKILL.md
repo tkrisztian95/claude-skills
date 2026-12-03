@@ -1,6 +1,12 @@
 ---
 name: ci-triage
-description: "Use when a CI run, nightly run or scheduled end-to-end run is red and the user wants to know why. It reads the structured test results, groups the failures by root cause, re-runs only the failing tests to separate flakes from real bugs, and writes a classified report. For a confirmed real bug it proposes the smallest fix with a regression test and, after the user's OK, opens a draft PR. Stack-agnostic: works from JUnit XML, a JSON reporter file or `gh run view --log-failed`. Examples: \"triage the CI failures\", \"the nightly is red\", \"why did the build fail overnight\", \"figure out what broke\", \"is this test flaky\", \"CI is failing on main\", \"/ci-triage\". Not for review feedback on a PR (use `address-review`) and not for a Sonar quality gate (use `sonar-gate`)."
+description: >-
+  Triage a red CI run, nightly or scheduled end-to-end run: group the failures
+  by root cause, re-run only the failing tests to split flakes from real bugs,
+  and write a classified report; for a real bug, propose the smallest fix with a
+  regression test. Use for "the nightly is red", "why did CI fail", "triage the
+  CI failures", "is this test flaky", "CI is failing on main". Not for PR review
+  feedback (`address-review`) or a Sonar gate (`sonar-gate`).
 ---
 
 # ci-triage: from a red run to a classified report and a fix

@@ -1,21 +1,13 @@
 ---
 name: address-review
 description: >-
-  Address review feedback on a pull request with evidence: treat every flagged
-  comment as a hypothesis, probe it (reproduce it AND try to disprove it), fix
-  only what the evidence confirms with a red-before/green-after check plus an
-  inverse check, and move issues the PR did not introduce to a follow-up unless
-  the PR cannot work without the fix. Keeps a per-PR ledger of claim → probe →
-  verdict → scope → fix/follow-up, and turns on a PreToolUse hook when invoked
-  that blocks replying to or resolving a review thread until its ledger record
-  holds the evidence. Drafts every reply as one batch; posts only when the
-  user names the action ("post"), and resolves only when they name that too.
-  A bare "ok" is not enough. Use whenever someone else's feedback lands on a PR you are
-  working on — a human reviewer, Copilot, CodeRabbit, another agent — e.g.
-  "address the review comments", "fix Copilot's feedback", "reply to the review
-  threads", "resolve the PR feedback", "the reviewer says X is broken", "go
-  through the comments on PR 123". For reviewing someone else's PR use
-  `pr-review`; for Sonar findings use the sonar skills.
+  Address review feedback on your own pull request with evidence: treat each
+  comment (human, Copilot, CodeRabbit, another agent) as a hypothesis, reproduce
+  it and try to disprove it, fix only what the evidence confirms (red before,
+  green after), and move pre-existing issues to a follow-up. Drafts all replies;
+  posts or resolves only when you say so. Use for "address the review comments",
+  "fix Copilot's feedback", "the reviewer says X is broken", "reply to the
+  review threads". To review someone else's PR, use `pr-review`.
 # The review-reply gate. Registered when the skill is invoked, kept for the
 # rest of the session. ${CLAUDE_SKILL_DIR} is not substituted in hook commands,
 # so the command looks for the script: plugin install, standalone skill dir,

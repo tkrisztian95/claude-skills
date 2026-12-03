@@ -1,26 +1,13 @@
 ---
 name: pr-findings
 description: >-
-  Find the problems in any pull request — yours or someone else's — and report
-  them in chat; never posts. Runs parallel read-only review agents, re-checks
-  each serious finding with a separate checker, and scores it 0–100 for
-  confidence. Stops on a closed or merged PR, triages the diff, and runs
-  agents by lens (correctness, edge cases, security, tests, stack quality,
-  performance, architecture, refactoring value, stale setup docs, always-on
-  spec and CLAUDE.md compliance, history, diagrams for database or data-flow
-  changes, UI input validation, and always-on proof: tests green on head, a
-  run test plan, before/after screenshots for UI changes). Lists what is
-  already on the PR (merge conflicts with the base and the files they are
-  in, bot comments, check-run annotations, unresolved threads, new issues
-  under a passed SonarCloud gate). Rates technical and business
-  impact, low to critical. Shows findings at confidence 80 or more; `all`
-  adds 50–79. Then offers to verify lower-confidence findings with agents
-  that run a probe in a throwaway worktree. The shared engine behind
-  `self-review` (your own draft) and `pr-review` (someone else's PR, posts
-  after approval). Use directly when the user says "review PR 123 but don't
-  comment", "what's wrong with this PR", "findings only", "what did Sonar /
-  CodeRabbit flag on PR N", "is this PR proven", "what's the impact / blast
-  radius of this PR", or "verify the low-confidence findings".
+  Find the problems in any pull request (yours or someone else's) and report
+  them in chat; never posts. Runs parallel read-only review agents by lens
+  (correctness, security, tests, performance, spec compliance, proof), a checker
+  that scores each finding 0-100, impact, and what bots already flagged. Use for
+  "what's wrong with this PR", "review PR 123 but don't comment", "findings
+  only", "is this PR proven", "blast radius of PR N". To post a review, use
+  `pr-review`; to harden your own PR, `self-review`.
 argument-hint: "[PR link or number] [all] [no-ask]"
 ---
 

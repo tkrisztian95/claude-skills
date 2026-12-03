@@ -1,6 +1,12 @@
 ---
 name: linear
-description: "Use when the user wants to create, update, comment on, move, search or look up Linear issues, or starts work on a Linear issue (moves it to the team's started status). Works through the Linear MCP server tools. Supplies a body structure (What, Why, Acceptance Criteria) because Linear's own templates are not applied to issues made through the API. Examples: \"Create a Linear issue for this\", \"File a ticket for the login bug\", \"Write a card for X\", \"Make a Linear issue for this\", \"Update ENG-123\", \"Move it to In Progress\", \"Comment on the issue\", \"Find the Linear ticket for X\"."
+description: >-
+  Create, update, comment on, move, search or look up Linear issues through the
+  Linear MCP server, and move an issue to the team's started status when work on
+  it begins. Adds a What / Why / Acceptance Criteria body, since Linear's
+  templates do not apply to issues made through the API. Use for "create a
+  Linear issue for this", "file a ticket for the login bug", "update ENG-123",
+  "move it to In Progress", "find the Linear ticket for X".
 ---
 
 # Linear

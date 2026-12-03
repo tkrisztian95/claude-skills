@@ -1,23 +1,13 @@
 ---
 name: github-image-upload
 description: >-
-  Attach an image, screenshot, GIF or short video to a GitHub pull request,
-  issue or comment. `gh` and the GitHub API cannot upload images, but the web
-  comment box can: with browser automation (Claude in Chrome or the Chrome
-  DevTools MCP) in a browser signed in to GitHub, drop the original image file
-  onto the comment box, wait for GitHub to turn it into a
-  https://github.com/user-attachments/assets/… URL, read that URL, clear the
-  box without posting, then use the URL in the PR or issue description, a
-  comment, or a review-thread reply. Crops from the original PNG with a bundled
-  script and uploads that file, never a screenshot of a screenshot
-  (that re-encodes to a scaled JPEG and blurs text). Checks the image for
-  secrets first, never invents a URL, and posts nothing without your OK. Use
-  whenever the user says
-  "attach a screenshot to the PR", "add an image to PR 42", "put this
-  screenshot in the description", "reply with a screenshot", "post a GIF on
-  the issue", "upload an image to GitHub", "add before/after screenshots", or
-  whenever you are about to say that `gh` can't upload images or to leave an
-  image slot empty.
+  Attach an image, screenshot, GIF or short video to a GitHub PR, issue or
+  comment. `gh` and the API cannot upload images, so this drops the file into
+  the web comment box with browser automation, reads the user-attachments URL
+  GitHub returns, clears the box without posting, and puts the URL where you
+  want it. Use for "attach a screenshot to the PR", "add before/after
+  screenshots", "post a GIF on the issue", or whenever you would say `gh` can't
+  upload images.
 ---
 
 # Attach an image to a GitHub PR, issue or comment

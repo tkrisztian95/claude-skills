@@ -1,25 +1,13 @@
 ---
 name: open-pr
 description: >-
-  Open a pull request with `gh` — push the branch, write a clear title and body
-  (summary, changes, diagram, monitoring and alerts, test plan, attribution
-  footer), and open it as a draft by default. Assigns the author and requests
-  reviewers from config or CODEOWNERS (skipped on your own personal repo), tracks
-  every test-plan item that can only be checked after merge or deploy in the
-  originating ticket (or a new issue when there is none), moves the PR's ticket out of the backlog once
-  work starts (and says so in one line), and rebases a branch that is behind its base instead of
-  merging the base in. Use whenever the user wants to open, create, raise, submit,
-  or "put up" a PR, or says "open a PR for this", "gh pr create", "make a pull
-  request". Headline rule: never let a bare `#N` in the body auto-link to an
-  unrelated PR/issue — use `#N` only for a genuine cross-reference, otherwise
-  word it, escape it, or backtick it. Adds a mermaid diagram from the diff for
-  database, data-flow, or state-machine changes, and can upload a screenshot
-  through the PR's comment box with browser automation (see
-  `github-image-upload`). Lays out screenshots and diagrams side by side in
-  tables (before/after screenshots in one row, variants as columns, related
-  diagrams as columns named by the part they show, extra diagrams collapsed)
-  so the body stays short. After opening, offers `self-review` on the draft
-  and suggests a `/rename` when the session name no longer fits the PR.
+  Open a pull request with `gh`: push the branch, write the title and body
+  (summary, changes, diagram, monitoring, test plan), and open it as a draft
+  with assignee and reviewers. Tracks post-merge test items in a ticket and
+  rebases a stale branch instead of merging the base in. Use whenever the user
+  wants to open, create, raise or "put up" a PR: "open a PR for this", "make a
+  pull request", "gh pr create". To review a PR, use `self-review` or
+  `pr-review`.
 ---
 
 # Open a Pull Request

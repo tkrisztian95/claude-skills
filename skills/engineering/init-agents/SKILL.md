@@ -1,22 +1,12 @@
 ---
 name: init-agents
 description: >-
-  Scaffold or refresh a project's agent guidance — a unified AGENTS.md with a
-  plan-first base workflow (every change gets an approved plan, small commits,
-  draft PRs, Conventional Commits, branch/identity rules, PR & review
-  etiquette, never-merge and release guardrails) plus a thin CLAUDE.md pointer
-  that imports it. Pick which modules to include: ADR workflow (with the
-  docs/adrs and docs/diagrams templates), OpenSpec workflow, issue-first, review
-  skills, GitNexus, data-structure-doc sync, Playwright visual checks,
-  ui-ux-pro-max, accessible component library, ideas inbox, AI usage record,
-  path rules (area rules in `.claude/rules/` with rendered nested AGENTS.md).
-  Plans are approved in a dialog; with OpenSpec, it offers to start
-  OpenSpecUI so proposals are reviewed in the browser. Use when the
-  user wants to set up AGENTS.md / CLAUDE.md for a new repo, consolidate or
-  standardize their per-project agent guidance, "add the workflow to this
-  project", "add ADRs to this repo", "scaffold agent guidance", "init agents",
-  or "/init-agents". To start a whole new project in order, use `kickoff`,
-  which calls this skill.
+  Scaffold or refresh a repo's agent guidance: an AGENTS.md with a plan-first
+  workflow (approved plans, small commits, draft PRs, never-merge guardrails)
+  plus a thin CLAUDE.md that imports it, with optional modules such as ADRs,
+  OpenSpec and path rules. Use for "set up AGENTS.md / CLAUDE.md", "init
+  agents", "add ADRs to this repo", "standardize our agent guidance", "our
+  CLAUDE.md is out of date". To start a whole new project, use `kickoff`.
 ---
 
 # /init-agents — scaffold a project's agent guidance
