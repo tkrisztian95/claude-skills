@@ -16,7 +16,7 @@
     {"query": "we're releasing v2.3 of the payments service on friday. what could go wrong? let's do a pre-mortem", "expect": "pre-mortem"},
     {"query": "before I ship the new sync engine to prod, walk through how this release could fail in production and what we should fix first", "expect": "pre-mortem"},
 
-    {"query": "I'm not sure about this caching design we just settled on, get a second opinion from gemini on it", "expect": "second-opinion"},
+    {"query": "get a second opinion from gemini on this design: we cache user sessions in redis with a 24h TTL and only invalidate them on password change", "expect": "second-opinion"},
     {"query": "ask a local ollama model what it thinks about our decision to use sqlite instead of postgres here", "expect": "second-opinion"},
 
     {"query": "audit my raspberry pi at home for security issues: ssh config, open ports, firewall, that kind of thing", "expect": "server-audit"},

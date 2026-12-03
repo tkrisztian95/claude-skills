@@ -5,8 +5,8 @@ description: >-
   Linear MCP server, and move an issue to the team's started status when work on
   it begins. Adds a What / Why / Acceptance Criteria body, since Linear's
   templates do not apply to issues made through the API. Use for "create a
-  Linear issue for this", "file a ticket for the login bug", "update ENG-123",
-  "move it to In Progress", "find the Linear ticket for X".
+  Linear issue for this", "update ENG-123 in Linear", "move it to In Progress",
+  "find the Linear ticket for X". For Jira tickets, use `jira`.
 ---
 
 # Linear
