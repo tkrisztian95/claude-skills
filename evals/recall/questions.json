@@ -1,0 +1,56 @@
+{
+  "about": "Recall check for skills whose body was split into references/. Each question can only be answered from text that moved out of SKILL.md, so a pass means Claude still finds it. Assertions are case-insensitive regexes over the final answer. Questions ask for facts that exist only in the moved files, so a pointer sentence in SKILL.md cannot answer them.",
+  "questions": [
+    {
+      "id": "pr-findings-lenses",
+      "skill": "pr-findings",
+      "prompt": "Use the pr-findings skill, but do not review anything: no PR exists, run no command. Answer only from the skill and its files. For a PR that moves a SQL query inside a loop and changes the setup steps in README.md: which lenses run, which agent letter runs the doc-drift lens, and what must a performance finding include?",
+      "assert": [
+        "doc.drift",
+        "agent c\\b|\\bc\\b.*doc.drift|doc.drift.*\\bc\\b",
+        "n\\+1|inside a loop",
+        "hot path|user.facing|high.frequency",
+        "why it matters|user impact|cost or scale"
+      ]
+    },
+    {
+      "id": "pr-findings-report",
+      "skill": "pr-findings",
+      "prompt": "Use the pr-findings skill, but do not review anything: no PR exists, run no command. Answer only from the skill and its files. What does the Mergeable line of the report hold, and what does it give as the source when there is no PR? With `all`, which section is added after the severity sections?",
+      "assert": [
+        "behind base",
+        "conflicts",
+        "local merge-tree only",
+        "lower confidence"
+      ]
+    },
+    {
+      "id": "pr-findings-builtin",
+      "skill": "pr-findings",
+      "prompt": "Use the pr-findings skill, but do not review anything: no PR exists, run no command. Answer only from the skill and its files. If I use the built-in /code-review, which levels must I not pick unless asked, and what severity does one of its correctness findings get when it gives none?",
+      "assert": [
+        "\\bmax\\b",
+        "\\bultra\\b",
+        "should fix"
+      ]
+    },
+    {
+      "id": "open-pr-layout",
+      "skill": "open-pr",
+      "prompt": "Use the open-pr skill, but do not open a PR: run no command. Answer only from the skill and its files. What exact `width` does each screenshot `<img>` get in a two-column before/after row, and in a three-column row?",
+      "assert": [
+        "\\b400\\b",
+        "\\b260\\b"
+      ]
+    },
+    {
+      "id": "open-pr-diagram-compare",
+      "skill": "open-pr",
+      "prompt": "Use the open-pr skill, but do not open a PR: run no command. Answer only from the skill and its files. Can I put the old architecture diagram next to the new one as a before/after pair in the PR body? Answer in two sentences.",
+      "assert": [
+        "\\bno\\b|never|don't|do not|shouldn't",
+        "new state|what changed|mark"
+      ]
+    }
+  ]
+}

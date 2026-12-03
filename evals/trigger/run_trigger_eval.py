@@ -97,7 +97,8 @@ def run_one(query, plugin_dir, scenario, model, timeout, cwd):
                 except json.JSONDecodeError:
                     continue
                 if ev.get("type") == "result":
-                    return "none"
+                    # A usage limit or API error ends the run too: not a routing decision.
+                    return "error:api" if ev.get("is_error") else "none"
                 if ev.get("type") != "stream_event":
                     continue
                 se = ev.get("event", {})
@@ -161,18 +162,23 @@ def main():
     results = []
     for i, it in enumerate(items):
         expect = it["expect"]  # a skill name of this plugin, or "none"
-        ok = [p == expect if expect != "none" else p not in OUR_SKILLS(plugin_dir) for p in picks[i]]
-        results.append({**it, "picks": picks[i], "pass_rate": sum(ok) / len(ok)})
+        valid = [p for p in picks[i] if not p.startswith(("error:", "timeout"))]
+        ok = [p == expect if expect != "none" else p not in OUR_SKILLS(plugin_dir) for p in valid]
+        rate = sum(ok) / len(ok) if ok else None  # None: every run errored
+        results.append({**it, "picks": picks[i], "pass_rate": rate})
 
-    pos = [r for r in results if r["expect"] != "none"]
-    neg = [r for r in results if r["expect"] == "none"]
+    errors = sum(p.startswith(("error:", "timeout")) for r in results for p in r["picks"])
+    graded = [r for r in results if r["pass_rate"] is not None]
+    pos = [r for r in graded if r["expect"] != "none"]
+    neg = [r for r in graded if r["expect"] == "none"]
     summary = {
         "scenario": a.scenario,
         "runs": a.runs,
         "model": a.model or "default",
         "routing_accuracy": round(sum(r["pass_rate"] for r in pos) / max(len(pos), 1), 3),
         "false_trigger_rate": round(1 - sum(r["pass_rate"] for r in neg) / max(len(neg), 1), 3),
-        "overall": round(sum(r["pass_rate"] for r in results) / len(results), 3),
+        "overall": round(sum(r["pass_rate"] for r in graded) / max(len(graded), 1), 3),
+        "errors": errors,
     }
     Path(a.out).write_text(json.dumps({"summary": summary, "results": results}, indent=2))
     print(json.dumps(summary))
