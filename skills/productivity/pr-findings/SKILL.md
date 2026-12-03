@@ -471,6 +471,10 @@ Then apply the results:
   one to Should fix.
 - the rest → keep it with the checker's confidence, verdict and evidence.
 
+A "Stacked on #N" line in the PR body is not a finding, not even a nit, when
+the PR already targets the default branch and PR N is merged. GitHub retargeted
+it when PR N merged, so the line is history, not a problem. Drop it.
+
 Every finding is now a seven-field row:
 `severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
 
