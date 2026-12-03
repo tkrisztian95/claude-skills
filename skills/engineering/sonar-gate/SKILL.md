@@ -1,6 +1,11 @@
 ---
 name: sonar-gate
-description: "Use when the user wants a pull request to pass its SonarCloud / SonarQube quality gate. It asks the gate what is failing (`sonar quality-gate status`), then fixes only the failing dimensions: open issues on new code, duplicated blocks, and missing new-code coverage. Commits each batch after the repo's checks pass. Examples: \"make sonar pass on this PR\", \"clear the quality gate\", \"why is the sonar gate red\", \"fix the sonar issues on the PR\", \"fix sonar duplications\", \"sonar coverage is too low on my PR\", \"/sonar-gate\". Org-agnostic: reads org/server from the SonarQube CLI login or the SONARQUBE_CLI_* env vars, and the project map from .claude/sonar.md."
+description: >-
+  Make a pull request pass its SonarCloud / SonarQube quality gate: ask the gate
+  what fails, then fix only that (issues on new code, duplicated blocks,
+  new-code coverage), committing each batch after the repo's checks pass. Use
+  for "make sonar pass", "clear the quality gate", "why is the sonar gate red",
+  "sonar coverage is too low on my PR", "fix sonar duplications".
 ---
 
 # sonar-gate: make a PR pass its SonarCloud / SonarQube quality gate

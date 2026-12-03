@@ -2,18 +2,12 @@
 name: session-retro
 description: >-
   Run a retrospective on your own recent Claude Code sessions (default: the last
-  10 days). Reads the local transcripts in ~/.claude/projects, extracts what you
-  typed, how fast you approved, which outward actions (reviews, comments,
-  merges, tickets, messages) ran on implicit consent, "how could we …" and
-  "what now?" questions Claude answered by acting instead of planning, your decisions,
-  interrupts, denials and compactions. Then it scores your interactions 1–5 on
-  an 8-dimension rubric with evidence, finds what slipped (open PRs, stale
-  follow-ups, unverified merges), lists learnings, and proposes concrete fixes
-  (memory notes, CLAUDE.md rules, hooks, skills). It tracks scores over time, so
-  each retro shows the trend since the last one. Report stays local. Use when the
-  user says "retro", "retrospective", "review my sessions", "review my
-  conversations", "how am I using Claude", "rate my interactions", "what slipped
-  this week", "weekly review", "what did I forget", or "where are my gaps".
+  10 days) from the local transcripts: how fast you approved, outward actions on
+  implicit consent, questions answered by acting instead of planning, interrupts
+  and what slipped. Scores you on a rubric with evidence, tracks the trend, and
+  proposes fixes (memory, CLAUDE.md rules, hooks, skills). Use for "retro",
+  "review my sessions", "how am I using Claude", "what slipped this week",
+  "weekly review".
 argument-hint: "[days=10] [project-regex]"
 ---
 
