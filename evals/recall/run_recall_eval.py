@@ -22,15 +22,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def ask(prompt, plugin_dir, model, timeout, cwd):
+def ask(prompt, plugin_dir, model, timeout, cwd, approve_reads):
     cmd = [
         "claude", "-p", prompt, "--output-format", "json",
         "--no-session-persistence", "--setting-sources", "",
         "--plugin-dir", str(plugin_dir), "--tools", "Skill,Read,Glob,Grep",
-        # -p mode denies a Read outside the working directory, which would hide
-        # references/ files. --add-dir stands in for the user approving that read.
-        "--add-dir", str(plugin_dir),
     ]
+    # claude -p denies a Read outside the working directory unless something
+    # approves it. By default nothing does, as for an installed user: a skill
+    # must pre-approve its own reads (allowed-tools: Read). --approve-reads
+    # stands in for the user approving every read.
+    if approve_reads:
+        cmd += ["--add-dir", str(plugin_dir)]
     if model:
         cmd += ["--model", model]
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
@@ -53,6 +56,8 @@ def main():
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--model", default=None)
+    ap.add_argument("--approve-reads", action="store_true",
+                    help="let Claude read the plugin dir without the skill pre-approving it")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -61,7 +66,7 @@ def main():
     cwd = tempfile.mkdtemp(prefix="recall-eval-")
     jobs = [(q, r) for q in qs for r in range(a.runs)]
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
-        answers = list(ex.map(lambda j: ask(j[0]["prompt"], plugin_dir, a.model, a.timeout, cwd), jobs))
+        answers = list(ex.map(lambda j: ask(j[0]["prompt"], plugin_dir, a.model, a.timeout, cwd, a.approve_reads), jobs))
 
     results, errors = [], 0
     for (q, _), ans in zip(jobs, answers):

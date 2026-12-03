@@ -9,6 +9,9 @@ description: >-
   only", "is this PR proven", "blast radius of PR N". To post a review, use
   `pr-review`; to harden your own PR, `self-review`.
 argument-hint: "[PR link or number] [all] [no-ask]"
+# Reading this skill's own references/ files needs no prompt, and is not denied
+# in claude -p or a background job.
+allowed-tools: Read
 ---
 
 # PR findings — review any PR, report-only

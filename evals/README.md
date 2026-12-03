@@ -28,6 +28,13 @@ python3 evals/trigger/run_trigger_eval.py --plugin-dir . --eval-set evals/trigge
 python3 evals/recall/run_recall_eval.py --plugin-dir . --runs 2 --out /tmp/recall.json
 ```
 
+The recall eval runs `claude -p` with no extra read approval, as an installed
+user's background job would: `claude -p` denies a `Read` outside the working
+directory unless something approves it. A skill whose instructions point at
+its own `references/` files needs `allowed-tools: Read` in its frontmatter, or
+those reads are denied. `--approve-reads` adds the plugin dir with `--add-dir`
+to separate "the skill can't read the file" from "Claude doesn't look for it".
+
 To compare two versions, export the old one first (`git archive <ref> | tar -x -C /tmp/old`)
 and pass `--plugin-dir /tmp/old`. Don't edit the working copy while a run is
 going: the run reads the skills as it goes.

@@ -8,6 +8,9 @@ description: >-
   wants to open, create, raise or "put up" a PR: "open a PR for this", "make a
   pull request", "gh pr create". To review a PR, use `self-review` or
   `pr-review`.
+# Reading this skill's own references/ and assets/ files needs no prompt, and
+# is not denied in claude -p or a background job.
+allowed-tools: Read
 ---
 
 # Open a Pull Request
