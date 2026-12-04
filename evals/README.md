@@ -61,8 +61,18 @@ competing with each other.
 ## Results
 
 [`trigger/results/`](trigger/results/) holds the rounds from the first
-context-cost pass: `r0` is the baseline and `r1` is the round after the
-description trim. `*-static.json` is the matching `static_metrics.py` output.
-Both rounds used the first version of `eval_set.json`, whose second-opinion
-query referred to a design the session could not see; compare later rounds on
-the other 53 queries.
+context-cost pass: `r0` is the baseline, `r1` the round after the description
+trim, and `r4` the round after the body split and the jira / linear pointers.
+`*-static.json` is the matching `static_metrics.py` output. `r0` and `r1` used
+the first version of `eval_set.json`, whose second-opinion query referred to a
+design the session could not see; compare rounds on the other 53 queries:
+
+| Round | Routing, isolated | Routing, crowded | False triggers | Listing chars |
+| --- | --- | --- | --- | --- |
+| r0 baseline | 0.988 | 0.930 | 0.0 | 20602 |
+| r1 descriptions trimmed | 1.0 | 0.977 | 0.0 | 9445 |
+| r4 final | 1.0 | 0.977 | 0.0 | 9430 |
+
+The remaining crowded miss is jira → linear: with hundreds of skills
+installed, the listing budget drops `jira`'s description, so it shows by name
+only. No description change reaches a skill whose description is not shown.
