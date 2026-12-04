@@ -76,3 +76,18 @@ design the session could not see; compare rounds on the other 53 queries:
 The remaining crowded miss is jira → linear: with hundreds of skills
 installed, the listing budget drops `jira`'s description, so it shows by name
 only. No description change reaches a skill whose description is not shown.
+
+[`recall/results/`](recall/results/) holds the recall check for the split of
+`pr-findings` and `open-pr` (`old` = before the split, `new` = after):
+
+| Version | Reads approved | No approval (`claude -p`, background job) |
+| --- | --- | --- |
+| Before the split | 32/32 | 32/32 |
+| After the split | 32/32 | 20/32 |
+
+With reads approved, the split loses nothing. Without approval, `claude -p`
+denies reading the skill's own `references/` files. A `Read` allow rule for the
+plugin folder in your settings fixes that (checked by hand:
+`Read(//<plugin dir>/**)`). Don't use `allowed-tools: Read` in the skill
+instead: any `allowed-tools` makes the Skill call itself need approval, so
+`claude -p` fails to load the skill at all.

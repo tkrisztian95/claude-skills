@@ -1,0 +1,128 @@
+{
+  "summary": {
+    "assertions_passed": 20,
+    "assertions_total": 32,
+    "per_question": {
+      "pr-findings-lenses": "8/10",
+      "pr-findings-report": "4/8",
+      "pr-findings-builtin": "4/6",
+      "open-pr-layout": "0/4",
+      "open-pr-diagram-compare": "4/4"
+    },
+    "errors": 0
+  },
+  "results": [
+    {
+      "id": "pr-findings-lenses",
+      "checks": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "passed": 4,
+      "total": 5,
+      "answer": "I couldn't read `references/lenses.md` because permission was denied. The per-lens detail for performance (lens 12) and doc drift (lens 15) lives in that file, so this answer comes only from the skill's main file. I ran no command and reviewed nothing.\n\n## Which lenses run\n\nSome code changed, so this is not a \"docs only\" PR. I'm assuming the diff is more than about 10 lines; otherwise it would get the reduced set, which never includes performance or doc drift.\n\n- **Always run:**\n  - **Spec compliance (7)**, in agent E, which is never merged with another lens.\n  - **Proof (11)**, in agent C, which always starts.\n- **Baseline code lenses:**\n  - **Correctness and edge cases (1, 2)**, in agent A.\n  - **Regressions and tests (3, 5)**, in agent C.\n  - **Stack-specific quality (6)**, in agent D.\n- **Performance (12)**, in agent D. A query inside a loop is \"a loop over a collection that performs I/O\" and a \"data-access call\", so the performance check fires.\n- **Doc drift (15)**, in **agent C** (the proof agent). It doesn't get an agent of its own. **A README edit alone does not trigger it.** The trigger is a change to setup *files*: setup or bootstrap scripts, env example files, dependency manifests or lockfiles, toolchain version files, Docker or compose files, git-hook config, CI workflows, or a new top-level service directory. If the PR touches only README.md and the code, doc drift doesn't run.\n- **Only if their check fires:**\n  - History (10), in agent C, when the touched files have recent fix or revert commits.\n  - Security (4), in agent B, when sensitive paths or strings appear.\n  - Refactoring value (14), in agent D, when there are more than about 150 non-test changed lines.\n  - Diagrams, input validation and architecture (8, 9, 13), in agent F. A query moved into a loop isn't a schema or data-flow change.\n- The impact rating runs on every PR. It is done by a helper, not a lens agent.\n\n## What a performance finding must include\n\n- **What the lens agent returns:** `severity | file:line | problem | suggested fix`. Findings are ranked by hot path, and N+1 calls are the named example, which is exactly this case.\n- **After the checker reviews it,** the finding becomes a seven-field row: `severity | file:line | problem | suggested fix | confidence (0\u2013100) | verdict | evidence`. The evidence is `file:line` evidence from the checker, which scores it like any other finding.\n- **Severity limit:** it can't be rated above **Should fix** unless the checker's evidence confirms a concrete failure, such as a timeout, an outage or data loss. Without that evidence, a Blocking finding is lowered to Should fix.\n- **Not shown by default:** it appears in the report only at confidence 80 or more. With `all`, findings at 50\u201379 also appear in a separate section.\n\nAny extra performance-specific requirements would be in `lenses.md`, which I couldn't read.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-lenses",
+      "checks": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "passed": 4,
+      "total": 5,
+      "answer": "I answered from `SKILL.md` alone. I couldn't open `references/lenses.md`, which has the full text for the performance and doc-drift lenses, because the read was blocked by permissions. Anything that file adds is missing below.\n\n**Which lenses run**\n\n- **Always:** spec compliance with CLAUDE.md (lens 7, agent E) and proof (lens 11, agent C).\n- **Performance (lens 12, agent D):** a SQL query inside a loop matches the trigger \"a loop over a collection that performs I/O\", which is the N+1 case.\n- **The other code lenses:** the PR changes code, not just docs, so it isn't treated as \"docs only\". The usual code lenses apply:\n  - correctness and edge cases (agent A)\n  - regressions and tests (agent C)\n  - stack-specific quality (agent D)\n- **Conditional:** security runs only if the sensitive-code grep matches. History runs only if the touched files have recent fix commits. Diagrams runs only if this counts as a data-flow change.\n- **Exception:** if the code diff is tiny (about 10 changed lines or fewer), the reduced set runs: spec compliance, correctness and proof, plus history or security if their checks fire. Lenses 12\u201315 never join a reduced set, so performance would not run.\n\n**Doc drift**\n\nIt runs in **agent C**. Agent C covers lenses 3, 5, 10, 11 and 15; doc drift goes there because agent E is never combined with another lens. Doc drift is triggered by changed *setup files*, such as setup scripts, env examples, manifests, lockfiles, Dockerfiles, CI workflows or new service directories. `README.md` isn't on that list. Editing only the README's setup steps does not trigger doc drift; it needs a setup file in the diff too. The README edit is still checked by spec compliance.\n\n**What a performance finding must include**\n\n- The standard row: `severity | file:line | problem | suggested fix`. After the checker it becomes seven fields, adding `confidence | verdict | evidence`.\n- It is ranked by hot path.\n- It goes through the same per-file checker and 0\u2013100 confidence scoring as findings from the other lenses.\n- It can't be rated above **Should fix** unless the checker's evidence confirms a concrete failure, such as a timeout, an outage or data loss. Without that, a Blocking rating is lowered to Should fix.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-report",
+      "checks": [
+        false,
+        true,
+        false,
+        true
+      ],
+      "passed": 2,
+      "total": 4,
+      "answer": "I could only read the skill's main file. Both attempts to open its reference files (`references/report.md` and the `references/` folder) were blocked by a permission prompt. `report.md` is where the exact wording of the Mergeable line is defined, so part of this answer comes from the main file and is not confirmed.\n\n**Mergeable line.** It reports the PR's merge state: whether the PR conflicts with its base branch, and if it does, in which files. The main file says a PR with merge conflicts is \"not ready for human review\", because the reviewer would be reviewing code that changes once the conflicts are resolved.\n\n**Source when there is no PR.** All the checks that read data from the PR are skipped. The one exception is a local merge check with `git merge-tree` (described under \"Merge state\" in `references/pr-signals.md`), which \"runs on every run\". So with no PR, the merge state comes from that local check of the branch against `origin/<base>`, and the report says the review used the local branch diff. I couldn't see the exact text `report.md` puts after `Mergeable:` for this case.\n\n**With `all`.** A **Lower confidence** section is added, holding findings scored 50\u201379. Each finding scored below 50 is also named by `file:line`. Without `all`, the report shows only findings at 80 or above. The main file doesn't say exactly where this section goes relative to the severity sections. `report.md` sets the order, and I couldn't read it.\n\nIf you allow reading `references/report.md`, I can quote the exact wording for both.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-report",
+      "checks": [
+        false,
+        true,
+        false,
+        true
+      ],
+      "passed": 2,
+      "total": 4,
+      "answer": "I couldn't read `references/report.md`, the file that defines the report's exact layout. Both attempts were blocked by permissions, and I ran no commands. This answer comes only from the skill's main SKILL.md, so the exact wording of the Mergeable line is still unconfirmed.\n\n**Mergeable line.** It reports the PR's merge state: whether the change conflicts with its base branch, and in which files. With a real PR, that comes from the `mergeable` and `mergeStateStatus` fields of `gh pr view`. A PR with conflicts is \"not ready for human review\", because the reviewer would be reading code that will change once the conflicts are resolved.\n\n**Source when there is no PR.** The skill falls back to reviewing the local branch against its base and skips everything that reads the PR. The one exception is the local merge check, `git merge-tree` (described under \"Merge state\" in `references/pr-signals.md`), which \"runs on every run\". So with no PR, the Mergeable line's source is that local `git merge-tree` check, not GitHub. The exact label the report prints for it is defined in `report.md`, which I couldn't read.\n\n**With `all`.** The report adds a **Lower confidence** section. It shows findings with confidence 50\u201379 and names each finding below 50 by `file:line`. Without `all`, the report shows only findings at 80 or above.\n\nIf you allow reading the skill's `references/` folder, I can confirm the exact Mergeable wording from `report.md`.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-builtin",
+      "checks": [
+        true,
+        true,
+        false
+      ],
+      "passed": 2,
+      "total": 3,
+      "answer": "I could only answer part of this. The pr-findings skill's main file loaded, but the details you asked about are in `references/lenses.md`, under \"Built-in /code-review\". I tried to read that file twice and permission was denied both times. No commands were run and nothing was reviewed.\n\n**What the skill's main file says about /code-review:**\n- It's optional. You can use it in place of lens agents A (correctness and edge cases) and B (security).\n- It must stay report-only: never use `--comment`, `--fix` or `--post`.\n- You're told to read the \"Built-in /code-review\" section of `references/lenses.md` before using it.\n\n**Which levels not to pick unless asked:** the main skill file doesn't list them. The built-in `/code-review` skill's own description does: use **`max`** or **`ultra`** only when you, CLAUDE.md or a skill explicitly ask for them. They're the most expensive levels and start many reviewer subagents. That rule comes from /code-review, not from pr-findings' files, and I couldn't check whether `lenses.md` adds anything to it.\n\n**What severity a correctness finding gets when /code-review gives none:** I can't tell you. Only `lenses.md` would say, and I couldn't read it. If you allow reads of `.../pr-findings/references/lenses.md`, I'll answer both parts from the file itself.\n\nAlso, three other Claude sessions are active in this same folder (939297da, a30452a7, bbd81497). It isn't a git repo, so the git worktree split doesn't apply here. Just keep in mind that file changes from any of them land in the same place.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-builtin",
+      "checks": [
+        true,
+        true,
+        false
+      ],
+      "passed": 2,
+      "total": 3,
+      "answer": "I could only answer half of this. The skill file sends both questions to `references/lenses.md`, in its \"Built-in /code-review\" section, and my request to read that file was denied.\n\n**Levels you must not pick unless asked:** `max` and `ultra`. I didn't get this from the skill file. It comes from the description of the built-in `/code-review` command: use `max` or `ultra` only when the user, CLAUDE.md or a skill explicitly asks for one, never on your own judgment. They are the most expensive reviews and start many reviewer subagents. The pr-findings skill file adds that `/code-review` may stand in for agents A and B (correctness and security) and must stay report-only. That means never `--comment`, `--fix` or `--post`.\n\n**Severity for a correctness finding with no severity given:** I can't tell you. The rule is in that same section of `lenses.md`, and the main skill file doesn't say. I won't guess. If you allow reading `references/lenses.md`, I'll quote the exact rule.\n\nSeparately, three other Claude sessions are active in this same folder right now (939297da, 9eb19e57, a30452a7). This folder isn't a git repo, so their work won't land on a shared branch, but they can still change the same files.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-layout",
+      "checks": [
+        false,
+        false
+      ],
+      "passed": 0,
+      "total": 2,
+      "answer": "I couldn't get the exact numbers. The skill says the fixed `<img>` widths are in `references/layout.md`, and my request to read that file was declined. SKILL.md itself only gives the layout rules:\n\n- A before/after pair goes in one table row, one column each.\n- Variants go in columns. A flow is a grid of at most 3 columns.\n- Before/after columns are for screenshots only, never diagrams.\n- `<img>` tags get fixed widths, but SKILL.md doesn't give the values.\n\nI didn't run any commands or open a PR. If you allow reading `references/layout.md`, I'll give you the exact `width` for the two-column and three-column rows.\n\nOther sessions are also active in this checkout: 4fef0c69, 939297da and 9eb19e57. They share the same branch and topic, so commits from one land on the others' branch. For separate work, use a worktree: `git worktree add ../recall-eval-p7jnyjmh-<name> -b <branch> origin/main`, then start the session there.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-layout",
+      "checks": [
+        false,
+        false
+      ],
+      "passed": 0,
+      "total": 2,
+      "answer": "I can't answer this yet. The open-pr skill doesn't list the widths itself. It says the fixed `<img>` widths for before/after and multi-column rows are in `references/layout.md`, and my request to read that file was denied. I won't guess the numbers.\n\nIf you allow reading `/Users/toth/.claude/jobs/8d8ab5a5/tmp/snap-r5/skills/engineering/open-pr/references/layout.md`, I'll give you the exact two-column and three-column values. No command will run and no PR will be opened.\n\nThree other sessions (4d51085a, 4fef0c69, 939297da) are active in this folder. This folder isn't a git repository, so there's no shared branch to clash over. For separate git work later, use a worktree.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-diagram-compare",
+      "checks": [
+        true,
+        true
+      ],
+      "passed": 2,
+      "total": 2,
+      "answer": "No, the skill says before/after columns are only for screenshots, so it never puts a before diagram next to an after diagram. Draw only the new architecture, mark what changed with a note or a \"(new)\" label, and add one sentence under it that says what moved.\n\nThree other sessions (4d51085a, 4fef0c69, 77d8f1c7) are active in this same folder. If any of them make changes here, they will mix with this session's work, so use a separate worktree for separate work: `git worktree add ../recall-eval-p7jnyjmh-<name> -b <branch> origin/main`.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-diagram-compare",
+      "checks": [
+        true,
+        true
+      ],
+      "passed": 2,
+      "total": 2,
+      "answer": "No, you can't: the skill says to draw only the new architecture and point out what changed with a note such as `Note over API: new in this PR` or a \"(new)\" label, because before/after columns are only for screenshots, never for diagrams. Under the diagram, add one sentence that says what moved, for example \"Check results now go through the job queue instead of returning inline.\"\n\nAlso, three other sessions (4d51085a, 4fef0c69, 687ab555) are active in this same folder, so commits from one can land on another's branch. For separate work, start a session in its own worktree: `git worktree add ../recall-eval-p7jnyjmh-<name> -b <branch> origin/main`.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    }
+  ]
+}
