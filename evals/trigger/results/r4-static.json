@@ -1,0 +1,183 @@
+{
+  "summary": {
+    "skills": 21,
+    "listing_chars_total": 9430,
+    "desc_chars_median": 452,
+    "desc_chars_max": 910,
+    "desc_over_1024": [],
+    "listing_over_1536": [],
+    "body_lines_median": 249,
+    "body_over_500_lines": [],
+    "body_tokens_total_est": 74721
+  },
+  "skills": [
+    {
+      "skill": "ci-triage",
+      "listed": true,
+      "desc_chars": 449,
+      "listing_chars": 449,
+      "body_lines": 227,
+      "body_tokens_est": 2397
+    },
+    {
+      "skill": "init-agents",
+      "listed": true,
+      "desc_chars": 442,
+      "listing_chars": 442,
+      "body_lines": 211,
+      "body_tokens_est": 3251
+    },
+    {
+      "skill": "kickoff",
+      "listed": true,
+      "desc_chars": 452,
+      "listing_chars": 452,
+      "body_lines": 253,
+      "body_tokens_est": 3210
+    },
+    {
+      "skill": "open-pr",
+      "listed": true,
+      "desc_chars": 456,
+      "listing_chars": 456,
+      "body_lines": 447,
+      "body_tokens_est": 5794
+    },
+    {
+      "skill": "pre-mortem",
+      "listed": true,
+      "desc_chars": 437,
+      "listing_chars": 437,
+      "body_lines": 350,
+      "body_tokens_est": 5303
+    },
+    {
+      "skill": "second-opinion",
+      "listed": true,
+      "desc_chars": 219,
+      "listing_chars": 542,
+      "body_lines": 95,
+      "body_tokens_est": 1105
+    },
+    {
+      "skill": "server-audit",
+      "listed": true,
+      "desc_chars": 450,
+      "listing_chars": 450,
+      "body_lines": 211,
+      "body_tokens_est": 2659
+    },
+    {
+      "skill": "tkrisztian95-skills-setup",
+      "listed": false,
+      "desc_chars": 844,
+      "listing_chars": 0,
+      "body_lines": 378,
+      "body_tokens_est": 5188
+    },
+    {
+      "skill": "sonar-gate",
+      "listed": true,
+      "desc_chars": 367,
+      "listing_chars": 367,
+      "body_lines": 212,
+      "body_tokens_est": 2124
+    },
+    {
+      "skill": "address-review",
+      "listed": true,
+      "desc_chars": 910,
+      "listing_chars": 910,
+      "body_lines": 433,
+      "body_tokens_est": 5710
+    },
+    {
+      "skill": "focus",
+      "listed": true,
+      "desc_chars": 385,
+      "listing_chars": 385,
+      "body_lines": 278,
+      "body_tokens_est": 3936
+    },
+    {
+      "skill": "github-image-upload",
+      "listed": true,
+      "desc_chars": 460,
+      "listing_chars": 460,
+      "body_lines": 249,
+      "body_tokens_est": 3001
+    },
+    {
+      "skill": "jira",
+      "listed": true,
+      "desc_chars": 325,
+      "listing_chars": 325,
+      "body_lines": 277,
+      "body_tokens_est": 3238
+    },
+    {
+      "skill": "linear",
+      "listed": true,
+      "desc_chars": 441,
+      "listing_chars": 441,
+      "body_lines": 213,
+      "body_tokens_est": 2106
+    },
+    {
+      "skill": "pr-findings",
+      "listed": true,
+      "desc_chars": 504,
+      "listing_chars": 504,
+      "body_lines": 498,
+      "body_tokens_est": 7114
+    },
+    {
+      "skill": "pr-quiz",
+      "listed": true,
+      "desc_chars": 450,
+      "listing_chars": 450,
+      "body_lines": 405,
+      "body_tokens_est": 4508
+    },
+    {
+      "skill": "pr-review",
+      "listed": true,
+      "desc_chars": 480,
+      "listing_chars": 480,
+      "body_lines": 368,
+      "body_tokens_est": 5212
+    },
+    {
+      "skill": "recap",
+      "listed": true,
+      "desc_chars": 465,
+      "listing_chars": 465,
+      "body_lines": 120,
+      "body_tokens_est": 1396
+    },
+    {
+      "skill": "self-review",
+      "listed": true,
+      "desc_chars": 485,
+      "listing_chars": 485,
+      "body_lines": 190,
+      "body_tokens_est": 2651
+    },
+    {
+      "skill": "session-retro",
+      "listed": true,
+      "desc_chars": 478,
+      "listing_chars": 478,
+      "body_lines": 143,
+      "body_tokens_est": 1572
+    },
+    {
+      "skill": "wrap",
+      "listed": true,
+      "desc_chars": 452,
+      "listing_chars": 452,
+      "body_lines": 243,
+      "body_tokens_est": 3246
+    }
+  ]
+}
