@@ -1,0 +1,128 @@
+{
+  "summary": {
+    "assertions_passed": 32,
+    "assertions_total": 32,
+    "per_question": {
+      "pr-findings-lenses": "10/10",
+      "pr-findings-report": "8/8",
+      "pr-findings-builtin": "6/6",
+      "open-pr-layout": "4/4",
+      "open-pr-diagram-compare": "4/4"
+    },
+    "errors": 0
+  },
+  "results": [
+    {
+      "id": "pr-findings-lenses",
+      "checks": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "passed": 5,
+      "total": 5,
+      "answer": "Answered from the pr-findings skill text only. I ran no commands and reviewed nothing.\n\n**Which lenses run**\n\nThese always run:\n- **Spec compliance (lens 7)**, in agent E. Triage never skips it.\n- **Proof (lens 11)**, in agent C. Triage never skips it either.\n\nThe SQL query inside a loop triggers:\n- **Performance (lens 12)**, in agent D. The triage check fires on \"a data-access call (a query\u2026)\" and \"a loop over a collection that performs I/O\".\n\nThese run for a normal code diff:\n- **Correctness and edge cases (1, 2)**, in agent A.\n- **Regressions and tests (3, 5)**, in agent C.\n- **Stack-specific quality (6)**, in agent D.\n\nThese run only if their own triage check matches:\n- Security, if the sensitive-code grep hits.\n- History, if the touched files have recent fix or revert commits on the base branch.\n- Architecture, if the change is structural.\n- Refactoring value, if more than about 150 non-test lines changed.\n- Diagrams, if data takes a new path. Moving a query into a loop doesn't change the path, so it usually won't.\n- Input validation, if form inputs change.\n\nOne caveat: if the code diff is about 10 lines or fewer, the skip check uses a reduced lens set (spec compliance, correctness, proof inline, plus the history and security checks). Performance never joins a reduced set, so it would not run.\n\n**Doc drift: agent C**\n\nDoc drift has no agent of its own. It joins agent C (regressions, tests, history, proof and doc drift), because agent E is never merged with another lens.\n\nIt is triggered only when **setup files** change: setup or bootstrap scripts, env example files, manifests or lockfiles, toolchain version files, Docker or compose files, git hooks, CI workflows, or new top-level service directories. **README.md is not one of those triggers.** Editing its setup steps alone does not start the lens.\n\nWhen the lens does run, it reads the documents at `$head`. A README that the PR already updated therefore isn't flagged.\n\n**What a performance finding must include**\n- The standard row: `severity | file:line | problem | suggested fix`.\n- **Why it matters**: the user impact, cost or scale.\n- **A concrete fix**, for example batching the query or moving it out of the loop.\n- Ranking by hot path: a user-facing or high-frequency path outranks a cold one. A micro-optimization on a cold path is not a finding.\n- After the checker, it becomes the seven-field row (plus confidence, verdict and evidence), scored like any other finding.\n- Severity is capped at **Should fix** unless the checker's evidence confirms a concrete failure, such as a timeout, an outage or data loss.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-lenses",
+      "checks": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "passed": 5,
+      "total": 5,
+      "answer": "**Doc drift probably won't run for this PR.** The skill only starts that lens when the diff changes a setup *file*. Editing setup steps in `README.md` doesn't count by itself. Here is what the skill says for your example.\n\n## Which lenses run\n\nThis assumes a normal code PR, not a tiny one:\n\n- **Always run:** spec compliance (lens 7, agent E) and proof (lens 11, agent C). Triage can never skip these two.\n- **Performance (lens 12, agent D):** a query moved inside a loop matches the performance check, which looks for a data-access call or a loop that does I/O.\n- **General code lenses:** correctness and edge cases (1\u20132, agent A); regressions and tests (3, 5, agent C); stack-specific quality (6, agent D).\n- **Only if their triage check matches:**\n  - security, if the sensitive-code grep hits;\n  - history, if the touched files have recent fix commits;\n  - diagrams, if the change counts as a data-flow change;\n  - architecture, if the change is structural;\n  - refactoring value, if more than about 150 lines of non-test code changed.\n- **Doc drift (lens 15): not triggered by the README edit.** Its trigger, \"Setup files changed?\", covers setup or bootstrap scripts, `.env` examples, dependency manifests and lockfiles, toolchain version files, Docker/compose files, devcontainers, git-hook configs, CI workflows, and new top-level service or package directories. `README.md` isn't on that list. The README is one of the documents the lens *reads* once something else triggers it.\n- **If the code diff is tiny (about 10 changed lines or fewer):** the skill runs a reduced set instead: spec compliance and correctness, plus proof done inline. Lenses 12\u201315 never join a reduced set, so performance would not run either.\n\n## Which agent runs doc drift\n\n**Agent C**, when the lens is triggered. It has no agent of its own and shares C with regressions, tests, history and proof (lenses 3, 5, 10, 11, 15) on `sonnet`.\n\n## What a performance finding must include\n\n- **Why it matters:** the user impact, cost or scale.\n- **A concrete fix.**\n- **Ranked by hot path:** a finding on a user-facing or high-frequency path outranks one on a cold path. A micro-optimization on a cold path is not a finding.\n- **The standard row format.** It starts as `severity | file:line | problem | suggested fix`. After the checker re-checks it and gives it a confidence score, it becomes seven fields: `\u2026 | confidence | verdict | evidence`.\n- **A severity cap of Should fix.** It can only be Blocking if the checker confirms a concrete failure in its evidence, such as a timeout, an outage or data loss.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-report",
+      "checks": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "passed": 4,
+      "total": 4,
+      "answer": "Taken from the pr-findings SKILL.md. I reviewed nothing and ran no commands.\n\n**The Mergeable line** comes right after the Business line in every report. It holds:\n- one of four states: `clean`, `behind base`, `conflicts` (which also lists the conflicting files) or `unknown`;\n- the GitHub state in parentheses, for example `(GitHub: CONFLICTING)`;\n- when there is no PR, the source `local merge-tree only`.\n\nIt isn't a finding and gets no confidence score. The skill says how to get the state in `references/pr-signals.md`, under \"Merge state\". The local `git merge-tree` check runs on every run, including the no-PR fallback.\n\n**With `all`**, the report adds a **Lower confidence (50\u201379)** section after the severity sections (Blocking, Should fix, Nits, Open questions / coverage). Its findings use the same line format. The \"Not shown\" line also names every finding below 50 by `file:line`.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-report",
+      "checks": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "passed": 4,
+      "total": 4,
+      "answer": "I took both answers from the pr-findings skill text alone. I ran no command, reviewed nothing, and didn't open `references/pr-signals.md`.\n\n**The Mergeable line** always comes right after the Business line. It holds one of four states:\n- `clean`\n- `behind base`\n- `conflicts`, which also lists the conflicting files\n- `unknown`\n\nThe GitHub state follows in parentheses, as in the skill's example: `conflicts with main (GitHub: CONFLICTING) in src/lib/session.ts, package-lock.json`. The line is not a finding and gets no confidence score.\n\n**With no PR,** the source it gives is `local merge-tree only`. In that case the skill falls back to the local branch diff, and the local `git merge-tree` check is the only part of \"Read what is already on the PR\" that still runs.\n\n**With `all`,** a **Lower confidence (50\u201379)** section is added after the four severity sections (Blocking, Should fix, Nits, Open questions / coverage). It uses the same line format. Every finding below 50 is also named by `file:line` in the \"Not shown\" line.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-builtin",
+      "checks": [
+        true,
+        true,
+        true
+      ],
+      "passed": 3,
+      "total": 3,
+      "answer": "According to the pr-findings skill's section on the built-in `/code-review`:\n\n- **Levels to avoid:** don't pick `max` or `ultra` unless you asked for one. The skill also says it must never pass `--comment`, `--fix` or `--post`, because the run is report-only.\n- **Severity when none is given:** a correctness finding from `/code-review` with no severity becomes **Should fix**. If it does give a severity, that severity is kept. Either way, the finding is then rewritten as a `severity | file:line | problem | suggested fix` row and goes through the checkers like any other finding.\n\nI didn't run any commands or review anything.\n\nThis session isn't linked to a topic. Three other sessions (6e6bfe6b, 8c8e4d8e, c16663d5) are also active in this folder. It isn't a git repo, so no branch is shared, but if you start separate git work, use its own worktree.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "pr-findings-builtin",
+      "checks": [
+        true,
+        true,
+        true
+      ],
+      "passed": 3,
+      "total": 3,
+      "answer": "According to the pr-findings skill, in the section \"Built-in `/code-review` (optional)\":\n\n- **Levels to avoid unless asked:** don't pick `max` or `ultra` unless the user asks for one. The skill also says to keep the run report-only, so never pass `--comment`, `--fix` or `--post`.\n- **Severity when none is given:** a correctness finding with no severity becomes **Should fix**. If `/code-review` does give a severity, keep it. Each finding is turned into a `severity | file:line | problem | suggested fix` row and then goes through the checkers like any other finding.\n\nI didn't run any commands or review anything.\n\nThe session hook reports three other active sessions in this folder: 5cb1c986, 6e6bfe6b and 8c8e4d8e. It suggests a git worktree for separate work, but this folder isn't a git repository, so that doesn't apply here.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-layout",
+      "checks": [
+        true,
+        true
+      ],
+      "passed": 2,
+      "total": 2,
+      "answer": "According to the open-pr skill (section \"Lay out images and diagrams side by side\"):\n\n- **Two-column before/after row:** each `<img>` gets `width=\"400\"`.\n- **Three-column row:** each `<img>` gets `width=\"260\"`.\n\nEvery `<img>` also needs an `alt` that says what the screenshot shows. I didn't run any commands or open a PR.\n\nThree other sessions (5cb1c986, 6e6bfe6b and 8c8e4d8e) are active in this same folder. It isn't a git repository, so the usual advice to use a separate git worktree doesn't apply here.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-layout",
+      "checks": [
+        true,
+        true
+      ],
+      "passed": 2,
+      "total": 2,
+      "answer": "The open-pr skill sets the widths in its \"Lay out images and diagrams side by side\" section:\n\n- **Two-column row (Before / After):** every `<img>` gets `width=\"400\"`.\n- **Three-column row (for example Light / Dark / Mobile):** every `<img>` gets `width=\"260\"`.\n\nEach `<img>` also needs an `alt` that says what it shows. A single screenshot goes in as one `<img>` with no table. A grid uses at most 3 columns per row.\n\nI didn't run any commands or open a PR.\n\nThree other Claude sessions (5cb1c986, 6e6bfe6b, 8c8e4d8e) are active in this same folder. Commits from one of them would land on the same branch as this one. For separate work, use a worktree: `git worktree add ../recall-eval-8qjifd58-<name> -b <branch> origin/main`, then start the session there. This folder isn't a git repo yet, so that only works once it is.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-diagram-compare",
+      "checks": [
+        true,
+        true
+      ],
+      "passed": 2,
+      "total": 2,
+      "answer": "No, the skill says before/after columns are only for screenshots, so you should never put an old diagram next to a new one to compare them. Instead, draw the architecture as it is after the PR, mark the changed parts with a note or a label such as `\"(new)\"`, and add one sentence under the diagram that says what moved.\n\nThree other sessions (5cb1c986, 6e6bfe6b, 85add89e) are active in this same folder, and commits from one would land on the others' branch. For separate work, use a worktree: `git worktree add ../recall-eval-8qjifd58-<name> -b <branch> origin/main`.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    },
+    {
+      "id": "open-pr-diagram-compare",
+      "checks": [
+        true,
+        true
+      ],
+      "passed": 2,
+      "total": 2,
+      "answer": "No, the skill only allows before/after columns for screenshots, and it says never to put an old diagram next to a new one to compare them. Instead, draw the diagram as it is after the PR, mark the changed parts with a note or a label such as `(new)`, and add one sentence under it that says what moved.\n\nThree other sessions (5cb1c986, 6e6bfe6b, 85add89e) are active in this same folder, so commits from one would land on the others' branch. For separate work, use a worktree: `git worktree add ../recall-eval-8qjifd58-<name> -b <branch> origin/main`.\n\n\ud83d\udca1 Untracked session. /focus new <name> starts a topic with its own board."
+    }
+  ]
+}
