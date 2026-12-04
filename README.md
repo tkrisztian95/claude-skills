@@ -34,6 +34,15 @@ and env vars the skills need), wires up per-repo config (Jira site/routing,
 PR-review attribution), and offers optional plan-first and PR-norms rules for
 `~/.claude/CLAUDE.md`.
 
+For `claude -p` and background jobs, also allow reads of the installed plugin.
+Some skills keep detail in their own `references/` files, and outside an
+interactive session that read is denied unless a rule allows it. Setup offers
+to add this rule to `permissions.allow` in `~/.claude/settings.json`:
+
+```json
+"Read(~/.claude/plugins/cache/tkrisztian95/**)"
+```
+
 Or, for local development, clone the repo and load the plugin straight from the
 working copy:
 
