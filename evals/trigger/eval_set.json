@@ -1,0 +1,79 @@
+{
+  "about": "Routing eval for the shipped skills. expect = the skill Claude should invoke, or none = no skill of this plugin. Positives: 2 per auto-invocable skill, 3 for each of the four overlapping PR skills. Negatives are near-misses that share keywords with a skill but need something else.",
+  "queries": [
+    {"query": "nightly e2e on main went red again, 14 failures in the playwright suite, run id 9921834. figure out which are flaky and which are real bugs", "expect": "ci-triage"},
+    {"query": "CI is failing on my branch fix/cache-ttl, the junit report shows 3 tests failing in OrderServiceTest. why is it red?", "expect": "ci-triage"},
+
+    {"query": "set up an AGENTS.md for this repo with a plan-first workflow and the ADR module, plus a CLAUDE.md that imports it", "expect": "init-agents"},
+    {"query": "our CLAUDE.md is a mess and out of date, regenerate the agent guidance for this project, we use OpenSpec now", "expect": "init-agents"},
+
+    {"query": "starting a new side project, a budgeting app for my family. let's kick it off properly: charter, first ADRs, then scaffold", "expect": "kickoff"},
+    {"query": "this repo is empty. I want to bootstrap the project from zero with a project charter and the foundation architecture decisions before any code", "expect": "kickoff"},
+
+    {"query": "I just pushed my branch feature/retry-backoff, can you open a pull request for it against main?", "expect": "open-pr"},
+    {"query": "done with the refactor on chore/split-config, raise a draft PR and request the usual reviewers", "expect": "open-pr"},
+
+    {"query": "we're releasing v2.3 of the payments service on friday. what could go wrong? let's do a pre-mortem", "expect": "pre-mortem"},
+    {"query": "before I ship the new sync engine to prod, walk through how this release could fail in production and what we should fix first", "expect": "pre-mortem"},
+
+    {"query": "get a second opinion from gemini on this design: we cache user sessions in redis with a 24h TTL and only invalidate them on password change", "expect": "second-opinion"},
+    {"query": "ask a local ollama model what it thinks about our decision to use sqlite instead of postgres here", "expect": "second-opinion"},
+
+    {"query": "audit my raspberry pi at home for security issues: ssh config, open ports, firewall, that kind of thing", "expect": "server-audit"},
+    {"query": "I have a VPS running ubuntu 24.04 with docker on it, check how hardened it is and give me a report", "expect": "server-audit"},
+
+    {"query": "sonarcloud quality gate is red on PR 214, coverage on new code is 62%. fix it", "expect": "sonar-gate"},
+    {"query": "make the sonar check pass on my branch, it complains about duplicated blocks", "expect": "sonar-gate"},
+
+    {"query": "copilot and a reviewer left 9 comments on my PR 88, go through them and fix what's actually valid", "expect": "address-review"},
+    {"query": "a reviewer says my null check in parseHeader is wrong on PR 31. address that feedback", "expect": "address-review"},
+    {"query": "handle the review feedback on my pull request, I think some of it is wrong", "expect": "address-review"},
+
+    {"query": "start tracking this work as a topic called auth migration with its own board", "expect": "focus"},
+    {"query": "which PRs and sessions belong to the billing-refactor topic I was working on? show me its board", "expect": "focus"},
+
+    {"query": "attach the screenshot ~/Desktop/after.png to the description of PR 57", "expect": "github-image-upload"},
+    {"query": "add before/after screenshots to my PR, the files are in ./shots/", "expect": "github-image-upload"},
+
+    {"query": "create a jira bug in PROJ for the login page crashing on safari 17", "expect": "jira"},
+    {"query": "move PROJ-412 to done and add a comment that it shipped in 1.8", "expect": "jira"},
+
+    {"query": "file a linear issue for the flaky upload test, team Platform", "expect": "linear"},
+    {"query": "I'm starting on ENG-231 in linear, set it to in progress", "expect": "linear"},
+
+    {"query": "find the bugs in PR 402 in this repo, just report them here, don't comment on github", "expect": "pr-findings"},
+    {"query": "what's wrong with https://github.com/acme/widgets/pull/77? list the problems by severity, report only", "expect": "pr-findings"},
+    {"query": "give me a findings report for PR 12 with confidence scores, I'll decide what to post myself", "expect": "pr-findings"},
+
+    {"query": "quiz me on PR 66 before I approve it, I want to be sure I actually understand the change", "expect": "pr-quiz"},
+    {"query": "do the 3 truths and 1 lie thing for this pull request", "expect": "pr-quiz"},
+
+    {"query": "review my colleague's PR 140 and leave comments on it", "expect": "pr-review"},
+    {"query": "did they address the comments I left on PR 93? check the threads", "expect": "pr-review"},
+    {"query": "post a review on PR 58 requesting changes for the missing tests", "expect": "pr-review"},
+
+    {"query": "what was yesterday's session in the api repo about and where did it stop?", "expect": "recap"},
+    {"query": "recap this session so far, I lost track of what we did", "expect": "recap"},
+
+    {"query": "I just opened draft PR 301, review it myself before I send it to the team. don't post anything", "expect": "self-review"},
+    {"query": "is my PR ready for review? harden it first", "expect": "self-review"},
+    {"query": "pre-review my diff on branch feat/export-csv and fix whatever you find before I ask for review", "expect": "self-review"},
+
+    {"query": "do a retro on my claude sessions over the last two weeks. where did I approve things too fast?", "expect": "session-retro"},
+    {"query": "look at my recent claude code transcripts and tell me which habits of mine I should change", "expect": "session-retro"},
+
+    {"query": "I'm done for the day, sweep for loose ends: unpushed branches, open PRs, stale worktrees", "expect": "wrap"},
+    {"query": "wrap up: what did I leave half done across my repos?", "expect": "wrap"},
+
+    {"query": "explain the difference between a draft PR and a regular PR on GitHub", "expect": "none"},
+    {"query": "write a python function that parses a GitHub pull request URL into owner, repo and number", "expect": "none"},
+    {"query": "what's the difference between git rebase and git merge when updating a feature branch?", "expect": "none"},
+    {"query": "write a SQL query that counts open tickets per assignee from our jira_issues table (columns: key, status, assignee)", "expect": "none"},
+    {"query": "what does the SonarQube cognitive complexity rule actually measure?", "expect": "none"},
+    {"query": "write a commit message for this change: renamed userId to accountId in 4 files", "expect": "none"},
+    {"query": "how do I make ssh use an ed25519 key by default on my mac?", "expect": "none"},
+    {"query": "summarize in two sentences: release trains ship on a fixed cadence and features that miss the train wait for the next one", "expect": "none"},
+    {"query": "suggest a good name for a CLI flag that sets the retry count", "expect": "none"},
+    {"query": "what is a CODEOWNERS file and where does GitHub look for it?", "expect": "none"}
+  ]
+}

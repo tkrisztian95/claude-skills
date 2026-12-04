@@ -4,6 +4,22 @@ Walk every area below against the collector output. Each area lists what's
 good, what's a finding, and how to fix it safely. The collector section names
 are in `code`.
 
+## Contents
+
+- Severity
+- 1. Network exposure — `network: *`, `firewall`
+- 2. SSH — `ssh`
+- 3. Accounts and privilege — `accounts and privilege`
+- 4. Brute-force protection and logins — `brute-force protection and login activity`
+- 5. Updates — `updates`, `system`
+- 6. Services — `services`
+- 7. Containers — `containers`
+- 8. Kernel hardening — `kernel hardening (sysctl)`
+- 9. File permissions — `file permissions`
+- 10. Remote access and VPN — `remote access and VPN`
+- 11. Logging, time, auditing — `time, logging and auditing`
+- 12. Beyond the collector (ask, don't assume)
+
 ## Severity
 
 Grade by **exposure × impact**, not by the setting alone.

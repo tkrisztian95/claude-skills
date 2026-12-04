@@ -1,19 +1,12 @@
 ---
 name: recap
 description: >-
-  Recap one Claude Code session so you know what it was about and where it
-  stopped: the goal, what got done (commits, PRs, pushes), what is still open
-  (deferred "later" items, an unanswered question, a needs-input marker), the
-  next step, and the exact command to resume it. Works on the current session
-  or any past one, found by id, title words or "yesterday", from the local
-  transcripts; it also tells you whether that session is still running.
-  Read-only: it changes nothing. Use when the user says "/recap", "recap",
-  "recap this session", "what was this session about", "what was I doing",
-  "where did I leave off", "catch me up", "summarize this session",
-  "summarize yesterday's session", "I forgot what that session was about",
-  "which session was doing X", or "I want to resume yesterday's work". For the
-  end-of-day sweep across all of today's sessions, PRs and branches, use
-  `wrap`.
+  Recap one Claude Code session: its goal, what got done (commits, PRs, pushes),
+  what is still open, the next step and the exact command to resume it. Works on
+  the current session or a past one found by id, title words or "yesterday", and
+  says whether it is still running. Read-only. Use for "/recap", "what was this
+  session about", "where did I leave off", "catch me up", "summarize yesterday's
+  session". For the end-of-day sweep across sessions and PRs, use `wrap`.
 argument-hint: "[current | <session id> | <title words> | yesterday | today]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/recap_scan.py *)
 ---

@@ -376,13 +376,32 @@ not summarize one away.
    keys the user asked for and keep the rest. No restart is needed: the hook
    and the skill read the config on every call.
 
+**M — Read access to the skills' own files** (optional, user-wide)
+
+> Several skills keep detail in their own `references/` and `assets/` files
+> (pr-findings' lens and report rules, open-pr's image layout). Claude Code asks
+> before reading a file outside the working directory, and `claude -p` or a
+> background job denies that read, so those skills lose that detail there.
+
+1. **Check.** Read `permissions.allow` in `~/.claude/settings.json`. If a rule
+   already covers the plugin folder, say so and skip.
+2. **Offer it.** The rule is read-only and covers only this plugin's installed
+   files: `Read(~/.claude/plugins/cache/tkrisztian95/**)`. Ask an explicit
+   question, for example: "Add `Read(~/.claude/plugins/cache/tkrisztian95/**)`
+   to `permissions.allow` in `~/.claude/settings.json`?"
+3. **Confirm before writing.** Show the exact JSON change. Write only after
+   the user says yes, and add only that one entry, keeping the rest of the file
+   as it is. Do not use `allowed-tools: Read` in a skill instead: any
+   `allowed-tools` makes the Skill call itself need approval, so `claude -p`
+   fails to load the skill at all.
+
 ### 3. Confirm, then write
 
 Show a draft of anything you're about to write — the `.claude/jira.md` and
 `.claude/sonar.md` contents, any CLAUDE.md additions — and let the user edit
 before you write. Only `.claude/` config and CLAUDE.md are written — plus the
-always-on address-review hook in `~/.claude/settings.json`, and only if the user
-asked for it. Credentials go to the shell profile / keychain by the user, never to the repo.
+always-on address-review hook and the read rule from section M in
+`~/.claude/settings.json`, and only if the user asked for them. Credentials go to the shell profile / keychain by the user, never to the repo.
 
 If `.claude/jira.md` or `.claude/sonar.md` already exists, update it in place
 rather than clobbering user edits.

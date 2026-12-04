@@ -1,22 +1,13 @@
 ---
 name: self-review
 description: >-
-  Harden a pull request you authored — usually a fresh draft — before you ask
-  a human to review it. Runs the `pr-findings` engine on your own PR
-  (parallel read-only lens agents, a checker that scores each finding 0–100,
-  proof, impact, merge conflicts with the base, and what Sonar / CodeRabbit /
-  Copilot already flagged), then offers to verify the lower-confidence
-  findings, to fix the shown ones on your branch with a red-before /
-  green-after check, or to rebase and resolve conflicts, and to run again on
-  the new commits; after 2–3 rounds it recommends a `second-opinion` from
-  another model. Never posts to the PR. Use whenever the user says "self
-  review", "self-review my PR", "review my PR but don't comment", "harden my
-  draft", "what's wrong with my change", "pre-review my diff", "is my PR
-  ready for review", "is my PR proven", "does my PR have merge conflicts",
-  "what did Sonar / CodeRabbit flag on my PR", or right after `open-pr`
-  opens a draft, and when `address-review` offers a re-run after a round of fixes. For someone
-  else's PR use `pr-review` (it posts after approval) or `pr-findings`
-  (report only).
+  Harden a pull request you authored, usually a fresh draft, before asking a
+  human to review it: run the `pr-findings` engine on it, then offer to verify
+  low-confidence findings, fix confirmed ones on your branch (red before, green
+  after) or rebase, and run again. Never posts to the PR. Use for "self-review
+  my PR", "is my PR ready for review", "harden my draft", "review my PR but
+  don't comment", "pre-review my diff", and right after `open-pr`. For someone
+  else's PR, use `pr-review`.
 argument-hint: "[PR link or number] [all]"
 ---
 

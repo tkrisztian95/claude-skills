@@ -5,6 +5,17 @@ findings are claims, not facts. This file covers the step after the merge: give
 each serious finding to a **separate** read-only checker agent, which tries to
 prove or disprove it from the code, then score what survives.
 
+## Contents
+
+- Which findings get a checker
+- Grouping and the agent budget
+- What a checker gets, and what it does not
+- Checker prompt
+- Applying the results
+- The finding row
+- Filtering by confidence
+- Second pass: verifiers that run a probe (opt-in)
+
 ## Which findings get a checker
 
 - **Blocking** and **Should fix** findings: always, inside the agent budget.
