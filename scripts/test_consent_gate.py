@@ -389,7 +389,9 @@ class GateTest(unittest.TestCase):
     APPROVE_Q = ("Approve the v1.2.0 staging deployment now (environment stg, run 1)? I will run exactly: "
                  + APPROVE_DEPLOY)
 
-    def dialog(self, question, answer, notes=None, before=(human("start the v1.2.0 rollout"),)):
+    def dialog(self, question, answer, notes=None, before=None):
+        if before is None:
+            before = (human("start the v1.2.0 rollout"),)
         return list(before) + [said("The run waits at the stg gate."), ask(question, answer, "Not yet"),
                                answered({question: answer}, {question: notes} if notes else None)]
 

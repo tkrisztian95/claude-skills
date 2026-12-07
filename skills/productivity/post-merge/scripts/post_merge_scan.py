@@ -199,8 +199,8 @@ def gh_pr(pr: str | None, repo: str | None, cwd: str) -> dict:
         raise Fail("gh_failed", f"`{' '.join(cmd)}` failed: {first_line(err) or 'no output'}")
     try:
         return json.loads(out)
-    except ValueError:
-        raise Fail("gh_failed", "`gh pr view` did not return JSON")
+    except ValueError as exc:
+        raise Fail("gh_failed", "`gh pr view` did not return JSON") from exc
 
 
 # ------------------------------------------------------------------- git ---
