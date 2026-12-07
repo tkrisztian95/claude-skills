@@ -281,6 +281,27 @@ class GateTest(unittest.TestCase):
                    said("Here is the draft.\n\nShall I merge PR 3 into main now?"), human("yes")]
         self.assertAllowed(self.run_gate(bash("gh pr merge 3"), entries))
 
+    # A conventional-commit title carries a colon: "feat(x): y". Splitting the
+    # question there used to leave the verb outside the part that ends in "?".
+    COLON_TITLE_QS = (
+        'Open draft PR "feat(pr-review, address-review): watch the PR for updates" on o/r (branch x into main)?',
+        "Open draft PR `fix(gate): split. Then more` on o/r?",
+        "Open draft PR “docs: tidy. Again” on o/r?",
+    )
+
+    def test_yes_to_a_question_with_a_colon_in_a_quoted_title(self):
+        for q in self.COLON_TITLE_QS:
+            for reply in ("yes", "Yes, open it"):
+                with self.subTest(q=q[:30], reply=reply):
+                    self.assertAllowed(self.run_gate(bash("gh pr create --draft -t x -b y"), [said(q), human(reply)]))
+
+    def test_colon_outside_quotes_still_splits(self):
+        # The action sits before the colon; the question after it asks something else.
+        for q in ("Before I open the PR: should I run the tests first?",
+                  'Before I open the PR "feat: x": should I run the tests first?'):
+            with self.subTest(q=q):
+                self.assertBlocked(self.run_gate(bash("gh pr create --draft -t x -b y"), [said(q), human("yes")]))
+
     def test_no_to_the_question_blocks(self):
         for reply in ("no", "yes but not yet", "wait", "yes, don't post it though"):
             with self.subTest(reply=reply):
@@ -390,6 +411,14 @@ class GateTest(unittest.TestCase):
         for label in ("Not yet", "No, wait", "Yes, but don't approve it until QA signs off"):
             with self.subTest(label=label):
                 self.assertBlocked(self.run_gate(bash(self.APPROVE_DEPLOY), self.dialog(self.APPROVE_Q, label)))
+
+    def test_dialog_yes_to_a_question_with_a_colon_in_a_quoted_title_allows(self):
+        q = ('Open draft PR "feat(pr-review, address-review): watch the PR for updates" on o/r '
+             "(branch x into main) with the body in pr-body.md?")
+        for label in ("Yes, open it", "Yes"):
+            with self.subTest(label=label):
+                self.assertAllowed(self.run_gate(bash("gh pr create --draft -t x -b y"),
+                                                 self.dialog(q, label, before=(human("do 1-4"),))))
 
     def test_dialog_yes_to_a_question_without_the_action_blocks(self):
         self.assertBlocked(self.run_gate(bash(self.APPROVE_DEPLOY),
