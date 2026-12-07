@@ -167,6 +167,27 @@ Hard rules:
   good". Merge only on a clear instruction to merge this PR now, such as "merge
   it". This holds in auto/bypass permission modes and in background jobs too.
 <!-- /shared:never-merge -->
+<!-- shared:footer-text -->
+- **Footer text.** The attribution footer is the user's Claude Code
+  `attribution.pr` setting, used word for word. If the session already shows
+  Claude Code's attribution guidance for pull requests, follow it: Claude Code
+  has read every settings file for it. Otherwise take the value from the first
+  of these files that sets it, from the repo root:
+  `.claude/settings.local.json`, `.claude/settings.json`,
+  `~/.claude/settings.json`.
+
+  ```bash
+  for f in .claude/settings.local.json .claude/settings.json ~/.claude/settings.json; do
+    [ -f "$f" ] && v=$(jq -c '.attribution.pr // null' "$f" 2>/dev/null) &&
+      [ "$v" != null ] && { echo "$v"; break; }
+  done
+  ```
+
+  If no file sets it, use the default
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+  An empty string (`""`) turns the footer off. Then add no footer to PR
+  bodies, comments or replies.
+<!-- /shared:footer-text -->
 - Never force-push without the user's confirmation.
 - For a group whose fix is not confident, deliver the diagnosis only. When no
   group has a confident fix, open no PR.
@@ -202,7 +223,7 @@ Passed: <n>, failed: <n>, flaky: <n>, skipped: <n>. Run: <link to the run>.
 <Anything the user must decide or do: external causes, a skipped test, a
 low-confidence call, a flake that keeps coming back.>
 
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+<Footer from "Footer text"; by default 🤖 Generated with [Claude Code](https://claude.com/claude-code). Footer off: drop this line.>
 ```
 
 A bare `#N` in a PR body links to that issue or PR. Use `#N` only for a real

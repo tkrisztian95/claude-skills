@@ -80,4 +80,4 @@ No runtime surface (docs, tests, tooling)? Write: `n/a — <reason>`.
 
 ---
 
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+<Footer from "Footer text" in SKILL.md; by default 🤖 Generated with [Claude Code](https://claude.com/claude-code). Footer off: drop this line and the --- above it.>

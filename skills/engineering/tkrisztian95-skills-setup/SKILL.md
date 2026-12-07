@@ -32,7 +32,8 @@ It covers these skills:
   project-key → local-path map.
 - **pre-mortem** — no config; just confirm it's present.
 - **pr-review** — relies only on the `gh` CLI; its attribution and never-merge
-  rules live in the skill itself.
+  rules live in the skill itself. The attribution footer text comes from
+  Claude Code's `attribution.pr` setting (optional).
 - **self-review** / **pr-findings** — no config; need `gh`.
 - **address-review** — needs `gh`, plus `python3` for its review-reply gate (a
   hook the skill registers itself when invoked; an always-on variant is optional).
@@ -152,8 +153,21 @@ explainer.
 **D — pr-review**
 
 > Relies on the `gh` CLI (auth from step 1). The skill is self-contained — its
-> attribution and never-merge rules live in the skill itself, so there's nothing
-> to configure. Just confirm `gh auth status` is good. (If the user *also* wants
+> attribution and never-merge rules live in the skill itself. Just confirm
+> `gh auth status` is good.
+>
+> Optional: the attribution footer. Every skill that writes a PR body or posts
+> a comment ends it with Claude Code's `attribution.pr` setting, or with
+> `🤖 Generated with [Claude Code](https://claude.com/claude-code)` when that
+> setting is unset. Ask whether the user wants a different footer or none. If
+> so, set it in `~/.claude/settings.json` (all repos) or the repo's
+> `.claude/settings.json` (this repo only). An empty string turns it off:
+>
+> ```json
+> { "attribution": { "pr": "" } }
+> ```
+>
+> Claude Code uses the same setting for its own PR descriptions. (If the user *also* wants
 > these as always-on rules outside PR work — e.g. for Slack/commits — offer to
 > add them to `~/.claude/CLAUDE.md`, but the skill doesn't depend on that.)
 

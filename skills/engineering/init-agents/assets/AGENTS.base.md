@@ -82,7 +82,9 @@ done. A message that needs "and" to describe it is two commits.
   permission mode and in background jobs.
 - **Attribution on comments posted on the user's behalf.** Any comment posted
   under the user's account (PR/issue/review comments) gets a Claude Code
-  attribution footer. Do **not** include the user's `@`-handle — it's redundant.
+  attribution footer: the text of Claude Code's `attribution.pr` setting, or
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)` when it is
+  unset. An empty `attribution.pr` turns the footer off. Do **not** include the user's `@`-handle — it's redundant.
   Omit the footer on short replies that merely confirm review feedback was fixed
   (the commit SHA already makes it clear).
 - **Avoid accidental `#N` auto-links.** In GitHub markdown a bare `#N` always

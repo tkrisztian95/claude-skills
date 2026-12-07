@@ -109,9 +109,31 @@ Structure:
   things genuinely meant to be tracked; otherwise plain bullets. An item that
   can only be verified after merge or deploy links the ticket that tracks it; see
   "Post-merge checks get tracked" below.
-- **Footer** — the body ends with
-  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Don't add
-  the user's `@`-handle; the PR is already opened under their account.
+- **Footer** — the body ends with the footer from **Footer text** below. When
+  the footer is off, the body ends with the test plan and has no `---` rule
+  before it. Don't add the user's `@`-handle; the PR is already opened under
+  their account.
+<!-- shared:footer-text -->
+- **Footer text.** The attribution footer is the user's Claude Code
+  `attribution.pr` setting, used word for word. If the session already shows
+  Claude Code's attribution guidance for pull requests, follow it: Claude Code
+  has read every settings file for it. Otherwise take the value from the first
+  of these files that sets it, from the repo root:
+  `.claude/settings.local.json`, `.claude/settings.json`,
+  `~/.claude/settings.json`.
+
+  ```bash
+  for f in .claude/settings.local.json .claude/settings.json ~/.claude/settings.json; do
+    [ -f "$f" ] && v=$(jq -c '.attribution.pr // null' "$f" 2>/dev/null) &&
+      [ "$v" != null ] && { echo "$v"; break; }
+  done
+  ```
+
+  If no file sets it, use the default
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+  An empty string (`""`) turns the footer off. Then add no footer to PR
+  bodies, comments or replies.
+<!-- /shared:footer-text -->
 
 Scan the finished body once for stray `#N` / `@name` before creating.
 

@@ -133,6 +133,28 @@ fails CI when a PR forgets. After the merge, installed users run
 | [session-retro](./skills/productivity/session-retro/SKILL.md) | Run a retrospective on your last N days of Claude Code sessions from the local transcripts: scores your interactions 1–5 on an 8-dimension rubric with evidence (consent on outward actions, steering, verification, loop closure, and more), finds what slipped, lists learnings, proposes fixes (memory, rules, hooks, skills), and tracks the trend across retros. Report stays local. |
 | [wrap](./skills/productivity/wrap/SKILL.md) | End-of-day finish-line sweep: a read-only scanner reports your open PRs (stale drafts, conflicts, failing checks, unresolved threads, approved but unmerged), unpushed/behind branches, worktrees whose PR merged or closed, uncommitted work and stashes, and merged PRs whose test plan has unticked post-merge items not tracked in any ticket; Claude adds the session's untracked "later"/handoff items, today's other sessions that are still running or wait on your answer (through `recap`), and, if a Linear/Jira tool is present, merged-PR tickets not done. Proposes one action each and applies only the ones you pick. |
 
+## Attribution footer
+
+Skills that write a PR body or post a comment under your account (`open-pr`,
+`ci-triage`, `pr-review`, `address-review`, `post-merge`, `wrap`,
+`github-image-upload`) end it with an attribution footer. By default it is:
+
+```
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
+
+The footer text comes from Claude Code's own `attribution.pr` setting, so the
+skills and Claude Code's built-in PR descriptions always agree. Set it in
+`~/.claude/settings.json` (all repos), `.claude/settings.json` (one repo,
+shared) or `.claude/settings.local.json` (one repo, just you):
+
+```json
+{ "attribution": { "pr": "Drafted with Claude Code" } }
+```
+
+An empty string (`"pr": ""`) turns the footer off everywhere. A short reply
+that only confirms a review fix ("Fixed in commit `<sha>`") never has a footer.
+
 ## Hooks
 
 ### Consent gate (opt-in)
