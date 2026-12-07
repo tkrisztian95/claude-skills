@@ -131,7 +131,7 @@ class GateTest(unittest.TestCase):
         rec = BASE + "- Verdict: real\n- Base check: reproduces on main too\n- Scope: pre-existing-followup\n"
         self.write_ledger(rec + "- Follow-up: will file later\n")
         self.assertBlocked(self.run_gate(RESOLVE), "missing `Follow-up` link")
-        self.write_ledger(rec + "- Follow-up: INT-912\n")
+        self.write_ledger(rec + "- Follow-up: ENG-912\n")
         self.assertAllowed(self.run_gate(RESOLVE))
 
     def test_pre_existing_required_needs_reason(self):

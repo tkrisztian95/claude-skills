@@ -65,7 +65,7 @@ class HookTest(unittest.TestCase):
         with open(os.path.join(self.tmp.name, sid + ".json"), encoding="utf-8") as fh:
             return json.load(fh)["tickets"]
 
-    # --- the INT-370 pattern: create in Backlog, then work on it -------------------
+    # --- the ENG-370 pattern: create in Backlog, then work on it -------------------
 
     def test_branch_after_create_nudges_once(self):
         self.assertEqual(self.run_hook(linear_create()), "")

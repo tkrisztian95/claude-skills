@@ -106,7 +106,7 @@ DEPLOY = verbs("deploy", "redeploy", "publish", "release", "ship", "promote", "r
 # subcommand, or a GraphQL mutation name).
 SYNONYMS = {
     # save_* MCP tools create or update a record (Linear: status, assignee, labels), so status-change
-    # verbs name them too: "move INT-1 to In Progress", "mark it done", "assign it to me".
+    # verbs name them too: "move ENG-1 to In Progress", "mark it done", "assign it to me".
     "save": ("save", "create", "update", "edit", "post", "log", "move", "mark", "set", "change", "assign",
              "transition"),
     "create": ("create", "file", "raise", "log"),
