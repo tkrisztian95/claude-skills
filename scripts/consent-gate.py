@@ -137,12 +137,22 @@ READ_VERBS = ("get", "list", "search", "read", "find", "fetch", "view", "query",
 # nothing, so a gated verb in their name ("tabs_create") is not an outward act.
 LOCAL_TAB_TOOLS = re.compile(r"^mcp__(?:\w+_)?claude-in-chrome__tabs_[a-z_]+$")
 
+# Repo and org settings change through PATCH, PUT and DELETE, and people name them with these
+# verbs: "enable secret scanning", "turn off the wiki", "archive the repo". Turning something off
+# is also a DELETE (gh api -X DELETE repos/o/r/vulnerability-alerts); turning it on never is.
+def toggle(*states):
+    return r"(?:turn|switch)(?:s|ed|ing)?(?:\s+\w+){0,3}?\s+(?:" + "|".join(states) + r")"
+
+
+SETTING_ON = verbs("enable", "configure", "set", "archive", "unarchive") + [toggle("on")]
+SETTING_OFF = verbs("disable") + [toggle("off")]
+
 METHOD_FAMILY = {
     "POST": verbs("post", "send", "create", "comment", "reply", "submit", "publish", "approve", "resolve",
                   "merge", "trigger", "dispatch"),
     "PATCH": verbs("update", "edit", "change", "patch", "rename", "close", "reopen", "mark", "merge", "resolve",
-                   "assign", "move"),
-    "DELETE": verbs("delete", "remove", "drop", "cancel", "unpublish", "revoke"),
+                   "assign", "move") + SETTING_ON + SETTING_OFF,
+    "DELETE": verbs("delete", "remove", "drop", "cancel", "unpublish", "revoke") + SETTING_OFF,
 }
 METHOD_FAMILY["PUT"] = METHOD_FAMILY["PATCH"] + verbs("put", "merge")
 

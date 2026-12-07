@@ -731,6 +731,56 @@ class GateTest(unittest.TestCase):
         # Headless runs (claude -p) have no typed user message to judge.
         self.assertAllowed(self.run_gate(bash("gh pr merge 3"), [said("Working on it.")]))
 
+    # --- repo settings: enable, disable, turn on/off ------------------------------
+    # A settings change is a gh api PATCH, PUT or DELETE. People name it with
+    # "enable", "disable", "turn on" or "turn off", not "update".
+
+    SCANNING = ("gh api -X PATCH repos/o/r -f 'security_and_analysis[secret_scanning][status]=enabled' "
+                "-f 'security_and_analysis[secret_scanning_push_protection][status]=enabled'")
+    WIKI_OFF = "gh api -X PATCH repos/o/r -F has_wiki=false"
+    ALERTS_ON = "gh api -X PUT repos/o/r/vulnerability-alerts"
+    ALERTS_OFF = "gh api -X DELETE repos/o/r/vulnerability-alerts"
+
+    def settings_dialog(self, question, answer):
+        return [human("lock down the repo"), ask(question, "Yes", "No"), answered({question: answer})]
+
+    def test_dialog_yes_to_a_settings_change_allows(self):
+        cases = [
+            (self.SCANNING, f"Enable secret scanning and push protection on o/r now? Command: {self.SCANNING}"),
+            (self.SCANNING, "Turn on secret scanning for o/r now?"),
+            (self.WIKI_OFF, "Disable the wiki on o/r now?"),
+            (self.WIKI_OFF, "Switch off the wiki on o/r now?"),
+            (self.ALERTS_ON, "Enable Dependabot alerts on o/r now?"),
+            (self.ALERTS_OFF, "Disable Dependabot alerts on o/r now?"),
+        ]
+        for command, question in cases:
+            with self.subTest(question=question):
+                self.assertAllowed(self.run_gate(bash(command), self.settings_dialog(question, "Yes")))
+
+    def test_typed_settings_verb_allows(self):
+        cases = [
+            (self.SCANNING, "enable secret scanning"),
+            (self.SCANNING, "turn on push protection"),
+            (self.WIKI_OFF, "turn off the wiki"),
+            (self.ALERTS_OFF, "disable dependabot alerts"),
+        ]
+        for command, reply in cases:
+            with self.subTest(reply=reply):
+                self.assertAllowed(self.run_gate(bash(command), [said("Done."), human(reply)]))
+
+    def test_settings_change_still_blocks_without_consent(self):
+        q = "Disable the wiki on o/r now?"
+        self.assertBlocked(self.run_gate(bash(self.WIKI_OFF), self.settings_dialog(q, "No")))
+        cases = [
+            (self.SCANNING, "don't enable secret scanning yet"),
+            (self.SCANNING, "should we enable secret scanning?"),
+            (self.SCANNING, "looks good"),
+            (self.ALERTS_OFF, "enable dependabot alerts"),  # enable never authorizes a DELETE
+        ]
+        for command, reply in cases:
+            with self.subTest(reply=reply):
+                self.assertBlocked(self.run_gate(bash(command), [said("Done."), human(reply)]))
+
 
 class HookWiringTest(unittest.TestCase):
     """Runs the exact commands in hooks/hooks.json through sh, as Claude Code does."""
