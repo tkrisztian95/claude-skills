@@ -3,3 +3,6 @@
 
 # style: apply ruff format to the Python scripts
 3dbacbd1d794200a814f5d99b22ec8631f97c5da
+
+# style: apply ruff format to the last four scripts
+b86f60ba32e5352bddb869e0466a1059c03198a5

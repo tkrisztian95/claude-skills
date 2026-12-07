@@ -29,15 +29,28 @@ def mcp_text(obj):
 
 def linear_create(key="ABC-12", state="Backlog", **extra):
     tin = {"team": "Eng", "title": "Fix the thing", **extra}
-    return {"tool_name": "mcp__linear__save_issue", "tool_input": tin,
-            "tool_response": mcp_text({"id": key, "uuid": "u-1", "title": "Fix the thing", "status": state,
-                                       "description": "Found while working on XYZ-9.",
-                                       "url": f"https://linear.app/acme/issue/{key}/fix-the-thing"})}
+    return {
+        "tool_name": "mcp__linear__save_issue",
+        "tool_input": tin,
+        "tool_response": mcp_text(
+            {
+                "id": key,
+                "uuid": "u-1",
+                "title": "Fix the thing",
+                "status": state,
+                "description": "Found while working on XYZ-9.",
+                "url": f"https://linear.app/acme/issue/{key}/fix-the-thing",
+            }
+        ),
+    }
 
 
 def bash(command, stdout=""):
-    return {"tool_name": "Bash", "tool_input": {"command": command},
-            "tool_response": {"stdout": stdout, "stderr": "", "interrupted": False}}
+    return {
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+        "tool_response": {"stdout": stdout, "stderr": "", "interrupted": False},
+    }
 
 
 class HookTest(unittest.TestCase):
@@ -51,8 +64,14 @@ class HookTest(unittest.TestCase):
 
     def run_hook(self, payload, sid=SID, env=None):
         payload = dict(payload, session_id=sid, cwd=self.tmp.name, hook_event_name="PostToolUse")
-        proc = subprocess.run([sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True,
-                              env=env or self.env, timeout=30)
+        proc = subprocess.run(
+            [sys.executable, HOOK],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env or self.env,
+            timeout=30,
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stderr, "")
         if not proc.stdout.strip():
@@ -65,7 +84,7 @@ class HookTest(unittest.TestCase):
         with open(os.path.join(self.tmp.name, sid + ".json"), encoding="utf-8") as fh:
             return json.load(fh)["tickets"]
 
-    # --- the INT-370 pattern: create in Backlog, then work on it -------------------
+    # --- the ENG-370 pattern: create in Backlog, then work on it -------------------
 
     def test_branch_after_create_nudges_once(self):
         self.assertEqual(self.run_hook(linear_create()), "")
@@ -112,8 +131,13 @@ class HookTest(unittest.TestCase):
 
     def test_moved_after_create_is_not_nudged(self):
         self.run_hook(linear_create())
-        self.run_hook({"tool_name": "mcp__linear__save_issue", "tool_input": {"id": "ABC-12", "state": "In Progress"},
-                       "tool_response": mcp_text({"id": "ABC-12", "status": "In Progress"})})
+        self.run_hook(
+            {
+                "tool_name": "mcp__linear__save_issue",
+                "tool_input": {"id": "ABC-12", "state": "In Progress"},
+                "tool_response": mcp_text({"id": "ABC-12", "status": "In Progress"}),
+            }
+        )
         self.assertEqual(self.run_hook(bash("git checkout -b abc-12")), "")
         self.assertTrue(self.state()["ABC-12"]["moved"])
 
@@ -128,8 +152,12 @@ class HookTest(unittest.TestCase):
         self.assertIn("ABC-12", self.run_hook(bash("git checkout -b abc-12")))
 
     def test_cli_transition_is_a_move(self):
-        self.run_hook(bash("acli jira workitem create --project PROJ --type Task --summary x --json",
-                           stdout='{"key": "PROJ-7", "fields": {"status": {"name": "To Do"}}}'))
+        self.run_hook(
+            bash(
+                "acli jira workitem create --project PROJ --type Task --summary x --json",
+                stdout='{"key": "PROJ-7", "fields": {"status": {"name": "To Do"}}}',
+            )
+        )
         self.run_hook(bash('acli jira workitem transition --key "PROJ-7" --status "In Progress" --yes'))
         self.assertEqual(self.run_hook(bash("git checkout -b proj-7")), "")
 
@@ -186,14 +214,22 @@ class HookTest(unittest.TestCase):
     # --- trackers -------------------------------------------------------------------
 
     def test_jira_mcp_create(self):
-        self.run_hook({"tool_name": "mcp__atlassian__createJiraIssue",
-                       "tool_input": {"cloudId": "c", "projectKey": "PROJ", "summary": "x"},
-                       "tool_response": mcp_text({"key": "PROJ-41", "self": "https://x/rest/api/3/issue/1"})})
+        self.run_hook(
+            {
+                "tool_name": "mcp__atlassian__createJiraIssue",
+                "tool_input": {"cloudId": "c", "projectKey": "PROJ", "summary": "x"},
+                "tool_response": mcp_text({"key": "PROJ-41", "self": "https://x/rest/api/3/issue/1"}),
+            }
+        )
         self.assertIn("PROJ-41", self.run_hook(bash("git checkout -b PROJ-41-x")))
 
     def test_jira_cli_create_reads_the_browse_url(self):
-        self.run_hook(bash("acli jira workitem create --project PROJ --summary 'x' --description 'see ABC-1'",
-                           stdout="✓ Work item PROJ-8 created: https://acme.atlassian.net/browse/PROJ-8"))
+        self.run_hook(
+            bash(
+                "acli jira workitem create --project PROJ --summary 'x' --description 'see ABC-1'",
+                stdout="✓ Work item PROJ-8 created: https://acme.atlassian.net/browse/PROJ-8",
+            )
+        )
         self.assertIn("PROJ-8", self.run_hook(bash("git checkout -b proj-8")))
 
     def test_github_issue_cli_create(self):
@@ -203,14 +239,25 @@ class HookTest(unittest.TestCase):
         self.assertIn("assign it to the user", hint)
 
     def test_github_mcp_issue_create(self):
-        self.run_hook({"tool_name": "mcp__github__create_issue", "tool_input": {"owner": "o", "repo": "r", "title": "x"},
-                       "tool_response": mcp_text({"number": 5, "state": "open",
-                                                  "html_url": "https://github.com/o/r/issues/5"})})
+        self.run_hook(
+            {
+                "tool_name": "mcp__github__create_issue",
+                "tool_input": {"owner": "o", "repo": "r", "title": "x"},
+                "tool_response": mcp_text(
+                    {"number": 5, "state": "open", "html_url": "https://github.com/o/r/issues/5"}
+                ),
+            }
+        )
         self.assertIn("o/r#5", self.run_hook(bash('git commit -m "Fix crash (#5)"')))
 
     def test_failed_create_tracks_nothing(self):
-        self.run_hook({"tool_name": "mcp__linear__save_issue", "tool_input": {"title": "x"},
-                       "tool_response": mcp_text({"error": "team not found"})})
+        self.run_hook(
+            {
+                "tool_name": "mcp__linear__save_issue",
+                "tool_input": {"title": "x"},
+                "tool_response": mcp_text({"error": "team not found"}),
+            }
+        )
         self.assertEqual(self.run_hook(bash("git checkout -b abc-12")), "")
 
 
@@ -223,10 +270,16 @@ class HooksJsonTest(unittest.TestCase):
         self.assertIn("Bash", matchers)
         self.assertIn("EnterWorktree", matchers)
         import re
+
         mcp = [m for m in matchers if m.startswith("mcp__")]
         self.assertEqual(len(mcp), 1)
-        for tool in ("mcp__linear__save_issue", "mcp__atlassian__createJiraIssue", "mcp__github__create_issue",
-                     "mcp__github__create_pull_request", "mcp__atlassian__transitionJiraIssue"):
+        for tool in (
+            "mcp__linear__save_issue",
+            "mcp__atlassian__createJiraIssue",
+            "mcp__github__create_issue",
+            "mcp__github__create_pull_request",
+            "mcp__atlassian__transitionJiraIssue",
+        ):
             with self.subTest(tool=tool):
                 self.assertTrue(re.fullmatch(mcp[0], tool), tool)
         self.assertFalse(re.fullmatch(mcp[0], "mcp__slack__send_message"))
@@ -239,8 +292,17 @@ class ConsentGateTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.transcript = os.path.join(self.tmp.name, "t.jsonl")
         with open(self.transcript, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps({"type": "user", "message": {"role": "user", "content": "ok, go on"},
-                                 "origin": {"kind": "human"}, "promptSource": "typed"}) + "\n")
+            fh.write(
+                json.dumps(
+                    {
+                        "type": "user",
+                        "message": {"role": "user", "content": "ok, go on"},
+                        "origin": {"kind": "human"},
+                        "promptSource": "typed",
+                    }
+                )
+                + "\n"
+            )
         self.env = dict(os.environ, TICKET_START_DIR=self.tmp.name, TKRISZTIAN95_CONSENT_GATE="1")
         self.env.pop("TKRISZTIAN95_TICKET_START", None)
 
@@ -249,19 +311,29 @@ class ConsentGateTest(unittest.TestCase):
 
     def post(self, payload):
         payload = dict(payload, session_id=SID, hook_event_name="PostToolUse")
-        return subprocess.run([sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True,
-                              env=self.env, timeout=30)
+        return subprocess.run(
+            [sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True, env=self.env, timeout=30
+        )
 
     def gate(self, payload, env=None):
-        payload = dict(payload, session_id=SID, transcript_path=self.transcript, cwd=self.tmp.name,
-                       hook_event_name="PreToolUse")
-        return subprocess.run([sys.executable, GATE], input=json.dumps(payload), capture_output=True, text=True,
-                              env=env or self.env, timeout=30).returncode
+        payload = dict(
+            payload, session_id=SID, transcript_path=self.transcript, cwd=self.tmp.name, hook_event_name="PreToolUse"
+        )
+        return subprocess.run(
+            [sys.executable, GATE],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env or self.env,
+            timeout=30,
+        ).returncode
 
     def nudge(self):
         self.post(linear_create())
-        self.assertIn("ABC-12", json.loads(self.post(bash("git checkout -b abc-12")).stdout)["hookSpecificOutput"]
-                      ["additionalContext"])
+        self.assertIn(
+            "ABC-12",
+            json.loads(self.post(bash("git checkout -b abc-12")).stdout)["hookSpecificOutput"]["additionalContext"],
+        )
 
     def save(self, **tin):
         return {"tool_name": "mcp__linear__save_issue", "tool_input": tin}
@@ -277,20 +349,24 @@ class ConsentGateTest(unittest.TestCase):
 
     def test_other_writes_stay_blocked(self):
         self.nudge()
-        for payload in (self.save(id="ABC-12", state="Done"), self.save(id="ABC-12", state="Canceled"),
-                        self.save(id="ABC-12", state="In Progress", title="new title"),
-                        self.save(id="ABC-99", state="In Progress"),
-                        {"tool_name": "mcp__linear__save_comment", "tool_input": {"issueId": "ABC-12", "body": "x"}},
-                        {"tool_name": "mcp__linear__delete_issue", "tool_input": {"id": "ABC-12"}},
-                        bash('acli jira workitem transition --key ABC-12 --status "Done" --yes'),
-                        bash('acli jira workitem transition --key ABC-12 --status "In Progress" --yes '
-                             '&& gh pr merge 3')):
+        for payload in (
+            self.save(id="ABC-12", state="Done"),
+            self.save(id="ABC-12", state="Canceled"),
+            self.save(id="ABC-12", state="In Progress", title="new title"),
+            self.save(id="ABC-99", state="In Progress"),
+            {"tool_name": "mcp__linear__save_comment", "tool_input": {"issueId": "ABC-12", "body": "x"}},
+            {"tool_name": "mcp__linear__delete_issue", "tool_input": {"id": "ABC-12"}},
+            bash('acli jira workitem transition --key ABC-12 --status "Done" --yes'),
+            bash('acli jira workitem transition --key ABC-12 --status "In Progress" --yes && gh pr merge 3'),
+        ):
             with self.subTest(payload=payload):
                 self.assertEqual(self.gate(payload), 2)
 
     def test_cli_start_move_passes(self):
         self.nudge()
-        self.assertEqual(self.gate(bash('acli jira workitem transition --key "ABC-12" --status "In Progress" --yes')), 0)
+        self.assertEqual(
+            self.gate(bash('acli jira workitem transition --key "ABC-12" --status "In Progress" --yes')), 0
+        )
 
     def test_after_the_move_the_pass_is_used_up(self):
         self.nudge()
