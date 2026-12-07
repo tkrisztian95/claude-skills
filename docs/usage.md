@@ -129,6 +129,13 @@ Notes on the branches:
   without digging deeper. Before an
   approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
   hard mode. You can also run the quiz first to read the PR.
+- **Watching a PR after review.** `pr-review` (after it posts) and
+  `address-review` (after a round of replies) start a watcher. It polls the PR
+  every 60 s through the Monitor tool and reports new replies, reviews, pushes,
+  check results, conflicts and the merge in the session, so you never say
+  "check the PR again". It skips your own activity, posts nothing, and stops
+  when the PR merges or closes or the session ends. Say "stop watching" to end
+  it sooner.
 - **Start of day.** `wrap` is an end-of-session sweep. Run in a fresh session,
   it still scans your open PRs and local git, and it lists the sessions since
   yesterday that are still running or wait on your answer. It cannot see the
