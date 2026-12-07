@@ -1,4 +1,5 @@
 """Tests for pr-watch.py: snapshot normalization, event diffing, arguments."""
+
 import copy
 import importlib.util
 import os
@@ -10,7 +11,7 @@ COPY = os.path.join(HERE, "..", "..", "address-review", "scripts", "pr-watch.py"
 
 spec = importlib.util.spec_from_file_location("pr_watch", SCRIPT)
 assert spec and spec.loader
-w =importlib.util.module_from_spec(spec)
+w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
 
 SHA_A = "a" * 40
@@ -25,23 +26,40 @@ def gql(**over):
         "mergeable": "MERGEABLE",
         "reviewDecision": None,
         "headRefOid": SHA_A,
-        "commits": {"nodes": [{"commit": {
-            "oid": SHA_A,
-            "author": {"name": "Me", "user": {"login": "me"}},
-            "statusCheckRollup": {"state": "PENDING"},
-        }}]},
-        "reviews": {"nodes": [
-            {"id": "R1", "state": "CHANGES_REQUESTED", "body": "pls fix", "url": "r1", "author": {"login": "bob"}},
-            {"id": "R2", "state": "COMMENTED", "body": "", "url": "r2", "author": {"login": "bob"}},
-            {"id": "R3", "state": "PENDING", "body": "x", "url": "r3", "author": {"login": "bob"}},
-        ]},
-        "comments": {"nodes": [
-            {"id": "I1", "updatedAt": "t1", "url": "i1", "author": {"login": "sonarqubecloud"}},
-        ]},
-        "reviewThreads": {"nodes": [
-            {"id": "T1", "isResolved": False, "path": "a.py", "resolvedBy": None,
-             "comments": {"nodes": [{"id": "C1", "updatedAt": "t1", "url": "c1", "author": {"login": "bob"}}]}},
-        ]},
+        "commits": {
+            "nodes": [
+                {
+                    "commit": {
+                        "oid": SHA_A,
+                        "author": {"name": "Me", "user": {"login": "me"}},
+                        "statusCheckRollup": {"state": "PENDING"},
+                    }
+                }
+            ]
+        },
+        "reviews": {
+            "nodes": [
+                {"id": "R1", "state": "CHANGES_REQUESTED", "body": "pls fix", "url": "r1", "author": {"login": "bob"}},
+                {"id": "R2", "state": "COMMENTED", "body": "", "url": "r2", "author": {"login": "bob"}},
+                {"id": "R3", "state": "PENDING", "body": "x", "url": "r3", "author": {"login": "bob"}},
+            ]
+        },
+        "comments": {
+            "nodes": [
+                {"id": "I1", "updatedAt": "t1", "url": "i1", "author": {"login": "sonarqubecloud"}},
+            ]
+        },
+        "reviewThreads": {
+            "nodes": [
+                {
+                    "id": "T1",
+                    "isResolved": False,
+                    "path": "a.py",
+                    "resolvedBy": None,
+                    "comments": {"nodes": [{"id": "C1", "updatedAt": "t1", "url": "c1", "author": {"login": "bob"}}]},
+                },
+            ]
+        },
     }
     pr.update(over)
     return {"data": {"repository": {"pullRequest": pr}}}
@@ -83,16 +101,34 @@ class Diff(unittest.TestCase):
         self.assertEqual(self.events(), ([], False))
 
     def test_thread_reply_and_new_thread(self):
-        self.new["threadComments"]["C2"] = {"author": "bob", "updatedAt": "t2", "url": "c2", "path": "a.py", "thread": "T1"}
+        self.new["threadComments"]["C2"] = {
+            "author": "bob",
+            "updatedAt": "t2",
+            "url": "c2",
+            "path": "a.py",
+            "thread": "T1",
+        }
         self.new["threads"]["T2"] = {"resolved": False, "resolvedBy": "", "path": "b.py"}
-        self.new["threadComments"]["C3"] = {"author": "copilot", "updatedAt": "t2", "url": "c3", "path": "b.py", "thread": "T2"}
+        self.new["threadComments"]["C3"] = {
+            "author": "copilot",
+            "updatedAt": "t2",
+            "url": "c3",
+            "path": "b.py",
+            "thread": "T2",
+        }
         ev, done = self.events()
         self.assertIn("thread-reply: bob on a.py c2", ev)
         self.assertIn("new-thread: copilot on b.py c3", ev)
         self.assertFalse(done)
 
     def test_own_activity_is_skipped(self):
-        self.new["threadComments"]["C2"] = {"author": "Me", "updatedAt": "t2", "url": "c2", "path": "a.py", "thread": "T1"}
+        self.new["threadComments"]["C2"] = {
+            "author": "Me",
+            "updatedAt": "t2",
+            "url": "c2",
+            "path": "a.py",
+            "thread": "T1",
+        }
         self.new["comments"]["I2"] = {"author": "me", "updatedAt": "t2", "url": "i2"}
         self.new["head"] = {"oid": SHA_B, "author": "me"}
         self.new["threads"]["T1"] = {"resolved": True, "resolvedBy": "me", "path": "a.py"}
@@ -123,7 +159,9 @@ class Diff(unittest.TestCase):
 
     def test_checks_report_terminal_states_only(self):
         self.new["checks"] = "FAILURE"
-        self.assertEqual(self.events()[0], ["checks: PENDING -> FAILURE on aaaaaaa https://github.com/o/r/pull/7/checks"])
+        self.assertEqual(
+            self.events()[0], ["checks: PENDING -> FAILURE on aaaaaaa https://github.com/o/r/pull/7/checks"]
+        )
         self.old, self.new = self.new, copy.deepcopy(self.new)
         self.new["checks"] = "PENDING"  # a re-run starting is not news
         self.assertEqual(self.events()[0], [])
@@ -132,7 +170,9 @@ class Diff(unittest.TestCase):
         self.new["mergeable"] = "UNKNOWN"
         self.assertEqual(self.events()[0], [])
         self.new["mergeable"] = "CONFLICTING"
-        self.assertEqual(self.events()[0], ["conflicts: the PR now conflicts with its base https://github.com/o/r/pull/7"])
+        self.assertEqual(
+            self.events()[0], ["conflicts: the PR now conflicts with its base https://github.com/o/r/pull/7"]
+        )
         self.old, self.new = self.new, copy.deepcopy(self.new)
         self.new["mergeable"] = "MERGEABLE"
         self.assertEqual(self.events()[0], ["conflicts: cleared"])
@@ -173,7 +213,11 @@ class CopyInSync(unittest.TestCase):
         if not os.path.exists(COPY):
             self.skipTest("address-review copy not present")
         with open(SCRIPT, "rb") as a, open(COPY, "rb") as b:
-            self.assertEqual(a.read(), b.read(), "run: cp skills/productivity/pr-review/scripts/pr-watch.py skills/productivity/address-review/scripts/")
+            self.assertEqual(
+                a.read(),
+                b.read(),
+                "run: cp skills/productivity/pr-review/scripts/pr-watch.py skills/productivity/address-review/scripts/",
+            )
 
 
 if __name__ == "__main__":

@@ -39,9 +39,16 @@ cat "$FAKE_GH_JSON"
 
 def facts(additions=10, deletions=5, files=("src/app.py",), labels=(), base="main", sha=SHA1, changed=None):
     """PR facts in the shape pr_quiz.pr_facts returns."""
-    return {"additions": additions, "deletions": deletions, "changed_lines": additions + deletions,
-            "changed_files": len(files) if changed is None else changed, "files": list(files),
-            "labels": list(labels), "base": base, "head_sha": sha}
+    return {
+        "additions": additions,
+        "deletions": deletions,
+        "changed_lines": additions + deletions,
+        "changed_files": len(files) if changed is None else changed,
+        "files": list(files),
+        "labels": list(labels),
+        "base": base,
+        "head_sha": sha,
+    }
 
 
 class Rules(unittest.TestCase):
@@ -52,9 +59,11 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.mode([], facts()), ("soft", []))
 
     def test_every_match_applies_and_the_last_match_wins(self):
-        rules = [{"when": {"min_changed_lines": 1}, "mode": "hard"},
-                 {"when": {"max_changed_lines": 100}, "mode": "off"},
-                 {"when": {"min_changed_lines": 1000}, "mode": "hard"}]
+        rules = [
+            {"when": {"min_changed_lines": 1}, "mode": "hard"},
+            {"when": {"max_changed_lines": 100}, "mode": "off"},
+            {"when": {"min_changed_lines": 1000}, "mode": "hard"},
+        ]
         mode, matched = self.mode(rules, facts(additions=10, deletions=5))
         self.assertEqual(mode, "off")
         self.assertEqual([m["index"] for m in matched], [0, 1])
@@ -69,12 +78,16 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.mode([{"when": {}, "mode": "hard"}], facts())[0], "hard")
 
     def test_size_bounds_are_inclusive_and_use_additions_plus_deletions(self):
-        self.assertEqual(self.mode([{"when": {"max_changed_lines": 20}, "mode": "off"}],
-                                   facts(additions=15, deletions=5))[0], "off")
-        self.assertEqual(self.mode([{"when": {"max_changed_lines": 20}, "mode": "off"}],
-                                   facts(additions=15, deletions=6))[0], "soft")
-        self.assertEqual(self.mode([{"when": {"min_changed_lines": 400}, "mode": "hard"}],
-                                   facts(additions=300, deletions=100))[0], "hard")
+        self.assertEqual(
+            self.mode([{"when": {"max_changed_lines": 20}, "mode": "off"}], facts(additions=15, deletions=5))[0], "off"
+        )
+        self.assertEqual(
+            self.mode([{"when": {"max_changed_lines": 20}, "mode": "off"}], facts(additions=15, deletions=6))[0], "soft"
+        )
+        self.assertEqual(
+            self.mode([{"when": {"min_changed_lines": 400}, "mode": "hard"}], facts(additions=300, deletions=100))[0],
+            "hard",
+        )
 
     def test_min_files_uses_the_changed_files_count(self):
         rule = [{"when": {"min_files": 150}, "mode": "hard"}]
@@ -100,8 +113,9 @@ class Rules(unittest.TestCase):
 
     def test_base_takes_a_name_or_a_list(self):
         self.assertEqual(self.mode([{"when": {"base": "release"}, "mode": "hard"}], facts(base="release"))[0], "hard")
-        self.assertEqual(self.mode([{"when": {"base": ["main", "prod"]}, "mode": "hard"}], facts(base="prod"))[0],
-                         "hard")
+        self.assertEqual(
+            self.mode([{"when": {"base": ["main", "prod"]}, "mode": "hard"}], facts(base="prod"))[0], "hard"
+        )
         self.assertEqual(self.mode([{"when": {"base": "release"}, "mode": "hard"}], facts())[0], "soft")
 
     def test_unknown_when_key_is_an_error_not_a_silent_match(self):
@@ -122,8 +136,20 @@ class Rules(unittest.TestCase):
 
 class Reasons(unittest.TestCase):
     def test_rejects_missing_short_and_generic_reasons(self):
-        for r in (None, "", "   ", "skip", "no time", "n/a", "later", "ok", "ok later!!", "no time now",
-                  "skip the quiz please", "short one"):
+        for r in (
+            None,
+            "",
+            "   ",
+            "skip",
+            "no time",
+            "n/a",
+            "later",
+            "ok",
+            "ok later!!",
+            "no time now",
+            "skip the quiz please",
+            "short one",
+        ):
             self.assertIsNotNone(pr_quiz.reason_problem(r), r)
 
     def test_accepts_a_reason_in_own_words(self):
@@ -154,19 +180,33 @@ class Cli(unittest.TestCase):
 
     def set_pr(self, additions=10, deletions=5, files=("src/app.py",), labels=(), base="main", sha=SHA1):
         with open(self.gh_json, "w") as fh:
-            json.dump({"additions": additions, "deletions": deletions, "changedFiles": len(files),
-                       "files": [{"path": f, "additions": 1, "deletions": 0} for f in files],
-                       "labels": [{"name": n} for n in labels], "baseRefName": base, "headRefOid": sha}, fh)
+            json.dump(
+                {
+                    "additions": additions,
+                    "deletions": deletions,
+                    "changedFiles": len(files),
+                    "files": [{"path": f, "additions": 1, "deletions": 0} for f in files],
+                    "labels": [{"name": n} for n in labels],
+                    "baseRefName": base,
+                    "headRefOid": sha,
+                },
+                fh,
+            )
 
     def env(self, **extra):
-        e = {"HOME": self.home, "PATH": self.bin + os.pathsep + "/usr/bin:/bin",
-             "FAKE_GH_JSON": self.gh_json, "FAKE_GH_CALLS": self.calls}
+        e = {
+            "HOME": self.home,
+            "PATH": self.bin + os.pathsep + "/usr/bin:/bin",
+            "FAKE_GH_JSON": self.gh_json,
+            "FAKE_GH_CALLS": self.calls,
+        }
         e.update({k: v for k, v in extra.items() if v is not None})
         return e
 
     def run_cli(self, *args, cwd=None, **env):
-        p = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True,
-                           cwd=cwd or self.sub, env=self.env(**env))
+        p = subprocess.run(
+            [sys.executable, SCRIPT, *args], capture_output=True, text=True, cwd=cwd or self.sub, env=self.env(**env)
+        )
         return p.returncode, json.loads(p.stdout)
 
     def write(self, path, obj):
@@ -190,8 +230,9 @@ class Cli(unittest.TestCase):
         return self.run_cli("mode", "--repo", REPO, "--pr", "7", **env)
 
     def log(self, *extra, sha=SHA1, mode="soft", result="pass", **env):
-        return self.run_cli("log", "--repo", REPO, "--pr", "7", "--head-sha", sha, "--mode", mode,
-                            "--result", result, *extra, **env)
+        return self.run_cli(
+            "log", "--repo", REPO, "--pr", "7", "--head-sha", sha, "--mode", mode, "--result", result, *extra, **env
+        )
 
     def status(self, **env):
         return self.run_cli("status", "--repo", REPO, "--pr", "7", **env)
@@ -202,10 +243,23 @@ class Cli(unittest.TestCase):
         lines = []
         for result, sha, ago in rows:
             ts = (now - timedelta(hours=ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            lines.append(json.dumps({"ts": ts, "repo": REPO, "pr": 7, "head_sha": sha, "mode": "hard",
-                                     "kind": "author", "result": result, "rounds": 1,
-                                     "missed": ["behaviour"] if result == "fail" else [],
-                                     "reason": None, "allow_skip_in_hard": True}))
+            lines.append(
+                json.dumps(
+                    {
+                        "ts": ts,
+                        "repo": REPO,
+                        "pr": 7,
+                        "head_sha": sha,
+                        "mode": "hard",
+                        "kind": "author",
+                        "result": result,
+                        "rounds": 1,
+                        "missed": ["behaviour"] if result == "fail" else [],
+                        "reason": None,
+                        "allow_skip_in_hard": True,
+                    }
+                )
+            )
         self.write(self.log_file, "\n".join(lines) + "\n")
 
     def log_lines(self):
@@ -220,8 +274,11 @@ class Cli(unittest.TestCase):
         self.assertEqual((res["mode"], res["matched_rules"], res["rounds"]), ("soft", [], 1))
         self.assertEqual(res["pr"]["head_sha"], SHA1)
         with open(self.calls) as fh:
-            self.assertIn("pr view 7 --repo octo/demo --json "
-                          "additions,deletions,changedFiles,files,labels,baseRefName,headRefOid", fh.read())
+            self.assertIn(
+                "pr view 7 --repo octo/demo --json "
+                "additions,deletions,changedFiles,files,labels,baseRefName,headRefOid",
+                fh.read(),
+            )
 
     def test_merge_order_user_then_project_then_env(self):
         self.write(self.user_cfg, {"mode": "hard", "pass_valid_hours": 5, "rounds": {"hard": 4}})
@@ -236,8 +293,15 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.mode(PR_QUIZ_MODE="hard")[1]["mode"], "hard")  # env beats project
 
     def test_rules_append_user_then_project_and_the_last_match_wins(self):
-        self.write(self.user_cfg, {"rules": [{"when": {"min_changed_lines": 1}, "mode": "hard"},
-                                             {"when": {"labels": ["docs"]}, "mode": "off"}]})
+        self.write(
+            self.user_cfg,
+            {
+                "rules": [
+                    {"when": {"min_changed_lines": 1}, "mode": "hard"},
+                    {"when": {"labels": ["docs"]}, "mode": "off"},
+                ]
+            },
+        )
         self.write(self.project_cfg, {"rules": [{"when": {"paths": ["**/auth/**"]}, "mode": "soft"}]})
         code, res = self.run_cli("config")
         self.assertEqual([r["mode"] for r in res["effective"]["rules"]], ["hard", "off", "soft"])
@@ -297,15 +361,25 @@ class Cli(unittest.TestCase):
     # --- log and status -----------------------------------------------------
 
     def test_log_appends_one_line_per_result(self):
-        code, res = self.log("--rounds", "2", "--missed", "decisions,verification", "--answer-seconds", "40.6",
-                             result="fail", FAKE_GH_AUTHOR="teammate")
+        code, res = self.log(
+            "--rounds",
+            "2",
+            "--missed",
+            "decisions,verification",
+            "--answer-seconds",
+            "40.6",
+            result="fail",
+            FAKE_GH_AUTHOR="teammate",
+        )
         self.assertEqual(code, 0)
         self.log()
         lines = self.log_lines()
         self.assertEqual(len(lines), 2)
         e = lines[0]
-        self.assertEqual((e["repo"], e["pr"], e["head_sha"], e["mode"], e["kind"], e["result"], e["rounds"]),
-                         (REPO, 7, SHA1, "soft", "review", "fail", 2))
+        self.assertEqual(
+            (e["repo"], e["pr"], e["head_sha"], e["mode"], e["kind"], e["result"], e["rounds"]),
+            (REPO, 7, SHA1, "soft", "review", "fail", 2),
+        )
         self.assertEqual((e["missed"], e["answer_seconds"], e["reason"]), (["decisions", "verification"], 41, None))
         self.assertIs(e["allow_skip_in_hard"], False)
         self.assertRegex(e["ts"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -337,16 +411,34 @@ class Cli(unittest.TestCase):
     def test_pass_expires_after_pass_valid_hours(self):
         self.write(self.project_cfg, {"mode": "hard", "pass_valid_hours": 2})
         old = (datetime.now(timezone.utc) - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self.write(self.log_file, json.dumps({"ts": old, "repo": REPO, "pr": 7, "head_sha": SHA1, "mode": "hard",
-                                              "kind": "author", "result": "pass", "rounds": 1}) + "\n")
+        self.write(
+            self.log_file,
+            json.dumps(
+                {
+                    "ts": old,
+                    "repo": REPO,
+                    "pr": 7,
+                    "head_sha": SHA1,
+                    "mode": "hard",
+                    "kind": "author",
+                    "result": "pass",
+                    "rounds": 1,
+                }
+            )
+            + "\n",
+        )
         code, res = self.status()
         self.assertEqual((res["passed"], res["satisfied"]), (False, False))
         self.assertIn("older than 2", res["note"])
         recent = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
         with open(self.log_file, "a") as fh:
             fh.write("not json\n")
-            fh.write(json.dumps({"ts": recent, "repo": "Octo/Demo", "pr": 7, "head_sha": SHA1, "mode": "hard",
-                                 "result": "pass"}) + "\n")
+            fh.write(
+                json.dumps(
+                    {"ts": recent, "repo": "Octo/Demo", "pr": 7, "head_sha": SHA1, "mode": "hard", "result": "pass"}
+                )
+                + "\n"
+            )
         self.assertEqual(self.status()[1]["passed"], True)
 
     def test_a_later_fail_cancels_an_earlier_pass(self):
@@ -382,8 +474,14 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.status()[1]["passed"], False)
 
     def test_status_carries_the_flag_rules_and_pr_facts(self):
-        self.write(self.project_cfg, {"mode": "soft", "allow_skip_in_hard": "never",
-                                      "rules": [{"when": {"labels": ["risk:high"]}, "mode": "hard"}]})
+        self.write(
+            self.project_cfg,
+            {
+                "mode": "soft",
+                "allow_skip_in_hard": "never",
+                "rules": [{"when": {"labels": ["risk:high"]}, "mode": "hard"}],
+            },
+        )
         self.set_pr(labels=["risk:high"])
         code, res = self.status()
         self.assertEqual((res["mode"], res["allow_skip_in_hard"]), ("hard", "never"))
@@ -396,8 +494,9 @@ class Cli(unittest.TestCase):
     def test_a_fail_or_another_pr_does_not_pass(self):
         self.log(result="fail", mode="hard")
         self.run_cli("log", "--repo", REPO, "--pr", "8", "--head-sha", SHA1, "--mode", "hard", "--result", "pass")
-        self.run_cli("log", "--repo", "octo/other", "--pr", "7", "--head-sha", SHA1, "--mode", "hard",
-                     "--result", "pass")
+        self.run_cli(
+            "log", "--repo", "octo/other", "--pr", "7", "--head-sha", SHA1, "--mode", "hard", "--result", "pass"
+        )
         self.assertEqual(self.status()[1]["passed"], False)
 
     def test_soft_and_off_are_satisfied_without_a_pass(self):
@@ -474,9 +573,22 @@ class Cli(unittest.TestCase):
     def test_hand_edited_skip_without_reason_is_not_trusted(self):
         self.write(self.project_cfg, {"mode": "hard"})
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self.write(self.log_file, json.dumps({"ts": now, "repo": REPO, "pr": 7, "head_sha": SHA1, "mode": "hard",
-                                              "result": "skip", "reason": "ok",
-                                              "allow_skip_in_hard": False}) + "\n")
+        self.write(
+            self.log_file,
+            json.dumps(
+                {
+                    "ts": now,
+                    "repo": REPO,
+                    "pr": 7,
+                    "head_sha": SHA1,
+                    "mode": "hard",
+                    "result": "skip",
+                    "reason": "ok",
+                    "allow_skip_in_hard": False,
+                }
+            )
+            + "\n",
+        )
         self.assertEqual(self.status()[1]["satisfied"], False)
 
     # --- hard-mode skip, allow_skip_in_hard true -----------------------------
@@ -511,7 +623,9 @@ class Cli(unittest.TestCase):
         self.assertEqual((code, res["error"]), (1, "skip_not_allowed"))
         self.assertIn("allow_skip_in_hard is never", res["message"])
         self.assertFalse(os.path.exists(self.log_file))
-        self.assertEqual(self.log("--reason", "none given", mode="soft", result="skip")[0], 0)  # soft skips stay allowed
+        self.assertEqual(
+            self.log("--reason", "none given", mode="soft", result="skip")[0], 0
+        )  # soft skips stay allowed
 
     def test_never_ignores_old_skips_and_only_a_pass_satisfies(self):
         self.write(self.project_cfg, {"mode": "hard", "allow_skip_in_hard": True})
@@ -570,13 +684,23 @@ class Cli(unittest.TestCase):
 
 
 def draft(categories=("behaviour", "scope-risk", "decisions", "verification")):
-    return {"focus": "src/app.py › handler() retry change",
-            "slots": [{"category": c, "where": f"src/app.py › handler_{i}()",
-                       "truth": {"text": f"truth {i}", "evidence": f"src/app.py:{i}",
-                                 "why": f"why truth {i}"},
-                       "lie": {"text": f"lie {i}", "evidence": f"src/app.py:{i + 10}",
-                               "actual": f"actual {i}", "why": f"why lie {i}"}}
-                      for i, c in enumerate(categories)]}
+    return {
+        "focus": "src/app.py › handler() retry change",
+        "slots": [
+            {
+                "category": c,
+                "where": f"src/app.py › handler_{i}()",
+                "truth": {"text": f"truth {i}", "evidence": f"src/app.py:{i}", "why": f"why truth {i}"},
+                "lie": {
+                    "text": f"lie {i}",
+                    "evidence": f"src/app.py:{i + 10}",
+                    "actual": f"actual {i}",
+                    "why": f"why lie {i}",
+                },
+            }
+            for i, c in enumerate(categories)
+        ],
+    }
 
 
 class Sealed(unittest.TestCase):
@@ -608,8 +732,7 @@ class Sealed(unittest.TestCase):
 
     def honest_verdict(self, rnd="1"):
         lie = self.key(rnd)["lie"]
-        self.verdict([f"{lab}: {'false' if lab == lie else 'true'} — src/app.py:1 — reason"
-                      for lab in "ABCD"], rnd)
+        self.verdict([f"{lab}: {'false' if lab == lie else 'true'} — src/app.py:1 — reason" for lab in "ABCD"], rnd)
 
     def test_seal_output_never_says_which_statement_is_the_lie(self):
         code, res, raw = self.seal()

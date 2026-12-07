@@ -44,6 +44,7 @@ Transient `gh` failures are retried. After 3 failures in a row one `error`
 line is printed (silence must not look like "nothing happened"); a later
 success prints `recovered`.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -100,8 +101,7 @@ def normalize(data: dict) -> dict:
         reviews[r["id"]] = {"author": login(r), "state": r["state"], "url": r["url"]}
 
     comments = {
-        c["id"]: {"author": login(c), "updatedAt": c["updatedAt"], "url": c["url"]}
-        for c in pr["comments"]["nodes"]
+        c["id"]: {"author": login(c), "updatedAt": c["updatedAt"], "url": c["url"]} for c in pr["comments"]["nodes"]
     }
 
     threads, thread_comments = {}, {}
@@ -143,7 +143,9 @@ def diff(old: dict, new: dict, me: str = "") -> tuple[list[str], bool]:
         return not me or who.lower() != me.lower()
 
     if new["head"]["oid"] != old["head"]["oid"] and other(new["head"]["author"]):
-        events.append(f"push: {new['head']['oid'][:7]} by {new['head']['author']} {new['url']}/commits/{new['head']['oid']}")
+        events.append(
+            f"push: {new['head']['oid'][:7]} by {new['head']['author']} {new['url']}/commits/{new['head']['oid']}"
+        )
 
     for rid, r in new["reviews"].items():
         if rid not in old["reviews"] and other(r["author"]):
@@ -221,7 +223,9 @@ def gh(*args: str) -> str:
 
 
 def fetch(owner: str, name: str, number: int) -> dict:
-    raw = gh("api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"number={number}")
+    raw = gh(
+        "api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"number={number}"
+    )
     data = json.loads(raw)
     if data.get("errors"):
         raise RuntimeError(data["errors"][0].get("message", "graphql error"))

@@ -2,14 +2,24 @@
 
 Run: python3 -m unittest discover -s skills/engineering/kickoff/scripts -v
 """
+
 import pathlib
 import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILL = (ROOT / "SKILL.md").read_text(encoding="utf-8") if (ROOT / "SKILL.md").exists() else ""
-STAGES = ["Detect", "Brief", "Charter", "Guidance", "Foundation ADRs",
-          "Scaffold", "First vertical slice", "Feature track", "Hand over"]
+STAGES = [
+    "Detect",
+    "Brief",
+    "Charter",
+    "Guidance",
+    "Foundation ADRs",
+    "Scaffold",
+    "First vertical slice",
+    "Feature track",
+    "Hand over",
+]
 
 
 def read(rel):
@@ -31,24 +41,31 @@ class Kickoff(unittest.TestCase):
             self.assertIn("**Gate:**", body.split("\n## ")[0])
 
     def test_guardrails(self):
-        for phrase in ["Never self-accept", "one gate per turn",
-                       "never overwrite", "git config user.email",
-                       "accepted ADR", "docs/charter.md", ".github/CODEOWNERS"]:
+        for phrase in [
+            "Never self-accept",
+            "one gate per turn",
+            "never overwrite",
+            "git config user.email",
+            "accepted ADR",
+            "docs/charter.md",
+            ".github/CODEOWNERS",
+        ]:
             self.assertIn(phrase, SKILL)
 
     def test_skill_states_init_agents_dependency(self):
-        self.assertRegex(
-            SKILL, r"`init-agents`[^\n]*not installed|not installed[^\n]*`init-agents`")
+        self.assertRegex(SKILL, r"`init-agents`[^\n]*not installed|not installed[^\n]*`init-agents`")
 
     def test_charter_sections(self):
-        self.assertEqual(re.findall(r"^## (.+)$", read("assets/charter.md"), flags=re.M), [
-            "Purpose", "Goals", "Non-goals", "Success criteria",
-            "Constraints", "Owners", "Process level", "Source"])
+        self.assertEqual(
+            re.findall(r"^## (.+)$", read("assets/charter.md"), flags=re.M),
+            ["Purpose", "Goals", "Non-goals", "Success criteria", "Constraints", "Owners", "Process level", "Source"],
+        )
 
     def test_pr_template_sections(self):
         self.assertEqual(
             re.findall(r"^## (.+)$", read("assets/pull_request_template.md"), flags=re.M),
-            ["Summary", "Changes", "Screenshot", "Test plan"])
+            ["Summary", "Changes", "Screenshot", "Test plan"],
+        )
 
     def test_no_project_specifics(self):
         for p in ROOT.rglob("*.md"):
@@ -59,10 +76,18 @@ class Kickoff(unittest.TestCase):
 class Playbook(unittest.TestCase):
     def test_sections(self):
         p = read("references/playbook.md")
-        self.assertEqual(re.findall(r"^## (.+)$", p, flags=re.M), [
-            "Starting a project", "Two tracks and the router", "ADR rules",
-            "Git and pull requests", "Working with an AI",
-            "When the process fails, it becomes a rule", "What to scale down"])
+        self.assertEqual(
+            re.findall(r"^## (.+)$", p, flags=re.M),
+            [
+                "Starting a project",
+                "Two tracks and the router",
+                "ADR rules",
+                "Git and pull requests",
+                "Working with an AI",
+                "When the process fails, it becomes a rule",
+                "What to scale down",
+            ],
+        )
         self.assertEqual(p.count("```mermaid"), 1)
         for stage in STAGES[1:8]:
             self.assertIn(stage, p)

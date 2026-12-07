@@ -38,10 +38,21 @@ class CwdCheckTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_hook(self, prompt, sid="s1", cwd=None, env=None):
-        payload = {"session_id": sid, "cwd": cwd or self.repo, "prompt": prompt, "hook_event_name": "UserPromptSubmit",
-                   "transcript_path": os.path.join(self.tmp.name, "t.jsonl")}
-        proc = subprocess.run([sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True,
-                              env=env or self.env, timeout=30)
+        payload = {
+            "session_id": sid,
+            "cwd": cwd or self.repo,
+            "prompt": prompt,
+            "hook_event_name": "UserPromptSubmit",
+            "transcript_path": os.path.join(self.tmp.name, "t.jsonl"),
+        }
+        proc = subprocess.run(
+            [sys.executable, HOOK],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env or self.env,
+            timeout=30,
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stderr, "")
         if not proc.stdout.strip():
@@ -61,8 +72,12 @@ class CwdCheckTest(unittest.TestCase):
         self.assertIn("acme/widgets", self.run_hook("what's the status of acme/widgets#7?"))
 
     def test_same_repo_is_quiet(self):
-        for prompt in ("look at https://github.com/me/here/pull/3", "fix me/here#4",
-                       "see https://github.com/ME/Here/issues/1", "clone https://github.com/me/here.git"):
+        for prompt in (
+            "look at https://github.com/me/here/pull/3",
+            "fix me/here#4",
+            "see https://github.com/ME/Here/issues/1",
+            "clone https://github.com/me/here.git",
+        ):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.run_hook(prompt), "")
 
@@ -75,8 +90,13 @@ class CwdCheckTest(unittest.TestCase):
         self.assertIn("acme/widgets", self.run_hook("https://github.com/acme/widgets/pull/42", sid="s2"))
 
     def test_no_repo_named_is_quiet(self):
-        for prompt in ("fix the failing test", "see https://github.com/orgs/acme/projects/1",
-                       "https://github.com/settings/tokens", "see #12", "https://gitlab.com/acme/widgets/-/merge_requests/1"):
+        for prompt in (
+            "fix the failing test",
+            "see https://github.com/orgs/acme/projects/1",
+            "https://github.com/settings/tokens",
+            "see #12",
+            "https://gitlab.com/acme/widgets/-/merge_requests/1",
+        ):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.run_hook(prompt), "")
 
@@ -108,8 +128,14 @@ class CwdCheckTest(unittest.TestCase):
         blocker = os.path.join(self.tmp.name, "file")
         open(blocker, "w").close()
         payload = {"session_id": "s1", "cwd": self.repo, "prompt": "https://github.com/acme/widgets/pull/42"}
-        proc = subprocess.run([sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True,
-                              env=dict(self.env, CWD_CHECK_DIR=os.path.join(blocker, "sub")), timeout=30)
+        proc = subprocess.run(
+            [sys.executable, HOOK],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=dict(self.env, CWD_CHECK_DIR=os.path.join(blocker, "sub")),
+            timeout=30,
+        )
         self.assertEqual(proc.returncode, 1)
         self.assertRegex(proc.stderr.splitlines()[0], r"^cwd check: .+, check is OFF for this call$")
 
@@ -120,8 +146,9 @@ class HookWiringTest(unittest.TestCase):
     def setUp(self):
         with open(HOOKS_JSON, encoding="utf-8") as fh:
             config = json.load(fh)
-        self.hooks = [h for g in config["hooks"]["UserPromptSubmit"] for h in g["hooks"]
-                      if "cwd-check.py" in h["command"]]
+        self.hooks = [
+            h for g in config["hooks"]["UserPromptSubmit"] for h in g["hooks"] if "cwd-check.py" in h["command"]
+        ]
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = os.path.join(self.tmp.name, "here")
         os.makedirs(self.repo)
@@ -136,8 +163,14 @@ class HookWiringTest(unittest.TestCase):
         env.update(CLAUDE_PLUGIN_ROOT=root, CWD_CHECK_DIR=os.path.join(self.tmp.name, "state"), **extra)
         payload = {"session_id": "s1", "cwd": self.repo, "prompt": prompt, "hook_event_name": "UserPromptSubmit"}
         (hook,) = self.hooks
-        return subprocess.run(["sh", "-c", hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", root)],
-                              input=json.dumps(payload), capture_output=True, text=True, env=env, timeout=30)
+        return subprocess.run(
+            ["sh", "-c", hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", root)],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
 
     def test_registered_once_with_a_short_timeout(self):
         self.assertEqual(len(self.hooks), 1)

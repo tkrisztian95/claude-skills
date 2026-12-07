@@ -89,7 +89,7 @@ jobs:
             xargs -0 shellcheck --severity=warning
 
   ruff:
-    name: ruff (python lint)
+    name: ruff (python lint and format)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -97,6 +97,9 @@ jobs:
       # with new default rules cannot turn CI red on its own.
       - name: ruff check
         run: pipx run ruff==0.17.1 check . --output-format github
+      # Fix locally with `ruff format .` (same version and ruff.toml).
+      - name: ruff format --check
+        run: pipx run ruff==0.17.1 format --check --diff .
 
   gitleaks:
     name: gitleaks (secret scan)

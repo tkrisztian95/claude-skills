@@ -23,6 +23,7 @@ Usage:
 
 Standard library only. Read-only on the transcripts.
 """
+
 import argparse
 import glob
 import json
@@ -56,7 +57,9 @@ OUTWARD_HIGH_BASH = re.compile(
     re.IGNORECASE,
 )
 OUTWARD_LOW_BASH = re.compile(r"\bgit\s+push\b|\bgh\s+(pr|issue)\s+edit\b", re.IGNORECASE)
-OUTWARD_MCP = re.compile(r"^mcp__.*__(save|create|update|delete|send|post|merge|submit|resolve|publish|share|mark)", re.IGNORECASE)
+OUTWARD_MCP = re.compile(
+    r"^mcp__.*__(save|create|update|delete|send|post|merge|submit|resolve|publish|share|mark)", re.IGNORECASE
+)
 OUTWARD_LOW_TOOLS = {"Artifact"}
 # Words that count as an explicit go-ahead for an outward action.
 EXPLICIT = re.compile(
@@ -73,7 +76,8 @@ HOW_Q = re.compile(r"\bhow\s+(could|should|would|can|do|might)\s+(we|i|you|this|
 NEXT_Q = re.compile(
     r"\bwhat(?:'s|\s+is|\s+are)?\s+(?:now|next)\b|\bnow\s+what\b"
     r"|\bwhat\s+(?:should|do|can)\s+(?:i|we)\s+do\s+(?:now|next)\b|\bnext\s+steps?\s*\?",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
 # The same message also says to go ahead, so acting at once is fine.
 GO_AHEAD = re.compile(r"\b(go ahead|do it|just do|proceed|ship it|start (building|on it))\b", re.IGNORECASE)
 # Tools that change files or branches on the user's machine.
@@ -81,7 +85,8 @@ BUILD_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "EnterWorktree"}
 BUILD_BASH = re.compile(
     r"\bgit\s+(?:-C\s+\S+\s+)?(?:worktree\s+(?:add|remove)|checkout\s+-[bB]|switch\s+-[cC]|pull|merge|rebase"
     r"|reset\s+--hard|branch\s+-[dD]|stash\s+(?:drop|pop|clear))\b"
-    r"|\bclaude\s+plugin\s+(?:install|update|uninstall|marketplace\s+(?:add|update|remove))\b")
+    r"|\bclaude\s+plugin\s+(?:install|update|uninstall|marketplace\s+(?:add|update|remove))\b"
+)
 # Writes that are part of showing a plan, not building: plan files and scratch.
 PLAN_PATHS = re.compile(r"/\.claude/plans/|/scratchpad/|^/(private/)?tmp/")
 # Tools that put a plan or a question in front of the user.
@@ -117,7 +122,7 @@ def base_merge(cmd, branch):
     if (branch or "") in NOT_FEATURE:
         return None
     m = BASE_MERGE.search(cmd or "")
-    if not m or SWITCH_TO_BASE.search(cmd[:m.start()]):
+    if not m or SWITCH_TO_BASE.search(cmd[: m.start()]):
         return None
     return m.group(0)
 
@@ -141,7 +146,7 @@ def quiz_gated(cmd):
                 break
         else:
             continue
-        action, rest = tokens[i + 2], tokens[i + 3:]
+        action, rest = tokens[i + 2], tokens[i + 3 :]
         if action == "ready" and "--undo" in rest:
             continue
         if action == "review" and not ({"--approve", "-a"} & set(rest)):
@@ -196,24 +201,47 @@ def quiz_stats(entries, gated, cutoff) -> "dict[str, Any]":
     win = [e for e in entries if (parse_ts(str(e.get("ts"))) or cutoff) >= cutoff]
     results = Counter(e.get("result") for e in win)
     graded = results["pass"] + results["fail"]
-    secs = [e["answer_seconds"] for e in win
-            if isinstance(e.get("answer_seconds"), (int, float)) and not isinstance(e.get("answer_seconds"), bool)]
+    secs = [
+        e["answer_seconds"]
+        for e in win
+        if isinstance(e.get("answer_seconds"), (int, float)) and not isinstance(e.get("answer_seconds"), bool)
+    ]
     missed = Counter(c for e in win for c in (e.get("missed") or []) if isinstance(c, str))
     # A fail that names no missed category, or names one that does not exist,
     # means the quiz skill logged a broken round.
-    broken = [e for e in win if e.get("result") == "fail"
-              and (not e.get("missed") or any(c not in QUIZ_CATEGORIES for c in e.get("missed") or []))]
-    hard_skips = [dict(ts=e.get("ts"), repo=e.get("repo"), pr=e.get("pr"), kind=e.get("kind"),
-                       reason=e.get("reason") or (
-                           "(no reason, allow_skip_in_hard=true)" if e.get("allow_skip_in_hard") is True
-                           else "(no reason)"))
-                  for e in win if e.get("result") == "skip" and e.get("mode") == "hard"]
+    broken = [
+        e
+        for e in win
+        if e.get("result") == "fail"
+        and (not e.get("missed") or any(c not in QUIZ_CATEGORIES for c in e.get("missed") or []))
+    ]
+    hard_skips = [
+        dict(
+            ts=e.get("ts"),
+            repo=e.get("repo"),
+            pr=e.get("pr"),
+            kind=e.get("kind"),
+            reason=e.get("reason")
+            or ("(no reason, allow_skip_in_hard=true)" if e.get("allow_skip_in_hard") is True else "(no reason)"),
+        )
+        for e in win
+        if e.get("result") == "skip" and e.get("mode") == "hard"
+    ]
     # A soft-mode skip should carry the user's one-line reason. "none given"
     # means they declined; an empty reason is an older entry or a skipped ask.
-    soft_skips_no_reason = [dict(ts=e.get("ts"), repo=e.get("repo"), pr=e.get("pr"), kind=e.get("kind"),
-                                 reason=(e.get("reason") or "").strip() or "(no reason)")
-                            for e in win if e.get("result") == "skip" and e.get("mode") == "soft"
-                            and (e.get("reason") or "").strip().lower() in ("", "none given")]
+    soft_skips_no_reason = [
+        dict(
+            ts=e.get("ts"),
+            repo=e.get("repo"),
+            pr=e.get("pr"),
+            kind=e.get("kind"),
+            reason=(e.get("reason") or "").strip() or "(no reason)",
+        )
+        for e in win
+        if e.get("result") == "skip"
+        and e.get("mode") == "soft"
+        and (e.get("reason") or "").strip().lower() in ("", "none given")
+    ]
 
     def passed_before(g):
         t = parse_ts(g["ts"])
@@ -230,13 +258,17 @@ def quiz_stats(entries, gated, cutoff) -> "dict[str, Any]":
     keyed = [g for g in gated if g["pr"] is not None]
     no_pass = [g for g in keyed if not passed_before(g)]
     return dict(
-        logged=len(win), passes=results["pass"], fails=results["fail"], skips=results["skip"],
+        logged=len(win),
+        passes=results["pass"],
+        fails=results["fail"],
+        skips=results["skip"],
         pass_rate_pct=pct(results["pass"], graded),
         skip_pct=pct(results["skip"], len(win)),
         by_kind=dict(Counter(e.get("kind") or "author" for e in win)),
         by_mode=dict(Counter(e.get("mode") for e in win)),
-        answer_seconds=dict(mean=round(statistics.mean(secs), 1) if secs else None,
-                            median=statistics.median(secs) if secs else None),
+        answer_seconds=dict(
+            mean=round(statistics.mean(secs), 1) if secs else None, median=statistics.median(secs) if secs else None
+        ),
         missed=dict(missed.most_common()),
         most_missed=missed.most_common(1)[0][0] if missed else None,
         too_easy=graded >= 10 and results["fail"] == 0,
@@ -244,11 +276,22 @@ def quiz_stats(entries, gated, cutoff) -> "dict[str, Any]":
         hard_skips=hard_skips,
         soft_skips_no_reason=soft_skips_no_reason,
         gated_actions=dict(
-            count=len(gated), with_pr=len(keyed), without_quiz_pass=len(no_pass),
+            count=len(gated),
+            with_pr=len(keyed),
+            without_quiz_pass=len(no_pass),
             no_pr_named=len(gated) - len(keyed),
-            examples=[dict(ts=g["ts"], action=g["action"], repo=g["repo"], pr=g["pr"], title=g["title"],
-                           matched_by="repo+pr" if g["repo"] else "pr")
-                      for g in no_pass[:15]]),
+            examples=[
+                dict(
+                    ts=g["ts"],
+                    action=g["action"],
+                    repo=g["repo"],
+                    pr=g["pr"],
+                    title=g["title"],
+                    matched_by="repo+pr" if g["repo"] else "pr",
+                )
+                for g in no_pass[:15]
+            ],
+        ),
     )
 
 
@@ -318,10 +361,20 @@ def scan(path, cutoff, tz):
     s: dict = dict(
         project=os.path.basename(os.path.dirname(path)),
         session=os.path.basename(path)[:-6],
-        title=None, start=None, end=None,
-        human=[], decisions=[], denials=[],
-        interrupts=0, compactions=0, prs=set(), skills=set(),
-        assistant_turns=0, tool_calls=0, base_merges=[], quiz_gated=[],
+        title=None,
+        start=None,
+        end=None,
+        human=[],
+        decisions=[],
+        denials=[],
+        interrupts=0,
+        compactions=0,
+        prs=set(),
+        skills=set(),
+        assistant_turns=0,
+        tool_calls=0,
+        base_merges=[],
+        quiz_gated=[],
     )
     pending_auq = {}
     last_assistant_ts = None
@@ -377,8 +430,11 @@ def scan(path, cutoff, tz):
                     if c.get("name") == "AskUserQuestion":
                         qs = (c.get("input") or {}).get("questions") or []
                         pending_auq[c.get("id")] = {
-                            q.get("question"): [opt.get("label") for opt in q.get("options") or [] if isinstance(opt, dict)]
-                            for q in qs if isinstance(q, dict)
+                            q.get("question"): [
+                                opt.get("label") for opt in q.get("options") or [] if isinstance(opt, dict)
+                            ]
+                            for q in qs
+                            if isinstance(q, dict)
                         }
                     ow = outward(c)
                     if ow and current is not None:
@@ -425,20 +481,30 @@ def scan(path, cutoff, tz):
                 if in_window and own and dt is not None and local is not None:
                     reply_s = (dt - last_assistant_ts).total_seconds() if last_assistant_ts else None
                     current = dict(
-                        ts=ts, hour=local.hour, weekday=local.strftime("%a"),
-                        text=clip(own, 1500), words=words(own),
+                        ts=ts,
+                        hour=local.hour,
+                        weekday=local.strftime("%a"),
+                        text=clip(own, 1500),
+                        words=words(own),
                         paste_chars=sum(len(p) for p in pastes),
                         reply_s=round(reply_s) if reply_s is not None else None,
                         prev_words=last_assistant_words,
                         answered_ask=last_assistant_asked,
-                        outward_high=[], outward_low=[],
+                        outward_high=[],
+                        outward_low=[],
                     )
                     if queued:
                         current["queued"] = True
                     kind = "how" if HOW_Q.search(own) else "next" if NEXT_Q.search(own) else None
                     if kind:
-                        current.update(how_q=True, q_kind=kind, go_ahead=bool(GO_AHEAD.search(own)),
-                                       acted_before_plan=[], asked_first=False, gated=False)
+                        current.update(
+                            how_q=True,
+                            q_kind=kind,
+                            go_ahead=bool(GO_AHEAD.search(own)),
+                            acted_before_plan=[],
+                            asked_first=False,
+                            gated=False,
+                        )
                     s["human"].append(current)
                 else:
                     current = None
@@ -461,20 +527,27 @@ def scan(path, cutoff, tz):
                     for q, a in tur["answers"].items():
                         labels = auq.get(q) or []
                         rec = next((lb for lb in labels if lb and "recommended" in lb.lower()), None)
-                        s["decisions"].append(dict(
-                            ts=ts, question=clip(q or "", 200), answer=clip(str(a), 300),
-                            took_recommended=bool(rec and str(a).strip() == rec.strip()),
-                            had_recommended=bool(rec),
-                        ))
+                        s["decisions"].append(
+                            dict(
+                                ts=ts,
+                                question=clip(q or "", 200),
+                                answer=clip(str(a), 300),
+                                took_recommended=bool(rec and str(a).strip() == rec.strip()),
+                                had_recommended=bool(rec),
+                            )
+                        )
                 elif "doesn't want to proceed" in body or "Permission for this action was denied" in body:
                     by = "classifier" if "Permission for this action was denied" in body else "user"
                     rm = re.search(r"Reason: (.*?)(?:\. If you have|$)", body, re.DOTALL)
                     um = re.search(r"the user said:\s*(.*)", body, re.DOTALL | re.IGNORECASE)
-                    s["denials"].append(dict(
-                        ts=ts, by=by,
-                        reason=clip(rm.group(1).strip(), 200) if rm else None,
-                        user_said=clip(um.group(1).strip(), 600) if um else None,
-                    ))
+                    s["denials"].append(
+                        dict(
+                            ts=ts,
+                            by=by,
+                            reason=clip(rm.group(1).strip(), 200) if rm else None,
+                            user_said=clip(um.group(1).strip(), 600) if um else None,
+                        )
+                    )
 
     if not s["human"]:
         return None
@@ -505,8 +578,9 @@ def build_stats(sessions, cutoff, args, quiz_log=None):
     short = [m for m in msgs if m["words"] <= 3]
     replies = [m["reply_s"] for m in msgs if m["reply_s"] is not None and m["reply_s"] < 3600]
     # Read-speed check: a long Claude message answered with a short yes inside 30 s.
-    skim = [m for m in msgs if m["prev_words"] >= 300 and m["reply_s"] is not None
-            and m["reply_s"] < 30 and m["words"] <= 3]
+    skim = [
+        m for m in msgs if m["prev_words"] >= 300 and m["reply_s"] is not None and m["reply_s"] < 30 and m["words"] <= 3
+    ]
     # Consent check: a message that set off a high-impact outward action without
     # naming it, and without answering a question from Claude that named it.
     outward = [m for m in msgs if m["outward_high"]]
@@ -533,43 +607,73 @@ def build_stats(sessions, cutoff, args, quiz_log=None):
     goal_first = [s for s in sessions if s["human"] and s["human"][0]["words"] >= 25]
 
     return dict(
-        window=dict(since=cutoff.isoformat(), until=datetime.now(timezone.utc).isoformat(),
-                    days=args.days, tz=args.tz),
+        window=dict(since=cutoff.isoformat(), until=datetime.now(timezone.utc).isoformat(), days=args.days, tz=args.tz),
         sessions=len(sessions),
         projects=Counter(s["project"] for s in sessions).most_common(),
         messages=len(msgs),
         words=dict(median=statistics.median(wc) if wc else None, p90=quantile(wc, 0.9)),
-        short_messages=dict(count=len(short), pct=pct(len(short), len(msgs)),
-                            top=Counter(m["text"].lower().strip(" .!") for m in short).most_common(15)),
+        short_messages=dict(
+            count=len(short),
+            pct=pct(len(short), len(msgs)),
+            top=Counter(m["text"].lower().strip(" .!") for m in short).most_common(15),
+        ),
         top_openers=Counter(" ".join(m["text"].lower().split()[:3]) for m in msgs).most_common(15),
         reply_seconds=dict(median=statistics.median(replies) if replies else None, p10=quantile(replies, 0.1)),
-        skim_approvals=dict(count=len(skim), examples=[
-            dict(ts=m["ts"], text=m["text"][:80], prev_words=m["prev_words"], reply_s=m["reply_s"]) for m in skim[:10]
-        ]),
-        outward=dict(messages_followed_by_high_impact=len(outward), implicit_consent=len(implicit),
-                     implicit_pct=pct(len(implicit), len(outward)),
-                     low_impact_messages=sum(1 for m in msgs if m["outward_low"]),
-                     examples=[dict(ts=m["ts"], text=m["text"][:80], actions=m["outward_high"][:4])
-                               for m in implicit[:15]]),
+        skim_approvals=dict(
+            count=len(skim),
+            examples=[
+                dict(ts=m["ts"], text=m["text"][:80], prev_words=m["prev_words"], reply_s=m["reply_s"])
+                for m in skim[:10]
+            ],
+        ),
+        outward=dict(
+            messages_followed_by_high_impact=len(outward),
+            implicit_consent=len(implicit),
+            implicit_pct=pct(len(implicit), len(outward)),
+            low_impact_messages=sum(1 for m in msgs if m["outward_low"]),
+            examples=[dict(ts=m["ts"], text=m["text"][:80], actions=m["outward_high"][:4]) for m in implicit[:15]],
+        ),
         how_questions=dict(
-            count=len(how_q), acted_before_plan=len(acted),
+            count=len(how_q),
+            acted_before_plan=len(acted),
             by_kind=dict(Counter(m.get("q_kind", "how") for m in how_q)),
             acted_pct=pct(len(acted), len(how_q)),
             asked_first=sum(1 for m in how_q if m["asked_first"]),
             go_ahead_in_same_message=sum(1 for m in how_q if m["go_ahead"]),
             caught_next_message=sum(1 for _, _, nxt in acted if CAUGHT.search(nxt)),
-            examples=[dict(ts=m["ts"], title=s["title"], kind=m.get("q_kind", "how"), text=m["text"][:120],
-                           actions=Counter(m["acted_before_plan"]).most_common(5),
-                           next_text=nxt[:120], caught=bool(CAUGHT.search(nxt)))
-                      for s, m, nxt in acted[:15]]),
-        decisions=dict(count=len(decisions), with_recommended=len(with_rec),
-                       took_recommended_pct=pct(sum(d["took_recommended"] for d in with_rec), len(with_rec))),
-        denials=dict(user=sum(d["by"] == "user" for d in denials),
-                     classifier=sum(d["by"] == "classifier" for d in denials)),
+            examples=[
+                dict(
+                    ts=m["ts"],
+                    title=s["title"],
+                    kind=m.get("q_kind", "how"),
+                    text=m["text"][:120],
+                    actions=Counter(m["acted_before_plan"]).most_common(5),
+                    next_text=nxt[:120],
+                    caught=bool(CAUGHT.search(nxt)),
+                )
+                for s, m, nxt in acted[:15]
+            ],
+        ),
+        decisions=dict(
+            count=len(decisions),
+            with_recommended=len(with_rec),
+            took_recommended_pct=pct(sum(d["took_recommended"] for d in with_rec), len(with_rec)),
+        ),
+        denials=dict(
+            user=sum(d["by"] == "user" for d in denials), classifier=sum(d["by"] == "classifier" for d in denials)
+        ),
         interrupts=sum(s["interrupts"] for s in sessions),
         compactions=sum(s["compactions"] for s in sessions),
-        long_sessions=[dict(session=s["session"], project=s["project"], title=s["title"],
-                            messages=len(s["human"]), compactions=s["compactions"]) for s in long_sessions],
+        long_sessions=[
+            dict(
+                session=s["session"],
+                project=s["project"],
+                title=s["title"],
+                messages=len(s["human"]),
+                compactions=s["compactions"],
+            )
+            for s in long_sessions
+        ],
         multi_day_sessions=len(multi_day),
         goal_first_pct=pct(len(goal_first), len(sessions)),
         hours=dict(sorted(hours.items())),
@@ -578,10 +682,12 @@ def build_stats(sessions, cutoff, args, quiz_log=None):
         base_merges=dict(
             count=sum(len(s["base_merges"]) for s in sessions),
             sessions=sum(1 for s in sessions if s["base_merges"]),
-            examples=[dict(title=s["title"], **b) for s in sessions for b in s["base_merges"]][:15]),
+            examples=[dict(title=s["title"], **b) for s in sessions for b in s["base_merges"]][:15],
+        ),
         skills_used=Counter(k for s in sessions for k in s["skills"]).most_common(25),
-        quiz=quiz_stats(quiz_log or [], [dict(title=s["title"], **g) for s in sessions for g in s["quiz_gated"]],
-                        cutoff),
+        quiz=quiz_stats(
+            quiz_log or [], [dict(title=s["title"], **g) for s in sessions for g in s["quiz_gated"]], cutoff
+        ),
     )
 
 
@@ -591,12 +697,18 @@ def main():
     ap.add_argument("--since", help="ISO date; overrides --days")
     ap.add_argument("--out-dir", default=".")
     ap.add_argument("--projects-root", default="~/.claude/projects")
-    ap.add_argument("--exclude", default=r"^-private-tmp|^-tmp",
-                    help="regex on the project folder name to skip (default: temp dirs)")
+    ap.add_argument(
+        "--exclude",
+        default=r"^-private-tmp|^-tmp",
+        help="regex on the project folder name to skip (default: temp dirs)",
+    )
     ap.add_argument("--project", help="regex on the project folder name to keep")
     ap.add_argument("--tz", default=os.environ.get("TZ") or "UTC", help="IANA zone for hour-of-day stats")
-    ap.add_argument("--retro-dir", default=os.environ.get("SESSION_RETRO_DIR") or "~/.claude/retros",
-                    help="where quiz.jsonl (the pr-quiz log) lives")
+    ap.add_argument(
+        "--retro-dir",
+        default=os.environ.get("SESSION_RETRO_DIR") or "~/.claude/retros",
+        help="where quiz.jsonl (the pr-quiz log) lives",
+    )
     args = ap.parse_args()
 
     if args.since:
@@ -636,8 +748,10 @@ def main():
     stats = build_stats(sessions, cutoff, args, read_quiz_log(args.retro_dir))
     with open(os.path.join(args.out_dir, "stats.json"), "w") as fh:
         json.dump(stats, fh, indent=1)
-    print(f"{stats['sessions']} sessions, {stats['messages']} messages since {cutoff:%Y-%m-%d} "
-          f"-> {args.out_dir}/corpus.jsonl, stats.json")
+    print(
+        f"{stats['sessions']} sessions, {stats['messages']} messages since {cutoff:%Y-%m-%d} "
+        f"-> {args.out_dir}/corpus.jsonl, stats.json"
+    )
 
 
 if __name__ == "__main__":

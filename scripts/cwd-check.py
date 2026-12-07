@@ -37,10 +37,41 @@ KEEP_SECONDS = 14 * 86400
 
 NAME = r"[A-Za-z0-9_.-]+"
 # github.com/<first>/... where <first> is a site page, not an owner.
-NOT_OWNERS = {"orgs", "settings", "notifications", "marketplace", "apps", "features", "about", "topics",
-              "sponsors", "users", "login", "logout", "search", "explore", "pulls", "issues", "enterprise",
-              "collections", "trending", "new", "organizations", "codespaces", "copilot", "security", "pricing",
-              "readme", "site", "customer-stories", "team", "events", "stars", "watching", "dashboard"}
+NOT_OWNERS = {
+    "orgs",
+    "settings",
+    "notifications",
+    "marketplace",
+    "apps",
+    "features",
+    "about",
+    "topics",
+    "sponsors",
+    "users",
+    "login",
+    "logout",
+    "search",
+    "explore",
+    "pulls",
+    "issues",
+    "enterprise",
+    "collections",
+    "trending",
+    "new",
+    "organizations",
+    "codespaces",
+    "copilot",
+    "security",
+    "pricing",
+    "readme",
+    "site",
+    "customer-stories",
+    "team",
+    "events",
+    "stars",
+    "watching",
+    "dashboard",
+}
 URL_RE = re.compile(r"https?://(?:www\.)?github\.com/(" + NAME + r")/(" + NAME + r")", re.I)
 XREF_RE = re.compile(r"(?<![\w./@:-])(" + NAME + r")/(" + NAME + r")#\d+\b")
 REMOTE_RE = re.compile(r"github\.com[:/]+(" + NAME + r")/(" + NAME + r")/?\s*$", re.I)
@@ -87,8 +118,9 @@ def remotes(cwd):
 
 def origin(cwd, names):
     try:
-        proc = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True,
-                              timeout=5)
+        proc = subprocess.run(
+            ["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True, timeout=5
+        )
         m = REMOTE_RE.search(proc.stdout.strip()) if proc.returncode == 0 else None
         if m:
             return norm(m.group(1), m.group(2))
@@ -138,11 +170,13 @@ def save(path, data):
 def hint(foreign, here, cwd):
     names = ", ".join(foreign)
     them = "that repo" if len(foreign) == 1 else "those repos"
-    return (f"cwd check: the user's prompt names {names}, but this session runs in {cwd}, a checkout of {here}. "
-            f"Warn the user once, in one line, before you work on it: transcripts and per-project memory are filed "
-            f"by the working folder, so work on {them} from this session is filed under {here}. Suggest starting a "
-            f"new session in a checkout of {names} (or a worktree of it). Then go on with the request unless the "
-            "user wants to switch. Don't repeat the warning for the same repo in this session.")
+    return (
+        f"cwd check: the user's prompt names {names}, but this session runs in {cwd}, a checkout of {here}. "
+        f"Warn the user once, in one line, before you work on it: transcripts and per-project memory are filed "
+        f"by the working folder, so work on {them} from this session is filed under {here}. Suggest starting a "
+        f"new session in a checkout of {names} (or a worktree of it). Then go on with the request unless the "
+        "user wants to switch. Don't repeat the warning for the same repo in this session."
+    )
 
 
 def main():
@@ -179,8 +213,12 @@ def main():
     except Exception as exc:  # noqa: BLE001 - a hint hook must never break the session
         sys.stderr.write(f"cwd check: {type(exc).__name__}: {exc}, check is OFF for this call\n")
         return 1
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}},
-                     ensure_ascii=False))
+    print(
+        json.dumps(
+            {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}},
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 

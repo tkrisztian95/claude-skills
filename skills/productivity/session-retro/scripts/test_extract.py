@@ -43,10 +43,14 @@ class BaseMerge(unittest.TestCase):
 class QuizGated(unittest.TestCase):
     def test_finds_ready_and_approve_with_the_pr(self):
         self.assertEqual(extract.quiz_gated("gh pr ready 12"), [dict(action="ready", repo=None, pr=12)])
-        self.assertEqual(extract.quiz_gated("gh pr review 7 --repo octo/demo --approve -b 'LGTM 99'"),
-                         [dict(action="approve", repo="octo/demo", pr=7)])
-        self.assertEqual(extract.quiz_gated("cd x && gh pr review https://github.com/o/n/pull/5 -a"),
-                         [dict(action="approve", repo="o/n", pr=5)])
+        self.assertEqual(
+            extract.quiz_gated("gh pr review 7 --repo octo/demo --approve -b 'LGTM 99'"),
+            [dict(action="approve", repo="octo/demo", pr=7)],
+        )
+        self.assertEqual(
+            extract.quiz_gated("cd x && gh pr review https://github.com/o/n/pull/5 -a"),
+            [dict(action="approve", repo="o/n", pr=5)],
+        )
         self.assertEqual(extract.quiz_gated("gh pr ready"), [dict(action="ready", repo=None, pr=None)])
 
     def test_ignores_other_review_events_and_undo(self):
@@ -57,8 +61,19 @@ class QuizGated(unittest.TestCase):
 
 
 def entry(ts, result, pr=7, repo="octo/demo", mode="soft", missed=(), secs: "int | None" = 30, **kw):
-    return dict(ts=ts, repo=repo, pr=pr, head_sha="a" * 40, mode=mode, kind="author", result=result,
-                rounds=1, missed=list(missed), answer_seconds=secs, **kw)
+    return dict(
+        ts=ts,
+        repo=repo,
+        pr=pr,
+        head_sha="a" * 40,
+        mode=mode,
+        kind="author",
+        result=result,
+        rounds=1,
+        missed=list(missed),
+        answer_seconds=secs,
+        **kw,
+    )
 
 
 class QuizStats(unittest.TestCase):
@@ -68,13 +83,15 @@ class QuizStats(unittest.TestCase):
         return extract.quiz_stats(entries, list(gated), self.cutoff)
 
     def test_counts_rates_speed_and_most_missed_in_the_window(self):
-        q = self.stats([
-            entry("2026-10-01T00:00:00Z", "fail", missed=["behaviour"]),  # before the window
-            entry("2026-11-02T00:00:00Z", "pass", secs=10),
-            entry("2026-11-03T00:00:00Z", "fail", missed=["decisions", "verification"], secs=50),
-            entry("2026-11-04T00:00:00Z", "fail", missed=["decisions"], secs=30),
-            entry("2026-11-05T00:00:00Z", "skip", secs=None),
-        ])
+        q = self.stats(
+            [
+                entry("2026-10-01T00:00:00Z", "fail", missed=["behaviour"]),  # before the window
+                entry("2026-11-02T00:00:00Z", "pass", secs=10),
+                entry("2026-11-03T00:00:00Z", "fail", missed=["decisions", "verification"], secs=50),
+                entry("2026-11-04T00:00:00Z", "fail", missed=["decisions"], secs=30),
+                entry("2026-11-05T00:00:00Z", "skip", secs=None),
+            ]
+        )
         self.assertEqual((q["logged"], q["passes"], q["fails"], q["skips"]), (4, 1, 2, 1))
         self.assertEqual((q["pass_rate_pct"], q["skip_pct"]), (33.3, 25.0))
         self.assertEqual(q["answer_seconds"], dict(mean=30.0, median=30))
@@ -88,37 +105,48 @@ class QuizStats(unittest.TestCase):
         self.assertFalse(self.stats(nine + [entry("2026-11-09T01:00:00Z", "fail", missed=["behaviour"])])["too_easy"])
 
     def test_flags_a_fail_with_no_category(self):
-        q = self.stats([entry("2026-11-02T00:00:00Z", "fail"),
-                        entry("2026-11-02T00:00:00Z", "fail", missed=["style"])])
+        q = self.stats([entry("2026-11-02T00:00:00Z", "fail"), entry("2026-11-02T00:00:00Z", "fail", missed=["style"])])
         self.assertEqual(q["broken_entries"], 2)
 
     def test_lists_every_hard_skip_with_its_reason(self):
-        q = self.stats([
-            entry("2026-11-02T00:00:00Z", "skip", mode="hard", reason="paired on it with the author"),
-            entry("2026-11-03T00:00:00Z", "skip", mode="hard", reason=None, allow_skip_in_hard=True),
-            entry("2026-11-04T00:00:00Z", "skip", mode="soft"),
-        ])
-        self.assertEqual([h["reason"] for h in q["hard_skips"]],
-                         ["paired on it with the author", "(no reason, allow_skip_in_hard=true)"])
+        q = self.stats(
+            [
+                entry("2026-11-02T00:00:00Z", "skip", mode="hard", reason="paired on it with the author"),
+                entry("2026-11-03T00:00:00Z", "skip", mode="hard", reason=None, allow_skip_in_hard=True),
+                entry("2026-11-04T00:00:00Z", "skip", mode="soft"),
+            ]
+        )
+        self.assertEqual(
+            [h["reason"] for h in q["hard_skips"]],
+            ["paired on it with the author", "(no reason, allow_skip_in_hard=true)"],
+        )
 
     def test_lists_soft_skips_without_a_reason(self):
-        q = self.stats([
-            entry("2026-11-02T00:00:00Z", "skip", mode="soft", reason="docs only"),
-            entry("2026-11-03T00:00:00Z", "skip", mode="soft", reason="none given"),
-            entry("2026-11-04T00:00:00Z", "skip", mode="soft"),
-            entry("2026-11-05T00:00:00Z", "skip", mode="hard", reason=None, allow_skip_in_hard=True),
-        ])
-        self.assertEqual([(s["ts"][:10], s["reason"]) for s in q["soft_skips_no_reason"]],
-                         [("2026-11-03", "none given"), ("2026-11-04", "(no reason)")])
+        q = self.stats(
+            [
+                entry("2026-11-02T00:00:00Z", "skip", mode="soft", reason="docs only"),
+                entry("2026-11-03T00:00:00Z", "skip", mode="soft", reason="none given"),
+                entry("2026-11-04T00:00:00Z", "skip", mode="soft"),
+                entry("2026-11-05T00:00:00Z", "skip", mode="hard", reason=None, allow_skip_in_hard=True),
+            ]
+        )
+        self.assertEqual(
+            [(s["ts"][:10], s["reason"]) for s in q["soft_skips_no_reason"]],
+            [("2026-11-03", "none given"), ("2026-11-04", "(no reason)")],
+        )
 
     def test_gated_actions_without_a_prior_pass(self):
-        log = [entry("2026-11-02T10:00:00Z", "pass", pr=1),
-               entry("2026-11-02T12:00:00Z", "pass", pr=2, repo="other/repo")]
-        gated = [dict(ts="2026-11-02T11:00:00Z", action="ready", repo="octo/demo", pr=1, title="t"),  # passed
-                 dict(ts="2026-11-02T09:00:00Z", action="ready", repo=None, pr=1, title="t"),  # pass came later
-                 dict(ts="2026-11-02T13:00:00Z", action="approve", repo="octo/demo", pr=2, title="t"),  # other repo
-                 dict(ts="2026-11-02T13:00:00Z", action="approve", repo=None, pr=2, title="t"),  # pr-only match
-                 dict(ts="2026-11-02T13:00:00Z", action="ready", repo=None, pr=None, title="t")]  # no PR named
+        log = [
+            entry("2026-11-02T10:00:00Z", "pass", pr=1),
+            entry("2026-11-02T12:00:00Z", "pass", pr=2, repo="other/repo"),
+        ]
+        gated = [
+            dict(ts="2026-11-02T11:00:00Z", action="ready", repo="octo/demo", pr=1, title="t"),  # passed
+            dict(ts="2026-11-02T09:00:00Z", action="ready", repo=None, pr=1, title="t"),  # pass came later
+            dict(ts="2026-11-02T13:00:00Z", action="approve", repo="octo/demo", pr=2, title="t"),  # other repo
+            dict(ts="2026-11-02T13:00:00Z", action="approve", repo=None, pr=2, title="t"),  # pr-only match
+            dict(ts="2026-11-02T13:00:00Z", action="ready", repo=None, pr=None, title="t"),
+        ]  # no PR named
         g = self.stats(log, gated)["gated_actions"]
         self.assertEqual((g["count"], g["with_pr"], g["without_quiz_pass"], g["no_pr_named"]), (5, 4, 2, 1))
         self.assertEqual([(e["pr"], e["matched_by"]) for e in g["examples"]], [(1, "pr"), (2, "repo+pr")])
@@ -137,28 +165,51 @@ if __name__ == "__main__":
 
 class NextStepQuestions(unittest.TestCase):
     def test_next_step_questions_match(self):
-        for text in ["merged, what now?", "what's next", "What is next?", "ok now what",
-                     "what should we do next?", "what do I do now", "next steps?",
-                     "both merged, what are next"]:
+        for text in [
+            "merged, what now?",
+            "what's next",
+            "What is next?",
+            "ok now what",
+            "what should we do next?",
+            "what do I do now",
+            "next steps?",
+            "both merged, what are next",
+        ]:
             with self.subTest(text=text):
                 self.assertTrue(extract.NEXT_Q.search(text))
 
     def test_other_what_questions_do_not_match(self):
-        for text in ["what nowadays works", "whatever, next file", "what does this do",
-                     "add the next step to the plan", "what is the next.js version"]:
+        for text in [
+            "what nowadays works",
+            "whatever, next file",
+            "what does this do",
+            "add the next step to the plan",
+            "what is the next.js version",
+        ]:
             with self.subTest(text=text):
                 self.assertFalse(extract.NEXT_Q.search(text))
 
     def test_post_merge_housekeeping_counts_as_acting(self):
-        for cmd in ["git pull -q --ff-only", "git worktree remove ../wt", "git branch -d feat/x",
-                    "git -C ../wt rebase origin/main", "git stash drop stash@{0}",
-                    "claude plugin update tkrisztian95-skills@tkrisztian95",
-                    "claude plugin marketplace update tkrisztian95"]:
+        for cmd in [
+            "git pull -q --ff-only",
+            "git worktree remove ../wt",
+            "git branch -d feat/x",
+            "git -C ../wt rebase origin/main",
+            "git stash drop stash@{0}",
+            "claude plugin update tkrisztian95-skills@tkrisztian95",
+            "claude plugin marketplace update tkrisztian95",
+        ]:
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(extract.build({"name": "Bash", "input": {"command": cmd}}))
 
     def test_read_only_commands_do_not_count(self):
-        for cmd in ["git status", "git log --oneline -3", "gh issue list", "claude plugin list",
-                    "git worktree list", "git branch --merged main"]:
+        for cmd in [
+            "git status",
+            "git log --oneline -3",
+            "gh issue list",
+            "claude plugin list",
+            "git worktree list",
+            "git branch --merged main",
+        ]:
             with self.subTest(cmd=cmd):
                 self.assertIsNone(extract.build({"name": "Bash", "input": {"command": cmd}}))

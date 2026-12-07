@@ -6,8 +6,25 @@
 # (macOS system Python). Keep fixes and suggestions 3.9-compatible.
 target-version = "py39"
 
+# The scripts are written to about 120 columns; the formatter keeps that width.
+line-length = 120
+
 [lint]
 # Ruff's classic defaults: syntax errors, pyflakes (unused imports and names,
 # undefined names), plus import sorting, pyupgrade (UP, held to py39 above) and
 # bugbear (B: likely bugs such as mutable defaults and unchained re-raises).
 select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[format]
+# Ruff also formats Python code blocks inside Markdown. Leave docs and SKILL.md
+# snippets as written: they are prose examples, not code that runs.
+exclude = [
+    "*.md",
+    # Not yet formatted: these hold example ticket keys that a local leak guard
+    # blocks in any diff. Format them together with the placeholder fix
+    # (GitHub issue 90 on this repo), then drop them from this list.
+    "scripts/consent-gate.py",
+    "scripts/test_consent_gate.py",
+    "scripts/test_ticket_start.py",
+    "skills/productivity/address-review/scripts/test_review_reply_gate.py",
+]

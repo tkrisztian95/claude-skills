@@ -51,8 +51,27 @@ KEEP_SECONDS = 14 * 86400
 KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-([1-9][0-9]{0,6})\b")
 # Ticket-shaped words that are standards, hashes or CVEs, not tickets.
 NOT_TICKETS = {
-    "UTF", "SHA", "ISO", "RFC", "HTTP", "TLS", "SSL", "AES", "RSA", "MD",
-    "CVE", "GPT", "WCAG", "EUI", "ES", "PEP", "ECMA", "IEEE", "ANSI", "CWE", "GHSA",
+    "UTF",
+    "SHA",
+    "ISO",
+    "RFC",
+    "HTTP",
+    "TLS",
+    "SSL",
+    "AES",
+    "RSA",
+    "MD",
+    "CVE",
+    "GPT",
+    "WCAG",
+    "EUI",
+    "ES",
+    "PEP",
+    "ECMA",
+    "IEEE",
+    "ANSI",
+    "CWE",
+    "GHSA",
 }
 # Any ticket-shaped word, any case: branch names are often lower case (feat/abc-12-x). Used only to
 # tell "this work names some other ticket", so a false hit just skips the conditional hint.
@@ -64,19 +83,60 @@ TRACKER_URL_RE = re.compile(r"https?://\S+?/(?:browse|issues?|tickets?)/([A-Z][A
 # State names that mean "not started yet", across trackers (Linear state types included).
 UNSTARTED_RE = re.compile(
     r"^\s*(backlog|triage|to ?-?do|open|new|unstarted|icebox|ready|planned|up next|not started|"
-    r"selected for development|requested|proposed)\s*$", re.I)
+    r"selected for development|requested|proposed)\s*$",
+    re.I,
+)
 # State names a start move must never set: finishing or dropping a ticket is not "starting" it.
-FINISHED_RE = re.compile(r"\b(done|closed?|complete[d]?|resolved|cancell?ed|canceled|won'?t|duplicate|"
-                         r"released|shipped|archived?)\b", re.I)
+FINISHED_RE = re.compile(
+    r"\b(done|closed?|complete[d]?|resolved|cancell?ed|canceled|won'?t|duplicate|"
+    r"released|shipped|archived?)\b",
+    re.I,
+)
 
-ID_FIELDS = ("id", "issueId", "issue_id", "issueIdOrKey", "issueKey", "issue_key", "key", "identifier",
-             "issue_number", "issueNumber")
-STATE_FIELDS = ("state", "status", "stateId", "statusId", "state_id", "status_id", "transition",
-                "transitionId", "transition_id", "stateName", "statusName")
+ID_FIELDS = (
+    "id",
+    "issueId",
+    "issue_id",
+    "issueIdOrKey",
+    "issueKey",
+    "issue_key",
+    "key",
+    "identifier",
+    "issue_number",
+    "issueNumber",
+)
+STATE_FIELDS = (
+    "state",
+    "status",
+    "stateId",
+    "statusId",
+    "state_id",
+    "status_id",
+    "transition",
+    "transitionId",
+    "transition_id",
+    "stateName",
+    "statusName",
+)
 # Fields a start move may carry besides the id and the state: who owns it, and where the tracker lives.
-START_MOVE_FIELDS = set(ID_FIELDS) | set(STATE_FIELDS) | {
-    "assignee", "assigneeId", "assignee_id", "assignees", "cloudId", "cloud_id", "owner", "repo", "team",
-    "teamId", "workspace", "site"}
+START_MOVE_FIELDS = (
+    set(ID_FIELDS)
+    | set(STATE_FIELDS)
+    | {
+        "assignee",
+        "assigneeId",
+        "assignee_id",
+        "assignees",
+        "cloudId",
+        "cloud_id",
+        "owner",
+        "repo",
+        "team",
+        "teamId",
+        "workspace",
+        "site",
+    }
+)
 
 ISSUE_WORDS = ("issue", "ticket", "workitem", "story", "bug")
 CREATE_WORDS = ("create", "save", "new", "add", "file", "open")
@@ -94,10 +154,14 @@ WORK_PATTERNS = (
     ("commit", re.compile(_GIT + r"commit\b")),
     ("PR", re.compile(_ENV + r"(?:gh\s+pr\s+create|glab\s+mr\s+create)\b")),
 )
-CLI_CREATE_RE = re.compile(_ENV + r"(?:acli\s+jira\s+workitem\s+create|jira\s+issue\s+create|"
-                           r"gh\s+issue\s+create|glab\s+issue\s+create|linear\s+issue\s+create)\b")
-CLI_MOVE_RE = re.compile(_ENV + r"(?:acli\s+jira\s+workitem\s+transition|jira\s+issue\s+move|"
-                         r"linear\s+issue\s+(?:update|start))\b")
+CLI_CREATE_RE = re.compile(
+    _ENV + r"(?:acli\s+jira\s+workitem\s+create|jira\s+issue\s+create|"
+    r"gh\s+issue\s+create|glab\s+issue\s+create|linear\s+issue\s+create)\b"
+)
+CLI_MOVE_RE = re.compile(
+    _ENV + r"(?:acli\s+jira\s+workitem\s+transition|jira\s+issue\s+move|"
+    r"linear\s+issue\s+(?:update|start))\b"
+)
 NOOP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h|--dry-run)(?=$|\s)")
 
 
@@ -211,6 +275,7 @@ def response_objects(resp):
             else:
                 objs.append(x)
                 texts.append(json.dumps(x))
+
     add(resp)
     return objs, "\n".join(texts)
 
@@ -366,8 +431,7 @@ def apply(payload, data):
             key, state = detail
             if key in tickets:  # the same create seen again (a retry, a replayed call): keep what we know
                 continue
-            tickets[key] = {"state": state, "created": time.time(), "moved": not is_unstarted(state),
-                            "nudged": False}
+            tickets[key] = {"state": state, "created": time.time(), "moved": not is_unstarted(state), "nudged": False}
         elif kind == "move":
             key, state = detail
             for k, t in tickets.items():
@@ -385,7 +449,7 @@ def apply(payload, data):
                     pending[k]["nudged"] = True
                     hints.append(strong_hint(k, pending[k], label))
             elif len(pending) == 1 and not any(key_in(k, text) for k in tickets) and not ANY_KEY_RE.search(text):
-                (k, t), = pending.items()
+                ((k, t),) = pending.items()
                 t["nudged"] = True
                 hints.append(weak_hint(k, t, label))
     return "\n".join(hints)
@@ -395,23 +459,30 @@ def state_words(t):
     return f"\u201c{t['state']}\u201d" if t.get("state") else "its default (not started) state"
 
 
-DO_IT = ("Read its current state first. If it is still not started, move it to the tracker's started state "
-         "(In Progress, or the closest equivalent; for a tracker with no states, such as a plain GitHub issue, "
-         "assign it to the user), and assign it to the user if it has no assignee. Do not ask first: the user "
-         "wants this done automatically. Then say it in one line in your reply, for example "
-         "\"Moved {key} to In Progress (work started).\" Leave it as is if it has already moved, its project "
-         "is read-only, or the user said to leave it.")
+DO_IT = (
+    "Read its current state first. If it is still not started, move it to the tracker's started state "
+    "(In Progress, or the closest equivalent; for a tracker with no states, such as a plain GitHub issue, "
+    "assign it to the user), and assign it to the user if it has no assignee. Do not ask first: the user "
+    "wants this done automatically. Then say it in one line in your reply, for example "
+    '"Moved {key} to In Progress (work started)." Leave it as is if it has already moved, its project '
+    "is read-only, or the user said to leave it."
+)
 
 
 def strong_hint(key, t, label):
-    return (f"[ticket-start] Work on {key} just started ({label}), but {key} was created in this session in "
-            f"{state_words(t)} and has not been moved since. " + DO_IT.format(key=key))
+    return (
+        f"[ticket-start] Work on {key} just started ({label}), but {key} was created in this session in "
+        f"{state_words(t)} and has not been moved since. " + DO_IT.format(key=key)
+    )
 
 
 def weak_hint(key, t, label):
-    return (f"[ticket-start] Work just started ({label}). {key}, created in this session, is the only ticket "
-            f"still in {state_words(t)}. If this work is for {key}: " + DO_IT.format(key=key)
-            + " If this work is not for it, ignore this.")
+    return (
+        f"[ticket-start] Work just started ({label}). {key}, created in this session, is the only ticket "
+        f"still in {state_words(t)}. If this work is for {key}: "
+        + DO_IT.format(key=key)
+        + " If this work is not for it, ignore this."
+    )
 
 
 # --- consent-gate hook-in ------------------------------------------------------------
@@ -436,8 +507,9 @@ def start_move_allowed(payload):
         if not segs:
             return False
         for masked, full in segs:
-            m = re.match(_ENV + r"(acli\s+jira\s+workitem\s+(transition|assign)|jira\s+issue\s+(move|assign))\b",
-                         masked)
+            m = re.match(
+                _ENV + r"(acli\s+jira\s+workitem\s+(transition|assign)|jira\s+issue\s+(move|assign))\b", masked
+            )
             if not m:
                 return False
             keys = ticket_keys(full)
@@ -481,8 +553,11 @@ def main():
         sys.stderr.write(f"ticket-start hook: {type(exc).__name__}: {exc}, hint is OFF for this call\n")
         return 1
     if hint:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": hint}},
-                         ensure_ascii=False))
+        print(
+            json.dumps(
+                {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": hint}}, ensure_ascii=False
+            )
+        )
     return 0
 
 

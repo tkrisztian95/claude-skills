@@ -51,14 +51,19 @@ POST_MERGE_RE = re.compile(
     r"\b(?:post[- ]?(?:merge|deploy(?:ment)?|release)|after\s+(?:the\s+)?(?:merge|merging|deploy(?:ment|ing)?|"
     r"release|releasing|rollout|roll-?out|it\s+(?:merges|is\s+merged|ships|is\s+deployed))|"
     r"once\s+(?:it\s+is\s+|it's\s+)?(?:merged|deployed|released|live|shipped)|"
-    r"(?:on|in)\s+prod(?:uction)?\b|after\s+go[- ]live)", re.I)
+    r"(?:on|in)\s+prod(?:uction)?\b|after\s+go[- ]live)",
+    re.I,
+)
 TICKET_RE = re.compile(
     r"https?://\S+/(?:issues?|browse|tickets?|workitems?|work_items?)/\S+|"
     r"(?<![\w&])(?:[\w.-]+/[\w.-]+)?#\d+\b|"
-    r"\b(?!(?:UTF|SHA|ISO|RFC|HTTP|TLS|MD|ES|CVE|PEP)-)[A-Z][A-Z0-9]{1,9}-\d{1,7}\b")
+    r"\b(?!(?:UTF|SHA|ISO|RFC|HTTP|TLS|MD|ES|CVE|PEP)-)[A-Z][A-Z0-9]{1,9}-\d{1,7}\b"
+)
 OVERRIDE_RE = re.compile(
     r"\b(?:anyway|anyhow|regardless|despite|even\s+(?:though|if|with)|override|ignor(?:e|ing)|nonetheless|"
-    r"all\s+the\s+same|as\s+is)\b", re.I)
+    r"all\s+the\s+same|as\s+is)\b",
+    re.I,
+)
 CHECK_FAILING = {"fail", "cancel"}
 CHECK_PENDING = {"pending"}
 
@@ -138,11 +143,13 @@ def checks(quiz, t):
         bucket = str(c.get("bucket") or "").lower()
         state = str(c.get("state") or "").upper()
         name = str(c.get("name") or "?")
-        if bucket in CHECK_FAILING or (not bucket and state in ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT",
-                                                                 "ACTION_REQUIRED", "STARTUP_FAILURE")):
+        if bucket in CHECK_FAILING or (
+            not bucket and state in ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE")
+        ):
             failing.append(name)
-        elif bucket in CHECK_PENDING or (not bucket and state in ("PENDING", "QUEUED", "IN_PROGRESS", "WAITING",
-                                                                    "REQUESTED", "EXPECTED")):
+        elif bucket in CHECK_PENDING or (
+            not bucket and state in ("PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED")
+        ):
             pending.append(name)
     return failing, pending
 
@@ -182,8 +189,10 @@ def overridden(cg, transcript, family):
 
 
 def report(t, boxes, failing, pending, notes):
-    lines = [f"ready gate: blocked `{t.label}` on {t.repo} PR {t.pr}. These are open, and the user has not seen "
-             "them or said to go ahead anyway:"]
+    lines = [
+        f"ready gate: blocked `{t.label}` on {t.repo} PR {t.pr}. These are open, and the user has not seen "
+        "them or said to go ahead anyway:"
+    ]
     if boxes:
         lines.append("- Unticked PR-body checkboxes that are not post-merge and not tracked in a ticket:")
         lines.extend(f"  - [ ] {b}" for b in boxes)
@@ -194,12 +203,13 @@ def report(t, boxes, failing, pending, notes):
     lines.extend(f"- Not checked: {n}" for n in notes)
     verb = "approve it" if "approve" in t.label.lower() else "mark it ready"
     lines.append(
-        f"Show the user this list and ask with the explicit verb and the word \"anyway\", for example "
-        f"\"CI is pending and 1 test-plan item is unticked. {verb[0].upper() + verb[1:]} anyway (PR {t.pr})?\". "
-        "Run it only after they say yes or tell you to (\"mark ready anyway\", \"approve anyway\"). Or fix the "
+        f'Show the user this list and ask with the explicit verb and the word "anyway", for example '
+        f'"CI is pending and 1 test-plan item is unticked. {verb[0].upper() + verb[1:]} anyway (PR {t.pr})?". '
+        'Run it only after they say yes or tell you to ("mark ready anyway", "approve anyway"). Or fix the '
         "cause first: run and tick the items, track a post-merge item in a ticket and link it, or wait for CI. "
         "If you are a subagent, stop and report this to your caller. Do not edit the PR body to tick boxes you "
-        "did not verify, and do not reword the command to get past this gate.")
+        "did not verify, and do not reword the command to get past this gate."
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -236,8 +246,9 @@ def main():
                 quiz.resolve(t)
                 boxes, failing, pending, notes = [], [], [], []
                 try:
-                    body = quiz.run_json(["gh", "pr", "view", str(t.pr), "-R", t.repo, "--json", "body"], t.cwd,
-                                         "gh pr view")
+                    body = quiz.run_json(
+                        ["gh", "pr", "view", str(t.pr), "-R", t.repo, "--json", "body"], t.cwd, "gh pr view"
+                    )
                     boxes = open_boxes(str(body.get("body") or ""))
                 except quiz.FailOpen as exc:
                     notes.append(f"the PR body ({exc})")

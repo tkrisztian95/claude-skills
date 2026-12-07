@@ -21,20 +21,35 @@ def iso(hours_ago: float) -> str:
 
 
 def human(text, h, cwd="/w/bucket/repo", branch="main", **extra):
-    return {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": text},
-            "timestamp": iso(h), "cwd": cwd, "gitBranch": branch, **extra}
+    return {
+        "type": "user",
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": text},
+        "timestamp": iso(h),
+        "cwd": cwd,
+        "gitBranch": branch,
+        **extra,
+    }
 
 
 def assistant(h, text=None, tools=(), cwd="/w/bucket/repo", branch="main"):
     content = [{"type": "text", "text": text}] if text else []
     content += [{"type": "tool_use", "id": f"t{i}", "name": n, "input": inp} for i, (n, inp) in enumerate(tools)]
-    return {"type": "assistant", "message": {"role": "assistant", "content": content},
-            "timestamp": iso(h), "cwd": cwd, "gitBranch": branch}
+    return {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": content},
+        "timestamp": iso(h),
+        "cwd": cwd,
+        "gitBranch": branch,
+    }
 
 
 def tool_result(h):
-    return {"type": "user", "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": "t0", "content": "ok"}]}, "timestamp": iso(h)}
+    return {
+        "type": "user",
+        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t0", "content": "ok"}]},
+        "timestamp": iso(h),
+    }
 
 
 class Fixture(unittest.TestCase):
@@ -83,28 +98,54 @@ class Fixture(unittest.TestCase):
 
 class Digest(Fixture):
     def test_extracts_prompts_title_markers_and_actions(self):
-        p = self.transcript("aaaa1111", [
-            {"type": "ai-title", "aiTitle": "auto title"},
-            {"type": "agent-name", "agentName": "named by user"},
-            human("Add a <pasted_content id=x>secret stuff</pasted_content> login page", 5),
-            {"type": "user", "isMeta": True, "message": {"content": "<system-reminder>x</system-reminder>"},
-             "timestamp": iso(5)},
-            assistant(4.9, "Working on it.", tools=[
-                ("Edit", {"file_path": "/w/bucket/repo/a.py"}),
-                ("Bash", {"command": 'git commit -m "feat: add login page"'}),
-                ("Bash", {"command": "git push -u origin feat/login"}),
-                ("mcp__tracker__save_issue", {"title": "x"}),
-            ]),
-            tool_result(4.8),
-            {"type": "system", "subtype": "away_summary", "timestamp": iso(4.7),
-             "content": "Login page is done; next is the PR. (turn off recaps in /config)"},
-            {"type": "system", "subtype": "compact_boundary", "timestamp": iso(4.6)},
-            human("<command-name>/open-pr</command-name><command-args>draft</command-args>", 4.5, branch="feat/login"),
-            assistant(4.4, "Opened https://github.com/o/r/pull/12 as a draft. "
-                           "The docs update is a follow-up for later.\n\nresult: draft PR o/r#12 opened"),
-            {"type": "user", "isSidechain": True, "origin": {"kind": "human"},
-             "message": {"content": "subagent prompt"}, "timestamp": iso(4.3)},
-        ], raw_lines=["{not json"])
+        p = self.transcript(
+            "aaaa1111",
+            [
+                {"type": "ai-title", "aiTitle": "auto title"},
+                {"type": "agent-name", "agentName": "named by user"},
+                human("Add a <pasted_content id=x>secret stuff</pasted_content> login page", 5),
+                {
+                    "type": "user",
+                    "isMeta": True,
+                    "message": {"content": "<system-reminder>x</system-reminder>"},
+                    "timestamp": iso(5),
+                },
+                assistant(
+                    4.9,
+                    "Working on it.",
+                    tools=[
+                        ("Edit", {"file_path": "/w/bucket/repo/a.py"}),
+                        ("Bash", {"command": 'git commit -m "feat: add login page"'}),
+                        ("Bash", {"command": "git push -u origin feat/login"}),
+                        ("mcp__tracker__save_issue", {"title": "x"}),
+                    ],
+                ),
+                tool_result(4.8),
+                {
+                    "type": "system",
+                    "subtype": "away_summary",
+                    "timestamp": iso(4.7),
+                    "content": "Login page is done; next is the PR. (turn off recaps in /config)",
+                },
+                {"type": "system", "subtype": "compact_boundary", "timestamp": iso(4.6)},
+                human(
+                    "<command-name>/open-pr</command-name><command-args>draft</command-args>", 4.5, branch="feat/login"
+                ),
+                assistant(
+                    4.4,
+                    "Opened https://github.com/o/r/pull/12 as a draft. "
+                    "The docs update is a follow-up for later.\n\nresult: draft PR o/r#12 opened",
+                ),
+                {
+                    "type": "user",
+                    "isSidechain": True,
+                    "origin": {"kind": "human"},
+                    "message": {"content": "subagent prompt"},
+                    "timestamp": iso(4.3),
+                },
+            ],
+            raw_lines=["{not json"],
+        )
         s = recap_scan.scan(p)
         assert s is not None
         self.assertEqual(s["title"], "named by user")
@@ -124,10 +165,15 @@ class Digest(Fixture):
         self.assertNotIn("secret stuff", json.dumps(s))
 
     def test_task_notification_is_not_a_prompt(self):
-        p = self.transcript("bbbb3333", [
-            human("real prompt", 3),
-            human("<task-notification>\n<task-id>x1</task-id>\n<status>completed</status>\n</task-notification>", 2),
-        ])
+        p = self.transcript(
+            "bbbb3333",
+            [
+                human("real prompt", 3),
+                human(
+                    "<task-notification>\n<task-id>x1</task-id>\n<status>completed</status>\n</task-notification>", 2
+                ),
+            ],
+        )
         s = recap_scan.scan(p)
         assert s is not None
         self.assertEqual(s["prompts"], 1)
@@ -137,26 +183,38 @@ class Digest(Fixture):
         self.assertIsNone(recap_scan.scan(p))
 
     def test_queued_prompt_logged_twice_counts_once(self):
-        p = self.transcript("cccc3333", [
-            human("first", 3),
-            {"type": "attachment", "timestamp": iso(2.9),
-             "attachment": {"type": "queued_command", "prompt": "also do this"}},
-            human("also do this", 2.8),
-        ])
+        p = self.transcript(
+            "cccc3333",
+            [
+                human("first", 3),
+                {
+                    "type": "attachment",
+                    "timestamp": iso(2.9),
+                    "attachment": {"type": "queued_command", "prompt": "also do this"},
+                },
+                human("also do this", 2.8),
+            ],
+        )
         s = recap_scan.scan(p)
         assert s is not None
         self.assertEqual(s["prompts"], 2)
 
     def test_ends_with_question(self):
-        p = self.transcript("dddd4444", [human("plan it", 2), assistant(1.9, "Plan above. Which option should I build?")])
+        p = self.transcript(
+            "dddd4444", [human("plan it", 2), assistant(1.9, "Plan above. Which option should I build?")]
+        )
         s = recap_scan.scan(p)
         assert s is not None
         self.assertTrue(s["ends_with_question"])
 
-
     def test_question_followed_by_a_hint_line_still_counts(self):
-        p = self.transcript("dddd5555", [human("go", 2), assistant(
-            1.9, "Done.\n\nWhich should I do? Numbers, or \"none\".\n\n(hint: a footer line)")])
+        p = self.transcript(
+            "dddd5555",
+            [
+                human("go", 2),
+                assistant(1.9, 'Done.\n\nWhich should I do? Numbers, or "none".\n\n(hint: a footer line)'),
+            ],
+        )
         s = recap_scan.scan(p)
         assert s is not None
         self.assertTrue(s["ends_with_question"])
@@ -166,13 +224,16 @@ class Digest(Fixture):
         self.assertFalse(s["ends_with_question"])
 
     def test_deferrals_skip_quotes_code_and_progress_notes(self):
-        p = self.transcript("ffff7777", [
-            human("ship it", 3),
-            assistant(2.9, "Progress: will do the docs later."),
-            assistant(2.8, "PR body:\n> follow-up to an older PR\n```\nTODO in code\n```\nAll done, nothing left."),
-            human("now the docs", 2),
-            assistant(1.9, "Docs updated. The screenshot is a follow-up: no ticket yet."),
-        ])
+        p = self.transcript(
+            "ffff7777",
+            [
+                human("ship it", 3),
+                assistant(2.9, "Progress: will do the docs later."),
+                assistant(2.8, "PR body:\n> follow-up to an older PR\n```\nTODO in code\n```\nAll done, nothing left."),
+                human("now the docs", 2),
+                assistant(1.9, "Docs updated. The screenshot is a follow-up: no ticket yet."),
+            ],
+        )
         s = recap_scan.scan(p)
         assert s is not None
         self.assertEqual([d["by"] for d in s["deferrals"]], ["claude"])

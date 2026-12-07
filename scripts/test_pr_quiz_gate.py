@@ -34,7 +34,7 @@ HEAD = "a" * 40
 OLD_HEAD = "b" * 40
 OFF_LINE = re.compile(r"^pr-quiz gate: .+, gate is OFF for this call$")
 
-FAKE_GH = r'''#!/usr/bin/env python3
+FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_CALLS"], "a") as fh:
@@ -60,9 +60,9 @@ elif args[:2] == ["api", "graphql"]:
     print(json.dumps({"data": {"node": {"number": 12, "repository": {"nameWithOwner": "o/r"}}}}))
 else:
     sys.exit(3)
-'''
+"""
 
-FAKE_RESOLVER = r'''#!/usr/bin/env python3
+FAKE_RESOLVER = r"""#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["FAKE_CALLS"], "a") as fh:
     fh.write(json.dumps({"prog": "pr_quiz.py", "argv": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
@@ -74,18 +74,39 @@ if isinstance(answer, str):
 else:
     print(json.dumps(answer))
 sys.exit(spec.get("exit", 0))
-'''
+"""
 
-MODE_612 = {"mode": "hard", "base_mode": "soft",
-            "matched_rules": [{"index": 1, "when": {"min_changed_lines": 400}, "mode": "hard"},
-                              {"index": 2, "when": {"paths": ["**/auth/**"]}, "mode": "hard"}],
-            "pr": {"additions": 600, "deletions": 12, "changed_lines": 612, "changed_files": 2,
-                   "files": ["src/auth/login.py", "README.md"], "labels": [], "base": "main", "head_sha": HEAD}}
+MODE_612 = {
+    "mode": "hard",
+    "base_mode": "soft",
+    "matched_rules": [
+        {"index": 1, "when": {"min_changed_lines": 400}, "mode": "hard"},
+        {"index": 2, "when": {"paths": ["**/auth/**"]}, "mode": "hard"},
+    ],
+    "pr": {
+        "additions": 600,
+        "deletions": 12,
+        "changed_lines": 612,
+        "changed_files": 2,
+        "files": ["src/auth/login.py", "README.md"],
+        "labels": [],
+        "base": "main",
+        "head_sha": HEAD,
+    },
+}
 
 
 def status(mode, satisfied, via=None, reason=None, passed=None, note=""):
-    return {"mode": mode, "passed": bool(passed if passed is not None else via == "pass"), "pass": None,
-            "head_sha": HEAD, "satisfied": satisfied, "via": via, "reason": reason, "note": note}
+    return {
+        "mode": mode,
+        "passed": bool(passed if passed is not None else via == "pass"),
+        "pass": None,
+        "head_sha": HEAD,
+        "satisfied": satisfied,
+        "via": via,
+        "reason": reason,
+        "note": note,
+    }
 
 
 NO_ENTRY = status("hard", False, note="no pass for this head SHA")
@@ -103,8 +124,10 @@ def mcp(name, **tool_input):
     return {"tool_name": name, "tool_input": tool_input}
 
 
-GRAPHQL_READY = ("gh api graphql -f query='mutation { markPullRequestReadyForReview(input: "
-                 "{pullRequestId: \"PR_kwDOabc\"}) { pullRequest { isDraft } } }'")
+GRAPHQL_READY = (
+    "gh api graphql -f query='mutation { markPullRequestReadyForReview(input: "
+    '{pullRequestId: "PR_kwDOabc"}) { pullRequest { isDraft } } }\''
+)
 GATED_BASH = [
     "gh pr ready 12 -R o/r",
     "gh pr ready https://github.com/o/r/pull/12",
@@ -120,19 +143,24 @@ GATED_BASH = [
     GRAPHQL_READY,
     "gh api graphql -f query='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) "
     "{ clientMutationId } }' -f id=PR_kwDOabc",
-    "gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: \"PR_kwDOabc\", "
+    'gh api graphql -f query=\'mutation { addPullRequestReview(input: {pullRequestId: "PR_kwDOabc", '
     "event: APPROVE}) { pullRequestReview { id } } }'",
     "gh api graphql -F query=@q.graphql -f pullRequestId=PR_kwDOabc -f event=APPROVE",
     "gh api repos/o/r/pulls/12/reviews -f event=APPROVE",
     "gh api -X POST repos/o/r/pulls/12/reviews/99/events -f event=APPROVE",
     "gh api 'repos/{owner}/{repo}/pulls/12/reviews' -f event=APPROVE",
-    "gh api repos/o/r/pulls/12/reviews --input - <<'EOF'\n{\"event\": \"APPROVE\", \"body\": \"ok\"}\nEOF",
+    'gh api repos/o/r/pulls/12/reviews --input - <<\'EOF\'\n{"event": "APPROVE", "body": "ok"}\nEOF',
 ]
 GATED_MCP = [
-    mcp("mcp__github__pull_request_review_write", method="create", event="APPROVE", owner="o", repo="r",
-        pullNumber=12),
-    mcp("mcp__plugin_github_github__pull_request_review_write", method="submit_pending", event="approve",
-        owner="o", repo="r", pullNumber=12),
+    mcp("mcp__github__pull_request_review_write", method="create", event="APPROVE", owner="o", repo="r", pullNumber=12),
+    mcp(
+        "mcp__plugin_github_github__pull_request_review_write",
+        method="submit_pending",
+        event="approve",
+        owner="o",
+        repo="r",
+        pullNumber=12,
+    ),
     mcp("mcp__github__create_and_submit_pull_request_review", event="APPROVE", owner="o", repo="r", pullNumber=12),
     mcp("mcp__github__submit_pending_pull_request_review", event="APPROVE", owner="o", repo="r", pullNumber=12),
     mcp("mcp__github__update_pull_request", draft=False, owner="o", repo="r", pullNumber=12),
@@ -155,10 +183,15 @@ NOT_GATED_BASH = [
 NOT_GATED_MCP = [
     mcp("mcp__github__update_pull_request", title="x", owner="o", repo="r", pullNumber=12),
     mcp("mcp__github__update_pull_request", draft=True, owner="o", repo="r", pullNumber=12),
-    mcp("mcp__github__pull_request_review_write", method="create", event="COMMENT", owner="o", repo="r",
-        pullNumber=12),
-    mcp("mcp__github__pull_request_review_write", method="resolve_thread", threadId="PRRT_x", owner="o",
-        repo="r", pullNumber=12),
+    mcp("mcp__github__pull_request_review_write", method="create", event="COMMENT", owner="o", repo="r", pullNumber=12),
+    mcp(
+        "mcp__github__pull_request_review_write",
+        method="resolve_thread",
+        threadId="PRRT_x",
+        owner="o",
+        repo="r",
+        pullNumber=12,
+    ),
     mcp("mcp__github__pull_request_read", method="get", owner="o", repo="r", pullNumber=12),
     {"tool_name": "Write", "tool_input": {"file_path": "/tmp/x", "content": "gh pr ready"}},
 ]
@@ -187,9 +220,11 @@ class Env:
         self.repo = os.path.join(t, "repo")
         os.makedirs(os.path.join(self.repo, ".git"))
         os.makedirs(os.path.join(self.repo, "sub"))
-        self._write(os.path.join(self.repo, "q.graphql"),
-                    "mutation($pullRequestId: ID!, $event: PullRequestReviewEvent) { addPullRequestReview("
-                    "input: {pullRequestId: $pullRequestId, event: $event}) { clientMutationId } }")
+        self._write(
+            os.path.join(self.repo, "q.graphql"),
+            "mutation($pullRequestId: ID!, $event: PullRequestReviewEvent) { addPullRequestReview("
+            "input: {pullRequestId: $pullRequestId, event: $event}) { clientMutationId } }",
+        )
         self.retro = os.path.join(t, "retros")
         self.calls = os.path.join(t, "calls.jsonl")
         self.quiz = os.path.join(t, "quiz-spec.json")
@@ -223,18 +258,35 @@ class Env:
 
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if k not in ("PR_QUIZ_MODE", "GH_REPO", "CLAUDE_PLUGIN_ROOT")}
-        env.update(HOME=self.home, PATH=self.bin + os.pathsep + env.get("PATH", ""), FAKE_CALLS=self.calls,
-                   FAKE_QUIZ=self.quiz, FAKE_HEAD=HEAD, SESSION_RETRO_DIR=self.retro)
+        env.update(
+            HOME=self.home,
+            PATH=self.bin + os.pathsep + env.get("PATH", ""),
+            FAKE_CALLS=self.calls,
+            FAKE_QUIZ=self.quiz,
+            FAKE_HEAD=HEAD,
+            SESSION_RETRO_DIR=self.retro,
+        )
         env.update(extra)
         return env
 
     def run(self, payload, raw=None, **env):
         if payload is not None:
-            payload = dict(payload, cwd=self.repo, hook_event_name="PreToolUse", session_id="s",
-                           transcript_path=os.path.join(self.tmp.name, "t.jsonl"))
+            payload = dict(
+                payload,
+                cwd=self.repo,
+                hook_event_name="PreToolUse",
+                session_id="s",
+                transcript_path=os.path.join(self.tmp.name, "t.jsonl"),
+            )
         data = raw if raw is not None else json.dumps(payload)
-        return subprocess.run([sys.executable, os.path.join(self.plugin, "scripts", "pr-quiz-gate.py")],
-                              input=data, capture_output=True, text=True, env=self.env(**env), timeout=60)
+        return subprocess.run(
+            [sys.executable, os.path.join(self.plugin, "scripts", "pr-quiz-gate.py")],
+            input=data,
+            capture_output=True,
+            text=True,
+            env=self.env(**env),
+            timeout=60,
+        )
 
     def recorded(self, prog=None):
         if not os.path.exists(self.calls):
@@ -319,8 +371,11 @@ class GateTest(unittest.TestCase):
                 self.assertEqual(status_calls[0]["argv"], ["status", "--repo", "o/r", "--pr", "12"])
 
     def test_command_args_avoid_the_gh_lookup(self):
-        for command in ("gh pr ready 12 -R o/r", "gh pr ready https://github.com/o/r/pull/12",
-                        "gh api repos/o/r/pulls/12/reviews -f event=APPROVE"):
+        for command in (
+            "gh pr ready 12 -R o/r",
+            "gh pr ready https://github.com/o/r/pull/12",
+            "gh api repos/o/r/pulls/12/reviews -f event=APPROVE",
+        ):
             with self.subTest(command=command):
                 self.assertBlocked(self.e.run(bash(command)))
                 self.assertEqual(self.e.recorded("gh"), [])
@@ -397,8 +452,7 @@ class GateTest(unittest.TestCase):
 
     # --- status fields: newer resolvers report everything in `status` ---------------------
 
-    NEW_STATUS = dict(NO_ENTRY, allow_skip_in_hard=False, matched_rules=MODE_612["matched_rules"],
-                      pr=MODE_612["pr"])
+    NEW_STATUS = dict(NO_ENTRY, allow_skip_in_hard=False, matched_rules=MODE_612["matched_rules"], pr=MODE_612["pr"])
 
     def test_new_status_fields_skip_the_mode_and_config_calls(self):
         # No `mode` or `config` answer: a call to either would print null and lose the details.
@@ -446,16 +500,18 @@ class GateTest(unittest.TestCase):
         self.assertFailOpen(self.e.run(bash("gh pr ready 12 -R o/r")), "pr-quiz resolver not found at ")
 
     def test_gh_failure_fails_open(self):
-        self.assertFailOpen(self.e.run(bash("gh pr ready"), FAKE_GH="fail"), "gh pr view failed",
-                            "error connecting to api.github.com")
+        self.assertFailOpen(
+            self.e.run(bash("gh pr ready"), FAKE_GH="fail"), "gh pr view failed", "error connecting to api.github.com"
+        )
         self.assertFailOpen(self.e.run(bash(GRAPHQL_READY), FAKE_GH="fail"), "gh api graphql")
-        self.assertFailOpen(self.e.run(bash("gh api 'repos/{owner}/{repo}/pulls/12/reviews' -f event=APPROVE"),
-                                       FAKE_GH="fail"), "gh repo view failed")
+        self.assertFailOpen(
+            self.e.run(bash("gh api 'repos/{owner}/{repo}/pulls/12/reviews' -f event=APPROVE"), FAKE_GH="fail"),
+            "gh repo view failed",
+        )
 
     def test_resolver_error_fails_open(self):
         # pr_quiz.py prints {"error", "message"} on stdout and exits 1 when its own gh call fails.
-        self.e.answer(status={"error": "gh_failed", "message": "`gh pr view 12 --repo o/r` failed: no network"},
-                      exit=1)
+        self.e.answer(status={"error": "gh_failed", "message": "`gh pr view 12 --repo o/r` failed: no network"}, exit=1)
         self.assertFailOpen(self.e.run(bash("gh pr ready 12 -R o/r")), "pr_quiz.py status failed", "no network")
 
     def test_bad_json_fails_open(self):
@@ -474,8 +530,9 @@ class GateTest(unittest.TestCase):
         self.assertFailOpen(self.e.run(bash(cmd)), "cannot find the pull request id")
 
     def test_mcp_without_pr_number_fails_open(self):
-        self.assertFailOpen(self.e.run(mcp("mcp__github__update_pull_request", draft=False, owner="o", repo="r")),
-                            "no pullNumber")
+        self.assertFailOpen(
+            self.e.run(mcp("mcp__github__update_pull_request", draft=False, owner="o", repo="r")), "no pullNumber"
+        )
 
 
 @unittest.skipUnless(os.path.isfile(REAL_RESOLVER), "pr-quiz resolver not in the tree yet")
@@ -490,9 +547,20 @@ class RealResolverTest(unittest.TestCase):
         self.e.close()
 
     def entry(self, **kw):
-        e = {"ts": self.now, "repo": "o/r", "pr": 12, "head_sha": HEAD, "mode": "hard", "kind": "author",
-             "result": "pass", "rounds": 3, "missed": [], "answer_seconds": 40, "reason": None,
-             "allow_skip_in_hard": False}
+        e = {
+            "ts": self.now,
+            "repo": "o/r",
+            "pr": 12,
+            "head_sha": HEAD,
+            "mode": "hard",
+            "kind": "author",
+            "result": "pass",
+            "rounds": 3,
+            "missed": [],
+            "answer_seconds": 40,
+            "reason": None,
+            "allow_skip_in_hard": False,
+        }
         e.update(kw)
         return e
 
@@ -533,8 +601,13 @@ class RealResolverTest(unittest.TestCase):
         self.assertEqual(self.gate().returncode, 2)
 
     def test_skip_logged_but_setting_never_blocks(self):
-        self.e.user_config({"mode": "soft", "allow_skip_in_hard": "never",
-                            "rules": [{"when": {"min_changed_lines": 400}, "mode": "hard"}]})
+        self.e.user_config(
+            {
+                "mode": "soft",
+                "allow_skip_in_hard": "never",
+                "rules": [{"when": {"min_changed_lines": 400}, "mode": "hard"}],
+            }
+        )
         self.e.log(self.entry(result="skip", rounds=0, reason="pairing with the author, we walked the diff live"))
         proc = self.gate()
         self.assertEqual(proc.returncode, 2, proc.stderr)
@@ -557,8 +630,9 @@ class HookWiringTest(unittest.TestCase):
     def setUp(self):
         with open(HOOKS_JSON, encoding="utf-8") as fh:
             config = json.load(fh)
-        self.groups = [g for g in config["hooks"]["PreToolUse"]
-                       if any("pr-quiz-gate.py" in h["command"] for h in g["hooks"])]
+        self.groups = [
+            g for g in config["hooks"]["PreToolUse"] if any("pr-quiz-gate.py" in h["command"] for h in g["hooks"])
+        ]
         self.e = Env()
 
     def tearDown(self):
@@ -567,8 +641,14 @@ class HookWiringTest(unittest.TestCase):
     def run_hook(self, command, payload, root):
         command = command.replace("${CLAUDE_PLUGIN_ROOT}", root)
         payload = dict(payload, cwd=self.e.repo, hook_event_name="PreToolUse")
-        return subprocess.run(["sh", "-c", command], input=json.dumps(payload), capture_output=True, text=True,
-                              env=self.e.env(CLAUDE_PLUGIN_ROOT=root), timeout=60)
+        return subprocess.run(
+            ["sh", "-c", command],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=self.e.env(CLAUDE_PLUGIN_ROOT=root),
+            timeout=60,
+        )
 
     def hooks(self):
         for group in self.groups:

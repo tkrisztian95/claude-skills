@@ -2,6 +2,7 @@
 
 Run: python3 -m unittest discover -s skills/engineering/init-agents/scripts -v
 """
+
 import json
 import pathlib
 import subprocess
@@ -9,8 +10,7 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = (pathlib.Path(__file__).resolve().parent.parent
-          / "assets" / "path-rules" / "render-agent-rules.py")
+SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "assets" / "path-rules" / "render-agent-rules.py"
 
 API_RULE = """---
 paths:
@@ -34,13 +34,12 @@ class RenderTests(unittest.TestCase):
         (self.root / ".claude/rules" / name).write_text(text, encoding="utf-8")
 
     def write_map(self, mapping):
-        (self.root / ".claude/rules/rules-map.json").write_text(
-            json.dumps(mapping), encoding="utf-8")
+        (self.root / ".claude/rules/rules-map.json").write_text(json.dumps(mapping), encoding="utf-8")
 
     def run_script(self, *args):
         return subprocess.run(
-            [sys.executable, str(SCRIPT), "--root", str(self.root), *args],
-            capture_output=True, text=True)
+            [sys.executable, str(SCRIPT), "--root", str(self.root), *args], capture_output=True, text=True
+        )
 
     def target(self, rel):
         return (self.root / rel).read_text(encoding="utf-8")
@@ -125,12 +124,12 @@ class RenderTests(unittest.TestCase):
         (base / ".claude/rules").mkdir(parents=True)
         (base / ".claude/rules/api.md").write_text(API_RULE, encoding="utf-8")
         (base / ".claude/rules/rules-map.json").write_text(
-            json.dumps({"../escaped/AGENTS.md": [".claude/rules/api.md"]}),
-            encoding="utf-8")
+            json.dumps({"../escaped/AGENTS.md": [".claude/rules/api.md"]}), encoding="utf-8"
+        )
         for flag in (["--write"], []):
             r = subprocess.run(
-                [sys.executable, str(SCRIPT), "--root", str(base), *flag],
-                capture_output=True, text=True)
+                [sys.executable, str(SCRIPT), "--root", str(base), *flag], capture_output=True, text=True
+            )
             self.assertEqual(r.returncode, 2)
             self.assertIn("../escaped/AGENTS.md", r.stderr)
         self.assertFalse((self.root / "escaped").exists())
@@ -150,10 +149,11 @@ class RenderTests(unittest.TestCase):
         (base / ".claude/rules").mkdir(parents=True)
         (self.root / "secret.md").write_text("secret", encoding="utf-8")
         (base / ".claude/rules/rules-map.json").write_text(
-            json.dumps({"AGENTS.md": ["../secret.md"]}), encoding="utf-8")
+            json.dumps({"AGENTS.md": ["../secret.md"]}), encoding="utf-8"
+        )
         r = subprocess.run(
-            [sys.executable, str(SCRIPT), "--root", str(base), "--write"],
-            capture_output=True, text=True)
+            [sys.executable, str(SCRIPT), "--root", str(base), "--write"], capture_output=True, text=True
+        )
         self.assertEqual(r.returncode, 2)
         self.assertIn("../secret.md", r.stderr)
         self.assertFalse((base / "AGENTS.md").exists())
@@ -196,8 +196,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("rules-map.json", r.stderr)
 
     def test_crlf_rule_passes_check_after_write(self):
-        (self.root / ".claude/rules/web.md").write_bytes(
-            b"---\r\npaths:\r\n  - x\r\n---\r\n# Web\r\n\r\nBody.\r\n")
+        (self.root / ".claude/rules/web.md").write_bytes(b"---\r\npaths:\r\n  - x\r\n---\r\n# Web\r\n\r\nBody.\r\n")
         self.write_map({"AGENTS.md": [".claude/rules/web.md"]})
         self.assertEqual(self.run_script("--write").returncode, 0)
         self.assertNotIn("paths:", self.target("AGENTS.md"))

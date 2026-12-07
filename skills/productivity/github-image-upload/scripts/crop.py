@@ -67,9 +67,7 @@ def _jpeg_size(data: bytes, path: Path) -> tuple[int, int]:
     raise CropError(f"{path}: no JPEG frame header found")
 
 
-def clamp_box(
-    size: tuple[int, int], x: int, y: int, w: int, h: int
-) -> tuple[int, int, int, int]:
+def clamp_box(size: tuple[int, int], x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
     width, height = size
     if min(x, y) < 0 or min(w, h) <= 0:
         raise CropError("x and y must be >= 0, w and h must be > 0")
@@ -89,9 +87,7 @@ def find_backend() -> list[str]:
     )
 
 
-def crop_command(
-    backend: list[str], src: Path, out: Path, box: tuple[int, int, int, int]
-) -> list[str]:
+def crop_command(backend: list[str], src: Path, out: Path, box: tuple[int, int, int, int]) -> list[str]:
     name, exe = backend
     x, y, w, h = box
     if name in ("magick", "convert"):

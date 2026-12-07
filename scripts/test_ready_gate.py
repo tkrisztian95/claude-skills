@@ -22,7 +22,7 @@ GATE = os.path.join(HERE, "ready-gate.py")
 HOOKS_JSON = os.path.join(ROOT, "hooks", "hooks.json")
 OFF_LINE = re.compile(r"^ready gate: .+, gate is OFF for this call$")
 
-FAKE_GH = r'''#!/usr/bin/env python3
+FAKE_GH = r"""#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_CALLS"], "a") as fh:
@@ -49,16 +49,22 @@ elif args[:2] == ["pr", "checks"]:
     answer("checks")
 else:
     sys.exit(3)
-'''
+"""
 
 CLEAN_BODY = "## Summary\nx\n\n## Test plan\n- [x] unit tests\n- [x] ran it from the branch\n"
-GREEN = [{"name": "test", "state": "SUCCESS", "bucket": "pass", "link": "https://ci/1"},
-         {"name": "docs", "state": "SKIPPED", "bucket": "skipping", "link": ""}]
+GREEN = [
+    {"name": "test", "state": "SUCCESS", "bucket": "pass", "link": "https://ci/1"},
+    {"name": "docs", "state": "SKIPPED", "bucket": "skipping", "link": ""},
+]
 
 
 def human(text):
-    return {"type": "user", "message": {"role": "user", "content": text}, "origin": {"kind": "human"},
-            "promptSource": "typed"}
+    return {
+        "type": "user",
+        "message": {"role": "user", "content": text},
+        "origin": {"kind": "human"},
+        "promptSource": "typed",
+    }
 
 
 def said(text):
@@ -92,8 +98,7 @@ class Env:
         self.tmp.cleanup()
 
     def answer(self, body=None, checks=None, view=None, checks_raw=None):
-        spec = {"view": view or {"stdout": {"body": body}},
-                "checks": checks_raw or {"stdout": checks, "exit": 0}}
+        spec = {"view": view or {"stdout": {"body": body}}, "checks": checks_raw or {"stdout": checks, "exit": 0}}
         with open(self.spec, "w") as fh:
             json.dump(spec, fh)
 
@@ -124,8 +129,14 @@ class GateTest(unittest.TestCase):
 
     def run_gate(self, payload, **env):
         payload = dict(payload, cwd=self.e.tmp.name, transcript_path=self.e.transcript, hook_event_name="PreToolUse")
-        return subprocess.run([sys.executable, GATE], input=json.dumps(payload), capture_output=True, text=True,
-                              env=self.e.env(**env), timeout=30)
+        return subprocess.run(
+            [sys.executable, GATE],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=self.e.env(**env),
+            timeout=30,
+        )
 
     def assertAllowed(self, proc):
         self.assertEqual((proc.returncode, proc.stderr), (0, ""))
@@ -143,12 +154,19 @@ class GateTest(unittest.TestCase):
     # --- not gated ---------------------------------------------------------------
 
     def test_other_commands_never_call_gh(self):
-        for command in ("ls -la", "gh pr view 12", "gh pr ready 12 --undo", "gh pr review 12 --comment -b x",
-                        "gh pr create --fill", "git push"):
+        for command in (
+            "ls -la",
+            "gh pr view 12",
+            "gh pr ready 12 --undo",
+            "gh pr review 12 --comment -b x",
+            "gh pr create --fill",
+            "git push",
+        ):
             with self.subTest(command=command):
                 self.assertAllowed(self.run_gate(bash(command)))
-        self.assertAllowed(self.run_gate(mcp("mcp__github__update_pull_request", owner="o", repo="r",
-                                             pullNumber=12, title="x")))
+        self.assertAllowed(
+            self.run_gate(mcp("mcp__github__update_pull_request", owner="o", repo="r", pullNumber=12, title="x"))
+        )
         self.assertEqual(self.e.gh_calls(), [])
 
     def test_env_zero_turns_it_off(self):
@@ -159,8 +177,12 @@ class GateTest(unittest.TestCase):
     # --- clean PR ----------------------------------------------------------------
 
     def test_clean_pr_allows(self):
-        for command in ("gh pr ready 12 -R o/r", "gh pr ready", "gh pr review 12 --approve",
-                        "gh pr ready https://github.com/o/r/pull/12"):
+        for command in (
+            "gh pr ready 12 -R o/r",
+            "gh pr ready",
+            "gh pr review 12 --approve",
+            "gh pr ready https://github.com/o/r/pull/12",
+        ):
             with self.subTest(command=command):
                 self.assertAllowed(self.run_gate(bash(command)))
 
@@ -169,22 +191,24 @@ class GateTest(unittest.TestCase):
     def test_unticked_pre_merge_item_blocks(self):
         self.e.answer(body="## Test plan\n- [x] unit tests\n- [ ] run it from the branch against stg\n", checks=GREEN)
         proc = self.run_gate(bash("gh pr ready 12 -R o/r"))
-        self.assertBlocked(proc, "`gh pr ready` on o/r PR 12", "- [ ] run it from the branch against stg",
-                           "anyway")
+        self.assertBlocked(proc, "`gh pr ready` on o/r PR 12", "- [ ] run it from the branch against stg", "anyway")
         self.assertNotIn("unit tests", proc.stderr)
 
     def test_post_merge_and_tracked_items_pass(self):
-        body = ("## Test plan\n- [x] unit tests\n- [ ] after deploy: watch the error dashboard\n"
-                "- [ ] post-merge: check the cron run\n- [ ] verify in prod once it ships\n"
-                "- [ ] load test (tracked in ABC-123)\n- [ ] smoke test, see #45\n"
-                "- [ ] check the rollout, o/r#7\n- [ ] e2e https://github.com/o/r/issues/9\n"
-                "\n## Post-merge checks\n- [ ] the nightly job is green\n")
+        body = (
+            "## Test plan\n- [x] unit tests\n- [ ] after deploy: watch the error dashboard\n"
+            "- [ ] post-merge: check the cron run\n- [ ] verify in prod once it ships\n"
+            "- [ ] load test (tracked in ABC-123)\n- [ ] smoke test, see #45\n"
+            "- [ ] check the rollout, o/r#7\n- [ ] e2e https://github.com/o/r/issues/9\n"
+            "\n## Post-merge checks\n- [ ] the nightly job is green\n"
+        )
         self.e.answer(body=body, checks=GREEN)
         self.assertAllowed(self.run_gate(bash("gh pr ready 12 -R o/r")))
 
     def test_boxes_in_code_and_comments_are_ignored(self):
-        body = ("## Test plan\n- [x] done\n```\n- [ ] example in a fence\n```\n"
-                "<!-- template:\n- [ ] a template hint\n-->\n")
+        body = (
+            "## Test plan\n- [x] done\n```\n- [ ] example in a fence\n```\n<!-- template:\n- [ ] a template hint\n-->\n"
+        )
         self.e.answer(body=body, checks=GREEN)
         self.assertAllowed(self.run_gate(bash("gh pr ready 12 -R o/r")))
 
@@ -198,43 +222,54 @@ class GateTest(unittest.TestCase):
     # --- CI --------------------------------------------------------------------------
 
     def test_failing_and_pending_checks_block(self):
-        checks = GREEN + [{"name": "lint", "state": "FAILURE", "bucket": "fail", "link": "x"},
-                          {"name": "e2e", "state": "IN_PROGRESS", "bucket": "pending", "link": "y"},
-                          {"name": "deploy-preview", "state": "CANCELLED", "bucket": "cancel", "link": "z"}]
+        checks = GREEN + [
+            {"name": "lint", "state": "FAILURE", "bucket": "fail", "link": "x"},
+            {"name": "e2e", "state": "IN_PROGRESS", "bucket": "pending", "link": "y"},
+            {"name": "deploy-preview", "state": "CANCELLED", "bucket": "cancel", "link": "z"},
+        ]
         self.e.answer(body=CLEAN_BODY, checks_raw={"stdout": checks, "exit": 8})
         proc = self.run_gate(bash("gh pr ready 12 -R o/r"))
         self.assertBlocked(proc, "CI failing: lint, deploy-preview", "CI pending: e2e")
         self.assertNotIn("Unticked", proc.stderr)
 
     def test_no_checks_reported_is_not_a_failure(self):
-        self.e.answer(body=CLEAN_BODY,
-                      checks_raw={"stderr": "no checks reported on the 'feat/x' branch\n", "exit": 1})
+        self.e.answer(body=CLEAN_BODY, checks_raw={"stderr": "no checks reported on the 'feat/x' branch\n", "exit": 1})
         self.assertAllowed(self.run_gate(bash("gh pr ready 12 -R o/r")))
 
     # --- the user's override -----------------------------------------------------------
 
     def blocked_setup(self):
-        self.e.answer(body="- [ ] run it from the branch",
-                      checks_raw={"stdout": [{"name": "ci", "state": "PENDING", "bucket": "pending"}], "exit": 8})
+        self.e.answer(
+            body="- [ ] run it from the branch",
+            checks_raw={"stdout": [{"name": "ci", "state": "PENDING", "bucket": "pending"}], "exit": 8},
+        )
 
     def test_explicit_override_allows(self):
         self.blocked_setup()
-        for command, reply in (("gh pr ready 12 -R o/r", "mark it ready anyway"),
-                               ("gh pr ready 12 -R o/r", "CI is slow, mark ready regardless"),
-                               ("gh pr review 12 --approve", "approve anyway"),
-                               ("gh pr review 12 --approve", "ignore the pending check and approve it")):
+        for command, reply in (
+            ("gh pr ready 12 -R o/r", "mark it ready anyway"),
+            ("gh pr ready 12 -R o/r", "CI is slow, mark ready regardless"),
+            ("gh pr review 12 --approve", "approve anyway"),
+            ("gh pr review 12 --approve", "ignore the pending check and approve it"),
+        ):
             with self.subTest(reply=reply):
                 self.e.talk(said("Done."), human(reply))
                 self.assertAllowed(self.run_gate(bash(command)))
 
     def test_plain_consent_is_not_an_override(self):
         self.blocked_setup()
-        for reply in ("mark it ready", "approve it anyway", "can you mark it ready anyway?",
-                      "don't mark it ready anyway", "ok"):
+        for reply in (
+            "mark it ready",
+            "approve it anyway",
+            "can you mark it ready anyway?",
+            "don't mark it ready anyway",
+            "ok",
+        ):
             with self.subTest(reply=reply):
                 self.e.talk(said("Done."), human(reply))
-                self.assertBlocked(self.run_gate(bash("gh pr ready 12 -R o/r")), "run it from the branch",
-                                   "CI pending: ci")
+                self.assertBlocked(
+                    self.run_gate(bash("gh pr ready 12 -R o/r")), "run it from the branch", "CI pending: ci"
+                )
 
     def test_yes_to_an_anyway_question_allows(self):
         self.blocked_setup()
@@ -255,30 +290,40 @@ class GateTest(unittest.TestCase):
 
     def test_mcp_ready_and_approve_are_gated(self):
         self.blocked_setup()
-        for payload in (mcp("mcp__github__update_pull_request", owner="o", repo="r", pullNumber=12, draft=False),
-                        mcp("mcp__github__pull_request_review_write", owner="o", repo="r", pullNumber=12,
-                            method="create", event="APPROVE")):
+        for payload in (
+            mcp("mcp__github__update_pull_request", owner="o", repo="r", pullNumber=12, draft=False),
+            mcp(
+                "mcp__github__pull_request_review_write",
+                owner="o",
+                repo="r",
+                pullNumber=12,
+                method="create",
+                event="APPROVE",
+            ),
+        ):
             with self.subTest(tool=payload["tool_name"]):
                 self.assertBlocked(self.run_gate(payload), "on o/r PR 12")
 
     # --- fail open -------------------------------------------------------------------------
 
     def test_gh_failure_fails_open_with_a_notice(self):
-        self.e.answer(view={"stderr": "error connecting to api.github.com\n", "exit": 1},
-                      checks_raw={"stderr": "error connecting to api.github.com\n", "exit": 1})
+        self.e.answer(
+            view={"stderr": "error connecting to api.github.com\n", "exit": 1},
+            checks_raw={"stderr": "error connecting to api.github.com\n", "exit": 1},
+        )
         proc = self.run_gate(bash("gh pr ready 12 -R o/r"))
         self.assertFailOpen(proc)
         self.assertIn("error connecting", proc.stderr)
 
     def test_one_check_failing_still_runs_the_other(self):
-        self.e.answer(body="- [ ] run it from the branch",
-                      checks_raw={"stderr": "unknown flag: --json\n", "exit": 1})
+        self.e.answer(body="- [ ] run it from the branch", checks_raw={"stderr": "unknown flag: --json\n", "exit": 1})
         proc = self.run_gate(bash("gh pr ready 12 -R o/r"))
         self.assertBlocked(proc, "run it from the branch", "Not checked: CI status")
 
     def test_bad_input_fails_open(self):
-        proc = subprocess.run([sys.executable, GATE], input="not json", capture_output=True, text=True,
-                              env=self.e.env(), timeout=30)
+        proc = subprocess.run(
+            [sys.executable, GATE], input="not json", capture_output=True, text=True, env=self.e.env(), timeout=30
+        )
         self.assertFailOpen(proc)
 
     def test_missing_gh_fails_open(self):
@@ -292,8 +337,9 @@ class HookWiringTest(unittest.TestCase):
     def setUp(self):
         with open(HOOKS_JSON, encoding="utf-8") as fh:
             config = json.load(fh)
-        self.groups = [g for g in config["hooks"]["PreToolUse"]
-                       if any("ready-gate.py" in h["command"] for h in g["hooks"])]
+        self.groups = [
+            g for g in config["hooks"]["PreToolUse"] if any("ready-gate.py" in h["command"] for h in g["hooks"])
+        ]
         self.e = Env()
         self.e.answer(body="- [ ] run it from the branch", checks=GREEN)
 
@@ -303,14 +349,23 @@ class HookWiringTest(unittest.TestCase):
     def run_hook(self, command, payload, root=ROOT, **env):
         command = command.replace("${CLAUDE_PLUGIN_ROOT}", root)
         payload = dict(payload, cwd=self.e.tmp.name, transcript_path=self.e.transcript, hook_event_name="PreToolUse")
-        return subprocess.run(["sh", "-c", command], input=json.dumps(payload), capture_output=True, text=True,
-                              env=self.e.env(CLAUDE_PLUGIN_ROOT=root, **env), timeout=60)
+        return subprocess.run(
+            ["sh", "-c", command],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=self.e.env(CLAUDE_PLUGIN_ROOT=root, **env),
+            timeout=60,
+        )
 
     def hooks(self):
         for group in self.groups:
             for hook in group["hooks"]:
-                payload = bash("gh pr ready 12 -R o/r") if group["matcher"] == "Bash" else mcp(
-                    "mcp__github__update_pull_request", owner="o", repo="r", pullNumber=12, draft=False)
+                payload = (
+                    bash("gh pr ready 12 -R o/r")
+                    if group["matcher"] == "Bash"
+                    else mcp("mcp__github__update_pull_request", owner="o", repo="r", pullNumber=12, draft=False)
+                )
                 yield group["matcher"], hook, payload
 
     def test_matchers(self):
@@ -318,8 +373,12 @@ class HookWiringTest(unittest.TestCase):
         matchers = {g["matcher"] for g in self.groups}
         self.assertIn("Bash", matchers)
         (mcp_matcher,) = matchers - {"Bash"}
-        for name in ("mcp__github__update_pull_request", "mcp__github__pull_request_review_write",
-                     "mcp__x__create_pull_request_review", "mcp__x__submit_pending_pull_request_review"):
+        for name in (
+            "mcp__github__update_pull_request",
+            "mcp__github__pull_request_review_write",
+            "mcp__x__create_pull_request_review",
+            "mcp__x__submit_pending_pull_request_review",
+        ):
             self.assertRegex(name, mcp_matcher)
         for name in ("mcp__github__get_pull_request", "mcp__linear__save_issue"):
             self.assertNotRegex(name, mcp_matcher)

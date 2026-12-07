@@ -70,6 +70,7 @@ they decline to give one. A hard-mode skip never accepts "none given".
 Every command prints one JSON object on stdout. Errors print
 {"error": "<code>", "message": "..."} and exit 1.
 """
+
 import argparse
 import copy
 import fnmatch
@@ -89,18 +90,69 @@ NO_REASON = "none given"  # logged when the user declines to say why a soft-mode
 CATEGORIES = ("behaviour", "scope-risk", "decisions", "verification")
 SKIP_POLICIES = (False, True, "never")  # values of allow_skip_in_hard
 WHEN_KEYS = ("min_changed_lines", "max_changed_lines", "min_files", "paths", "labels", "base")
-DEFAULTS = {"mode": "soft", "rules": [], "pass_valid_hours": 24, "rounds": {"soft": 1, "hard": 3},
-            "allow_skip_in_hard": False}
+DEFAULTS = {
+    "mode": "soft",
+    "rules": [],
+    "pass_valid_hours": 24,
+    "rounds": {"soft": 1, "hard": 3},
+    "allow_skip_in_hard": False,
+}
 GH_FIELDS = "additions,deletions,changedFiles,files,labels,baseRefName,headRefOid"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 # A hard-mode skip needs a reason in the user's own words. A reason made only of
 # these words says nothing about why the quiz is not needed.
 MIN_REASON_CHARS = 10
 FILLER = {
-    "skip", "skipping", "skipped", "skip it", "no", "time", "no time", "n/a", "na", "n", "a", "later",
-    "ok", "okay", "not", "now", "not now", "none", "nothing", "it", "the", "this", "quiz", "please",
-    "pls", "just", "for", "i", "m", "am", "im", "too", "busy", "whatever", "fine", "yes", "go",
-    "ahead", "do", "dont", "don't", "need", "want", "to", "in", "hurry", "rush", "again", "one", "given",
+    "skip",
+    "skipping",
+    "skipped",
+    "skip it",
+    "no",
+    "time",
+    "no time",
+    "n/a",
+    "na",
+    "n",
+    "a",
+    "later",
+    "ok",
+    "okay",
+    "not",
+    "now",
+    "not now",
+    "none",
+    "nothing",
+    "it",
+    "the",
+    "this",
+    "quiz",
+    "please",
+    "pls",
+    "just",
+    "for",
+    "i",
+    "m",
+    "am",
+    "im",
+    "too",
+    "busy",
+    "whatever",
+    "fine",
+    "yes",
+    "go",
+    "ahead",
+    "do",
+    "dont",
+    "don't",
+    "need",
+    "want",
+    "to",
+    "in",
+    "hurry",
+    "rush",
+    "again",
+    "one",
+    "given",
 }
 
 
@@ -120,6 +172,7 @@ def out(obj):
 
 
 # --- config -----------------------------------------------------------------
+
 
 def user_config_path():
     return os.path.join(os.path.expanduser("~"), ".claude", "pr-quiz.json")
@@ -170,7 +223,7 @@ def validate_layer(layer, where):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
             raise Fail("bad_config", f"{where}: pass_valid_hours must be a positive number")
     if "rounds" in layer and not isinstance(layer["rounds"], dict):
-        raise Fail("bad_config", f"{where}: rounds must be an object such as {{\"soft\": 1, \"hard\": 3}}")
+        raise Fail("bad_config", f'{where}: rounds must be an object such as {{"soft": 1, "hard": 3}}')
 
 
 def merge(base, layer):
@@ -205,14 +258,17 @@ def load_config(cwd):
         else:
             warnings.append(f"ignored PR_QUIZ_MODE={env!r}: not one of {', '.join(MODES)}")
     if cfg.get("allow_skip_in_hard") not in SKIP_POLICIES:
-        warnings.append(f"invalid allow_skip_in_hard {cfg.get('allow_skip_in_hard')!r}: "
-                        "expected false, true or \"never\"; treated as false")
+        warnings.append(
+            f"invalid allow_skip_in_hard {cfg.get('allow_skip_in_hard')!r}: "
+            'expected false, true or "never"; treated as false'
+        )
         cfg["invalid"] = {"allow_skip_in_hard": cfg.get("allow_skip_in_hard")}
         cfg["allow_skip_in_hard"] = False
     return cfg, sources, warnings
 
 
 # --- rules ------------------------------------------------------------------
+
 
 def path_matches(path, pattern):
     if fnmatch.fnmatchcase(path, pattern):
@@ -259,6 +315,7 @@ def resolve_mode(cfg, pr):
 
 # --- gh ---------------------------------------------------------------------
 
+
 def pr_facts(repo, pr):
     cmd = ["gh", "pr", "view", str(pr), "--repo", repo, "--json", GH_FIELDS]
     try:
@@ -269,8 +326,11 @@ def pr_facts(repo, pr):
         raise Fail("gh_failed", f"`{' '.join(cmd)}` timed out after 60 s") from exc
     if p.returncode != 0:
         msg = (p.stderr or p.stdout).strip().splitlines()
-        raise Fail("gh_failed", f"`gh pr view {pr} --repo {repo}` failed: {msg[-1] if msg else 'no output'}",
-                   exit_code=p.returncode)
+        raise Fail(
+            "gh_failed",
+            f"`gh pr view {pr} --repo {repo}` failed: {msg[-1] if msg else 'no output'}",
+            exit_code=p.returncode,
+        )
     try:
         d = json.loads(p.stdout)
     except ValueError as exc:
@@ -320,6 +380,7 @@ def detect_kind(repo, pr):
 
 
 # --- log --------------------------------------------------------------------
+
 
 def log_path():
     d = os.environ.get("SESSION_RETRO_DIR") or os.path.join(os.path.expanduser("~"), ".claude", "retros")
@@ -394,8 +455,7 @@ def find_valid(entries, repo, pr, head_sha, hours, now=None, skip_policy=False):
     """
     now = now or datetime.now(timezone.utc)
     oldest = now - timedelta(hours=hours)
-    same_pr = [e for e in entries
-               if str(e.get("repo", "")).lower() == repo.lower() and str(e.get("pr")) == str(pr)]
+    same_pr = [e for e in entries if str(e.get("repo", "")).lower() == repo.lower() and str(e.get("pr")) == str(pr)]
     newest = None  # (timestamp, entry)
     stale_sha = False
     for e in same_pr:
@@ -413,8 +473,11 @@ def find_valid(entries, repo, pr, head_sha, hours, now=None, skip_policy=False):
         if newest is None or dt >= newest[0]:
             newest = (dt, e)
     if newest is None:
-        note = ("the last pass was for an older head SHA; a new push needs a new quiz" if stale_sha
-                else "no pass for this head SHA")
+        note = (
+            "the last pass was for an older head SHA; a new push needs a new quiz"
+            if stale_sha
+            else "no pass for this head SHA"
+        )
         return None, None, note
     dt, e = newest
     if dt < oldest:
@@ -428,13 +491,20 @@ def find_valid(entries, repo, pr, head_sha, hours, now=None, skip_policy=False):
 
 # --- commands ---------------------------------------------------------------
 
+
 def cmd_mode(a):
     cfg, sources, warnings = load_config(a.cwd)
     pr = pr_facts(a.repo, a.pr)
     mode, matched = resolve_mode(cfg, pr)
-    res = {"mode": mode, "matched_rules": matched, "pr": pr, "base_mode": cfg["mode"],
-           "rounds": (cfg.get("rounds") or {}).get(mode, 1), "pass_valid_hours": cfg["pass_valid_hours"],
-           "sources": sources}
+    res = {
+        "mode": mode,
+        "matched_rules": matched,
+        "pr": pr,
+        "base_mode": cfg["mode"],
+        "rounds": (cfg.get("rounds") or {}).get(mode, 1),
+        "pass_valid_hours": cfg["pass_valid_hours"],
+        "sources": sources,
+    }
     if warnings:
         res["warnings"] = warnings
     return res
@@ -445,17 +515,28 @@ def cmd_status(a):
     pr = pr_facts(a.repo, a.pr)
     mode, matched = resolve_mode(cfg, pr)
     head = pr["head_sha"]
-    good_pass, good_skip, note = find_valid(read_log(), a.repo, a.pr, head, cfg["pass_valid_hours"],
-                                            skip_policy=cfg["allow_skip_in_hard"])
+    good_pass, good_skip, note = find_valid(
+        read_log(), a.repo, a.pr, head, cfg["pass_valid_hours"], skip_policy=cfg["allow_skip_in_hard"]
+    )
     if good_pass:
         satisfied, via, reason = True, "pass", None
     elif mode == "hard" and good_skip is not None:
         satisfied, via, reason = True, "skip", good_skip.get("reason")
     else:
         satisfied, via, reason = mode in ("off", "soft"), None, None
-    res = {"mode": mode, "passed": good_pass is not None, "pass": good_pass, "head_sha": head,
-           "satisfied": satisfied, "via": via, "reason": reason, "note": note,
-           "allow_skip_in_hard": cfg["allow_skip_in_hard"], "matched_rules": matched, "pr": pr}
+    res = {
+        "mode": mode,
+        "passed": good_pass is not None,
+        "pass": good_pass,
+        "head_sha": head,
+        "satisfied": satisfied,
+        "via": via,
+        "reason": reason,
+        "note": note,
+        "allow_skip_in_hard": cfg["allow_skip_in_hard"],
+        "matched_rules": matched,
+        "pr": pr,
+    }
     if warnings:
         res["warnings"] = warnings
     return res
@@ -474,9 +555,11 @@ def cmd_log(a):
     cfg, _, _ = load_config(a.cwd)
     allow = cfg["allow_skip_in_hard"]
     if a.mode == "soft" and a.result == "skip" and not reason:
-        raise Fail("reason_missing",
-                   "a soft-mode skip needs a reason: ask the user once, in one line, why the quiz is not "
-                   f"needed here, and pass their words as --reason; if they decline, pass --reason \"{NO_REASON}\"")
+        raise Fail(
+            "reason_missing",
+            "a soft-mode skip needs a reason: ask the user once, in one line, why the quiz is not "
+            f'needed here, and pass their words as --reason; if they decline, pass --reason "{NO_REASON}"',
+        )
     if a.mode == "hard" and a.result == "skip":
         if allow == "never":
             raise Fail("skip_not_allowed", "skip not allowed: allow_skip_in_hard is never")
@@ -488,8 +571,10 @@ def cmd_log(a):
     if detected:
         kind, kind_source = detected, "gh"
         if a.kind not in ("auto", detected):
-            warnings.append(f"--kind {a.kind} ignored: gh shows this PR is {'yours' if detected == 'author' else 'not yours'}, "
-                            f"so kind is {detected}")
+            warnings.append(
+                f"--kind {a.kind} ignored: gh shows this PR is {'yours' if detected == 'author' else 'not yours'}, "
+                f"so kind is {detected}"
+            )
     elif a.kind != "auto":
         kind, kind_source = a.kind, "flag"
         warnings.append(f"{why}; using --kind {a.kind}")
@@ -497,11 +582,18 @@ def cmd_log(a):
         raise Fail("kind_unknown", f"{why}; pass --kind author (your PR) or --kind review (someone else's)")
     entry = {
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "repo": a.repo, "pr": a.pr, "head_sha": a.head_sha, "mode": a.mode, "kind": kind,
+        "repo": a.repo,
+        "pr": a.pr,
+        "head_sha": a.head_sha,
+        "mode": a.mode,
+        "kind": kind,
         "kind_source": kind_source,
-        "result": a.result, "rounds": a.rounds, "missed": missed,
+        "result": a.result,
+        "rounds": a.rounds,
+        "missed": missed,
         "answer_seconds": None if a.answer_seconds is None else int(round(a.answer_seconds)),
-        "reason": reason, "allow_skip_in_hard": allow,
+        "reason": reason,
+        "allow_skip_in_hard": allow,
     }
     path = append_log(entry)
     res = {"logged": entry, "path": path}
@@ -540,25 +632,35 @@ def read_draft(path):
         raise Fail("bad_draft", f"{path} is not valid JSON: {e}") from e
     slots = draft.get("slots") if isinstance(draft, dict) else None
     if not isinstance(slots, list) or len(slots) != 4:
-        raise Fail("bad_draft", "the draft needs \"slots\": a list of exactly 4, in label order A-D")
+        raise Fail("bad_draft", 'the draft needs "slots": a list of exactly 4, in label order A-D')
     focus = draft.get("focus")
     if not isinstance(focus, str) or not focus.strip():
-        raise Fail("bad_draft", "the draft needs \"focus\": the one change all 4 statements are about")
+        raise Fail("bad_draft", 'the draft needs "focus": the one change all 4 statements are about')
     for i, s in enumerate(slots):
         where = f"slot {LABELS[i]}"
         if not isinstance(s, dict) or s.get("category") not in CATEGORIES:
-            raise Fail("bad_draft", f"{where}: \"category\" must be one of {', '.join(CATEGORIES)}")
+            raise Fail("bad_draft", f'{where}: "category" must be one of {", ".join(CATEGORIES)}')
         if not isinstance(s.get("where"), str) or not s["where"].strip():
-            raise Fail("bad_draft", f"{where}: \"where\" must point to the place to read: a repo path "
-                       "and the enclosing function, class, component or module, or a ticket / PR body section")
+            raise Fail(
+                "bad_draft",
+                f'{where}: "where" must point to the place to read: a repo path '
+                "and the enclosing function, class, component or module, or a ticket / PR body section",
+            )
         for side in ("truth", "lie"):
             v = s.get(side)
-            if not isinstance(v, dict) or not str(v.get("text") or "").strip() \
-                    or not str(v.get("evidence") or "").strip() or not str(v.get("why") or "").strip():
-                raise Fail("bad_draft", f"{where}: \"{side}\" needs non-empty \"text\", \"evidence\" "
-                           "and \"why\" (the one-line lesson shown at the reveal)")
+            if (
+                not isinstance(v, dict)
+                or not str(v.get("text") or "").strip()
+                or not str(v.get("evidence") or "").strip()
+                or not str(v.get("why") or "").strip()
+            ):
+                raise Fail(
+                    "bad_draft",
+                    f'{where}: "{side}" needs non-empty "text", "evidence" '
+                    'and "why" (the one-line lesson shown at the reveal)',
+                )
         if not str(s["lie"].get("actual") or "").strip():
-            raise Fail("bad_draft", f"{where}: \"lie\" needs \"actual\", what is really true")
+            raise Fail("bad_draft", f'{where}: "lie" needs "actual", what is really true')
         if s["truth"]["text"].strip() == s["lie"]["text"].strip():
             raise Fail("bad_draft", f"{where}: the truth and the lie are the same text")
     return focus.strip(), slots
@@ -587,18 +689,28 @@ def cmd_seal(a):
     for i, s in enumerate(slots):
         side = "lie" if i == lie else "truth"
         # "where" belongs to the slot, not to the truth or the lie, so showing it gives nothing away.
-        st = {"label": LABELS[i], "category": s["category"], "text": s[side]["text"].strip(),
-              "where": s["where"].strip(), "true": i != lie, "evidence": s[side]["evidence"].strip(),
-              "why": s[side]["why"].strip()}
+        st = {
+            "label": LABELS[i],
+            "category": s["category"],
+            "text": s[side]["text"].strip(),
+            "where": s["where"].strip(),
+            "true": i != lie,
+            "evidence": s[side]["evidence"].strip(),
+            "why": s[side]["why"].strip(),
+        }
         if i == lie:
             st["actual"] = s["lie"]["actual"].strip()
         statements.append(st)
-    write_private(paths["key"], {"round": a.round, "focus": focus, "lie": LABELS[lie],
-                                 "statements": statements})
+    write_private(paths["key"], {"round": a.round, "focus": focus, "lie": LABELS[lie], "statements": statements})
     if os.path.exists(paths["verdict"]):
         os.remove(paths["verdict"])  # a verdict on an earlier draw says nothing about this one
-    return {"round": a.round, "sealed": True, "verdict_file": paths["verdict"], "focus": focus,
-            "statements": [{k: st[k] for k in ("label", "category", "text", "where")} for st in statements]}
+    return {
+        "round": a.round,
+        "sealed": True,
+        "verdict_file": paths["verdict"],
+        "focus": focus,
+        "statements": [{k: st[k] for k in ("label", "category", "text", "where")} for st in statements],
+    }
 
 
 def cmd_check(a):
@@ -616,10 +728,16 @@ def cmd_check(a):
             verdicts.setdefault(m.group(1).upper(), (m.group(2).lower() == "true", line.strip()))
     missing = [lab for lab in LABELS if lab not in verdicts]
     if missing:
-        raise Fail("bad_verdict", f"no true/false verdict for {', '.join(missing)} in {paths['verdict']}; "
-                   "each line must start '<label>: true|false'")
-    disagree = [{"label": st["label"], "verifier_line": verdicts[st["label"]][1]}
-                for st in key["statements"] if verdicts[st["label"]][0] != st["true"]]
+        raise Fail(
+            "bad_verdict",
+            f"no true/false verdict for {', '.join(missing)} in {paths['verdict']}; "
+            "each line must start '<label>: true|false'",
+        )
+    disagree = [
+        {"label": st["label"], "verifier_line": verdicts[st["label"]][1]}
+        for st in key["statements"]
+        if verdicts[st["label"]][0] != st["true"]
+    ]
     if not disagree:
         return {"round": a.round, "match": True}
     # A round that fails the check is thrown away and never asked, so naming the
@@ -640,12 +758,22 @@ def cmd_reveal(a):
     if correct:
         feedback = f"You picked {pick}, and {pick} is the lie. You got this round right."
     else:
-        nxt = ("This was the follow-up round, so the quiz ends here." if a.round.endswith("f")
-               else "This round goes to a follow-up on the same focus.")
-        feedback = (f"You picked {pick}, but {pick} is true. The lie was {key['lie']} "
-                    f"({lie['category']}). {nxt}")
-    res = {"round": a.round, "focus": key.get("focus", ""), "picked_by": "user", "pick": pick,
-           "lie": key["lie"], "correct": correct, "feedback": feedback, "statements": key["statements"]}
+        nxt = (
+            "This was the follow-up round, so the quiz ends here."
+            if a.round.endswith("f")
+            else "This round goes to a follow-up on the same focus."
+        )
+        feedback = f"You picked {pick}, but {pick} is true. The lie was {key['lie']} ({lie['category']}). {nxt}"
+    res = {
+        "round": a.round,
+        "focus": key.get("focus", ""),
+        "picked_by": "user",
+        "pick": pick,
+        "lie": key["lie"],
+        "correct": correct,
+        "feedback": feedback,
+        "statements": key["statements"],
+    }
     if not correct:
         res["missed_category"] = lie["category"]
     return res
@@ -709,11 +837,17 @@ def parser():
     lg.add_argument("--rounds", type=int, default=1)
     lg.add_argument("--missed", default="")
     lg.add_argument("--answer-seconds", type=float)
-    lg.add_argument("--kind", choices=("auto",) + KINDS, default="auto",
-                    help="auto (default) compares the PR author with `gh api user`; a flag is used only "
-                    "when gh cannot tell")
-    lg.add_argument("--reason", help="skip reason in the user's own words (required for a soft-mode skip, "
-                    f"'{NO_REASON}' when they decline; for a hard-mode skip unless allow_skip_in_hard is true)")
+    lg.add_argument(
+        "--kind",
+        choices=("auto",) + KINDS,
+        default="auto",
+        help="auto (default) compares the PR author with `gh api user`; a flag is used only when gh cannot tell",
+    )
+    lg.add_argument(
+        "--reason",
+        help="skip reason in the user's own words (required for a soft-mode skip, "
+        f"'{NO_REASON}' when they decline; for a hard-mode skip unless allow_skip_in_hard is true)",
+    )
     lg.add_argument("--cwd", help="directory whose repo holds the project config (default: current)")
     c = sub.add_parser("config", help="show the effective config; --set-mode writes one scope")
     c.add_argument("--scope", choices=("user", "project"))
@@ -737,8 +871,15 @@ def parser():
 def main(argv=None):
     try:
         a = parser().parse_args(argv)
-        res = {"mode": cmd_mode, "status": cmd_status, "log": cmd_log, "config": cmd_config,
-               "seal": cmd_seal, "check": cmd_check, "reveal": cmd_reveal}[a.cmd](a)
+        res = {
+            "mode": cmd_mode,
+            "status": cmd_status,
+            "log": cmd_log,
+            "config": cmd_config,
+            "seal": cmd_seal,
+            "check": cmd_check,
+            "reveal": cmd_reveal,
+        }[a.cmd](a)
     except Fail as e:
         out({"error": e.code, "message": e.message, **e.extra})
         return 1
