@@ -6,6 +6,9 @@
 # (macOS system Python). Keep fixes and suggestions 3.9-compatible.
 target-version = "py39"
 
+# The scripts are written to about 120 columns; the formatter keeps that width.
+line-length = 120
+
 [lint]
 # Ruff's classic defaults: syntax errors, pyflakes (unused imports and names,
 # undefined names), plus import sorting, pyupgrade (UP, held to py39 above) and
