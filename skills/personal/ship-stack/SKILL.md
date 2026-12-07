@@ -2,20 +2,13 @@
 name: ship-stack
 description: >-
   Take your open PR or stack of PRs from "code done" to "ready for review", and
-  then from "merged" to "cleaned up". Rebases stacked branches in order (never
-  merges the base in), waits for CI and reports failures with the log tail,
-  fills a before/after screenshot table for UI changes (via open-pr), runs
-  self-review (through `pr-findings`), tracks test-plan items that can only
-  be checked after merge
-  (in the originating ticket, or a new issue when there is none), then marks ready and requests reviewers from a per-repo
-  config or CODEOWNERS, refreshes an optional status page for the stack, and
-  after merge pulls main, retargets or rebases the next PR, removes merged
-  branches and worktrees, and moves linked tickets to done. Never merges; asks
-  before every force-push and every outward action.
-  Runs only when the user types `/ship-stack`. It covers situations like "ship
-  it", "ship the stack", "finish this PR", "get this ready for review", "mark
-  ready", "add reviewers", "check if CI passed", "check again", "update the
-  artifact", "update the status page", "merged", "it's merged, clean up".
+  from "merged" to "cleaned up": rebase stacked branches in order, wait for CI,
+  fill UI screenshots, run self-review, track post-merge test items, mark ready
+  and request reviewers; after merge, pull main, retarget the next PR, remove
+  merged branches and worktrees, and close linked tickets. Never merges; asks
+  before every force-push and outward action. Runs only when the user types
+  `/ship-stack`, for "ship it", "ship the stack", "mark ready", "it's merged,
+  clean up".
 disable-model-invocation: true
 ---
 

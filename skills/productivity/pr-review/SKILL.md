@@ -1,27 +1,13 @@
 ---
 name: pr-review
 description: >-
-  How to leave review comments on a pull request and follow through after.
-  Covers attribution on comments posted under the user's account, tracking the
-  threads you open until merge, watching for replies and follow-up commits, and
-  handling unchecked tasks in the PR description. For someone else's PR; for
-  your own use `self-review`. Use whenever you review a PR, post a review or
-  review-thread comment, reply to a PR comment, or the user
-  asks "what's happening on PR #N", "did they address my feedback", "review this
-  PR", or wants to leave / follow up on PR feedback. If you don't already have
-  findings, it invokes `pr-findings` to generate them (parallel read-only lens
-  agents, including spec compliance, a proof lens with before/after
-  screenshots for UI changes, diagrams for database and data-flow changes,
-  and UI input validation, then a checker that scores each finding's
-  confidence). It shows what bots and reviewers already flagged (a SonarCloud
-  gate that passed with new issues, CodeRabbit or Copilot threads) without
-  re-posting it, and the PR's technical and business impact, low to critical.
-  It drafts comments only from re-checked findings at confidence 80 or more,
-  shows the findings and exact drafts, and posts nothing until the user
-  explicitly approves. For findings under 80 the user chooses: verify them
-  with agents that run a probe in a throwaway worktree, or approve without
-  digging deeper. Also use for "what's the impact of PR #N" or "verify the
-  low-confidence findings before I approve".
+  Review someone else's pull request and post the review: find the issues (via
+  `pr-findings`), draft comments only from re-checked high-confidence findings,
+  post nothing until you approve, add attribution, then follow the threads you
+  opened until merge. Use for "review PR 140 and leave comments", "post a
+  review", "reply to that PR comment", "did they address my feedback", "what's
+  happening on PR N". For your own PR use `self-review`; for a report without
+  posting, `pr-findings`.
 ---
 
 # PR Review — comments & follow-through

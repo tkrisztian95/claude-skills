@@ -1,19 +1,12 @@
 ---
 name: server-audit
 description: >-
-  Read-only security audit of a Linux host — a Raspberry Pi, homelab box, VPS
-  or any Debian/Ubuntu-family server — that writes a timestamped, prioritised
-  hardening report and only changes anything later, one approved fix at a time.
-  Collects facts with a bundled read-only script (open ports, firewall, effective
-  SSH config, sudo/docker privilege, fail2ban, unattended-upgrades coverage,
-  pending reboots, running services, Docker containers and hardcoded compose
-  secrets, sysctl, VPN/tunnels), weighs every finding by real exposure, and
-  diffs against the previous report to show drift. Use whenever the user asks
-  "how can I secure my Pi/server", "audit / harden / lock down this box", "is my
-  server secure", "check open ports", "security review of my homelab", "what's
-  exposed", "re-run the security audit", or "/server-audit" — even if they never
-  say "audit", as long as the goal is the security posture of a host rather than
-  reviewing code.
+  Read-only security audit of a Linux host (Raspberry Pi, homelab box, VPS,
+  Debian/Ubuntu server): open ports, firewall, SSH, sudo and docker access,
+  updates, services, compose secrets. Writes a prioritised hardening report,
+  diffs it against the last one, and changes nothing until you approve each fix.
+  Use for "is my server secure", "audit / harden / lock down this box", "check
+  open ports", "what's exposed", "/server-audit". Not for reviewing code.
 allowed-tools: Bash(bash ${CLAUDE_SKILL_DIR}/scripts/collect.sh *)
 ---
 

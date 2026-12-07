@@ -11,13 +11,16 @@ set -euo pipefail
 #       plugin.json or the top-level README.md;
 #   (d) every SKILL.md has YAML frontmatter with `name` and `description`,
 #       `name` matches the folder name (repo convention; Claude Code itself
-#       only defaults `name` to the folder), and description + when_to_use
-#       fits the 1536-character skill-listing cap;
+#       only defaults `name` to the folder), the description fits the Agent
+#       Skills spec's 1024-character limit, description + when_to_use fits
+#       the 1536-character skill-listing cap, and the body after the
+#       frontmatter stays under 500 lines (move detail to references/);
 #   (e) every frontmatter key is one Claude Code documents;
 #   (f) every skill, shipped or not, is named in docs/usage.md (as a whole
 #       word or a `backticked` name), so the usage guide does not go stale.
 #
-# Reference for (d) and (e): https://code.claude.com/docs/en/skills
+# Reference for (d) and (e): https://code.claude.com/docs/en/skills and
+# https://agentskills.io/specification
 #
 # Needs: bash, awk, jq, wc. Prints one line per violation; exits 1 on any.
 
@@ -30,6 +33,10 @@ MANIFEST=".claude-plugin/plugin.json"
 README="README.md"
 USAGE_DOC="docs/usage.md"
 LISTING_CAP=1536
+DESC_MAX=1024
+BODY_LINES_MAX=500
+# Skills whose body is still over BODY_LINES_MAX. Shrink the list, never grow it.
+BODY_LINES_ALLOW=""
 ALLOWED_KEYS="name description when_to_use argument-hint arguments
 disable-model-invocation user-invocable allowed-tools disallowed-tools model
 effort context agent background hooks paths shell metadata license
@@ -188,10 +195,22 @@ while IFS= read -r skill_md; do
   else
     listing="$desc"
     [ -z "$when" ] || listing="$desc $when"
+    desc_len="$(char_count "$desc")"
+    if [ "$desc_len" -gt "$DESC_MAX" ]; then
+      fail "$skill_md: description is $desc_len chars; the Agent Skills spec allows $DESC_MAX (put the key use case first, detail in the body)"
+    fi
     len="$(char_count "$listing")"
     if [ "$len" -gt "$LISTING_CAP" ]; then
       fail "$skill_md: description + when_to_use is $len chars; Claude Code truncates the listing at $LISTING_CAP"
     fi
+  fi
+
+  body_lines="$(awk 'NR == 1 { next } !closed && /^---[[:space:]]*$/ { closed = 1; next } closed { n++ } END { print n + 0 }' "$skill_md")"
+  if [ "$body_lines" -gt "$BODY_LINES_MAX" ]; then
+    contains_word "$folder" "$BODY_LINES_ALLOW" ||
+      fail "$skill_md: body is $body_lines lines; keep it under $BODY_LINES_MAX and move detail to references/"
+  elif contains_word "$folder" "$BODY_LINES_ALLOW"; then
+    fail "$skill_md: body is $body_lines lines now; remove '$folder' from BODY_LINES_ALLOW"
   fi
 done < <(find skills -name SKILL.md -not -path '*/node_modules/*' | sort)
 

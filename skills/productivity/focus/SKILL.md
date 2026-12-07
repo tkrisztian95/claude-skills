@@ -1,21 +1,12 @@
 ---
 name: focus
 description: >-
-  Keep track of what you are working on across sessions, repos and PRs. Each
-  topic (a project or problem domain) gets its own live Claude artifact board:
-  goal, in/out of scope, every linked PR across repos with CI checks, review
-  decision, unresolved threads and address-review ledger progress, a topic tree
-  of what branched off and what needs follow-up, the sessions working on it and
-  a drift log. Topics are grouped into
-  buckets by folder (work, personal, ...), so a work session never sees personal
-  topics. A session on a topic's branch joins it automatically and updates its
-  board; an untracked session gets hints to start or join one. With the opt-in
-  hooks, every prompt is checked for drift: an off-topic request gets a warning
-  and the choice to finish, park it, or start a new session. Use for "/focus",
-  "what am I working on", "I lost track", "give me an overview of this work",
-  "make an artifact of my PRs", "start a topic for X", "link this PR to the
-  topic", "park this", "add a follow-up", "what's still open on this topic",
-  "am I drifting", "which session was doing Y".
+  Track what you are working on across sessions, repos and PRs: each topic gets
+  a live artifact board with goal, scope, linked PRs with their checks and
+  threads, follow-ups, sessions and a drift log; work and personal topics stay
+  apart. Use for "/focus", "start a topic for X", "what am I working on", "link
+  this PR to the topic", "park this", "am I drifting", "show me the board for
+  X".
 argument-hint: "[new <name> | join <slug> | add-pr <url> | add-branch | park <subject> | item ... | list | done]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/focus.py *)
 ---

@@ -1,24 +1,12 @@
 ---
 name: wrap
 description: >-
-  End-of-session / end-of-day finish-line sweep that reports every loose end and
-  proposes one fix for each, changing nothing until you approve. Checks your
-  open PRs across repos (stale drafts, merge conflicts, failing checks,
-  unresolved review threads, approved but unmerged), local git in the current
-  repo and its worktrees (unpushed or never-pushed branches, branches behind
-  their remote, worktrees and branches whose PR merged or closed, uncommitted
-  work, stashes), the current conversation (deferred "later" / "follow-up" /
-  TODO items with no ticket, steps handed to you that never happened, promised
-  ticket moves), today's other Claude Code sessions (still running, or ended
-  waiting on your answer), recently merged PRs whose test plan still has unticked post-merge
-  items not tracked in any ticket, and, when a Linear or Jira tool is available,
-  tickets from recently merged PRs that are not done and tickets of open PRs still in the backlog. Outputs a numbered checklist (needs you
-  now / can close / FYI) and applies only the items you pick. Use when the user
-  says "/wrap", "wrap up", "let's wrap", "end of day", "before I log off", "what's
-  left open", "loose ends", "finish line", "what did I forget", "close the
-  loops", or "clean up before I stop" — even without the word "wrap". Not a
-  handoff note: `nightowl:roost` saves a summary to resume tomorrow, `wrap`
-  closes loops; `recap` summarizes one session.
+  End-of-session or end-of-day sweep that lists every loose end and proposes one
+  fix each, changing nothing until you pick: open PRs (stale drafts, conflicts,
+  red checks, unresolved threads), unpushed branches and stale worktrees,
+  deferred TODOs from this conversation, today's other sessions, and tickets
+  left behind. Use for "/wrap", "wrap up", "end of day", "before I log off",
+  "loose ends", "what's left open". For one session's summary, use `recap`.
 allowed-tools:
   - Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py *)
   - Bash(python3 ${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py *)

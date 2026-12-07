@@ -1,27 +1,13 @@
 ---
 name: pr-quiz
 description: >-
-  Check that you understand a pull request before you act on it, with a "3
-  truths and 1 lie" quiz. Claude reads the diff, the PR body, the linked ticket
-  and its acceptance criteria, the review threads and this session's decisions.
-  Each round is about one change in the PR (its focus), and it has 4
-  statements on that change: behaviour, scope and risk, decisions, and
-  verification. Exactly 1 is a lie, drawn and sealed by a script so the lie's
-  position never shows before you pick. The first lies are clear mistakes that
-  matter; they get closer only after right picks. Each statement points to the
-  file and function (or ticket section) to read. A read-only subagent checks
-  every statement against the evidence before you see the quiz. You pick the
-  lie, and the reveal teaches: why each statement is true or false, the
-  evidence, a takeaway. A wrong pick is named as yours and followed by a round
-  on the same focus at the same level. Use it before you mark your own PR ready,
-  before you approve someone else's PR, or on a Jira or Linear ticket's PR.
-  Modes: quick, deep, review. A per-repo gate (off / soft / hard, with rules on
-  size, paths and labels) decides whether the quiz is offered or required.
-  Results go to a local log that session-retro reads. The quiz is never posted.
-  Use when the user says "quiz me on this PR", "pr-quiz", "test my
-  understanding", "do I understand this change", "3 truths 1 lie", "make
-  pr-quiz hard", "turn the quiz off for this repo", or is about to approve a PR
-  or mark one ready.
+  Check that you understand a pull request before you approve it or mark it
+  ready, with a "3 truths and 1 lie" quiz built from the diff, PR body, linked
+  ticket and review threads. Each round covers one change; each statement
+  points to the code to read, and the reveal teaches why each is true or false.
+  Never posted. Use for "quiz me on this PR", "test my understanding", "3
+  truths 1 lie", "pr-quiz", or when the user is about to approve a PR. Also
+  sets the per-repo quiz gate (off / soft / hard).
 argument-hint: "[PR number|URL|ticket key] [quick|deep|review]"
 ---
 

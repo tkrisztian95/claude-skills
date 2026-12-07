@@ -1,6 +1,11 @@
 ---
 name: jira
-description: "Use when the user wants to create, edit, comment on, transition, link, search, or view Jira tickets/issues/stories/bugs, or starts work on a Jira ticket (moves it to In Progress automatically). Examples: \"Create a Jira bug for X\", \"File a task in PROJ\", \"Open a story\", \"Update ticket PROJ-540\", \"Move PROJ-12 to Done\", \"Find open bugs in PROJ\"."
+description: >-
+  Create, edit, comment on, transition, link, search or view Jira tickets (keys
+  like PROJ-123 on a Jira site), and move a ticket to In Progress when work on
+  it starts. Use for "create a Jira bug for X", "file a task in PROJ", "update
+  PROJ-540", "move PROJ-12 to Done", "find open bugs in PROJ". For Linear
+  issues, use `linear`.
 ---
 
 # JIRA Integration
