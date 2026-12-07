@@ -1,0 +1,12 @@
+# Ruff config for the `ruff` job in .github/workflows/validate.yml.
+# The rule set is pinned so a ruff upgrade or a personal global ruff config
+# cannot change what CI checks.
+
+# Hook scripts run on installers' machines, where python3 may be as old as 3.9
+# (macOS system Python). Keep fixes and suggestions 3.9-compatible.
+target-version = "py39"
+
+[lint]
+# Ruff's classic defaults: syntax errors, pyflakes (unused imports and names,
+# undefined names), plus import sorting.
+select = ["E4", "E7", "E9", "F", "I"]
