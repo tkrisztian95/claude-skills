@@ -173,8 +173,7 @@ def overridden(cg, transcript, family):
             return True
         if not c or not cg.AFFIRM_RE.search(told) or cg.DENY_RE.search(u):
             continue
-        questions = [q for q in re.split(r"(?<=[.!?:\n])\s+", c) if re.search(r"\?[\s*_`)\]]*$", q)]
-        if any(cg.names_action(q, family) and OVERRIDE_RE.search(q) for q in questions):
+        if any(cg.names_action(q, family) and OVERRIDE_RE.search(q) for q in cg.questions_in(c)):
             return True
     return False
 

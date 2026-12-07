@@ -245,6 +245,12 @@ class GateTest(unittest.TestCase):
         self.e.talk(said("CI is pending. Mark PR 12 ready anyway?"), human("no, wait"))
         self.assertBlocked(self.run_gate(bash("gh pr ready 12 -R o/r")))
 
+    def test_yes_to_an_anyway_question_with_a_colon_in_a_quoted_title_allows(self):
+        # The colon in "feat(x): y" must not split the question away from its verb.
+        self.blocked_setup()
+        self.e.talk(said('CI is pending. Mark PR 12 ready anyway, "feat(gate): watch the PR"?'), human("yes"))
+        self.assertAllowed(self.run_gate(bash("gh pr ready 12 -R o/r")))
+
     # --- MCP ------------------------------------------------------------------------------
 
     def test_mcp_ready_and_approve_are_gated(self):

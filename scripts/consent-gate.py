@@ -179,13 +179,32 @@ AFFIRM_RE = re.compile(
 DENY_RE = re.compile(r"\b(?:no|nope|not|don'?t|do\s+not|never|wait|hold|stop|later|instead)\b", re.I)
 
 
+# A quoted span on one line: "…", `…` or “…”. A title such as "feat(x): y" sits
+# in one, and its colon or period must not end the sentence around it.
+QUOTED_SPAN_RE = re.compile(r'"[^"\n]*"|`[^`\n]*`|“[^”\n]*”')
+
+
+def questions_in(text):
+    """The sentences of text that end in a question mark. Sentences end at . ! ? : or a newline
+    followed by whitespace, but not inside a quoted span."""
+    spans = []
+
+    def hide(m):
+        spans.append(m.group(0))
+        return f"\x00{len(spans) - 1}\x00"
+
+    masked = QUOTED_SPAN_RE.sub(hide, text)
+    sentences = [re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], s)
+                 for s in re.split(r"(?<=[.!?:\n])\s+", masked)]
+    return [s for s in sentences if re.search(r"\?[\s*_`)\]]*$", s)]
+
+
 def answers_question(user_text, claude_text, family, deny_text=None):
     """User said yes to a question of Claude's that named the action. deny_text (default user_text) is the
     text checked for a no-word: the whole message, when user_text is only its imperative part."""
     if not claude_text or not AFFIRM_RE.search(user_text) or DENY_RE.search(deny_text or user_text):
         return False
-    questions = [q for q in re.split(r"(?<=[.!?:\n])\s+", claude_text) if re.search(r"\?[\s*_`)\]]*$", q)]
-    return any(names_action(q, family) for q in questions)
+    return any(names_action(q, family) for q in questions_in(claude_text))
 
 
 # A quoted reply Claude offered: "post all" or 'post all'. An apostrophe inside a
