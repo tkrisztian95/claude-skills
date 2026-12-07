@@ -133,7 +133,7 @@ def load_config():
     try:
         data = read_json(path, {})
     except json.JSONDecodeError as e:
-        raise FocusError(f"cannot parse {path}: {e}")
+        raise FocusError(f"cannot parse {path}: {e}") from e
     cfg.update({k: v for k, v in data.items() if k in DEFAULT_CONFIG})
     if cfg["hints"] not in HINT_LEVELS:
         cfg["hints"] = "all"
@@ -209,7 +209,7 @@ class Registry:
         try:
             data = read_json(self.path, {"version": 1, "topics": {}})
         except json.JSONDecodeError as e:
-            raise FocusError(f"cannot parse {self.path}: {e}")
+            raise FocusError(f"cannot parse {self.path}: {e}") from e
         data.setdefault("topics", {})
         return data
 
@@ -296,7 +296,7 @@ class Items:
         try:
             d = read_json(self.path, {})
         except json.JSONDecodeError as e:
-            raise FocusError(f"cannot parse {self.path}: {e}")
+            raise FocusError(f"cannot parse {self.path}: {e}") from e
         d.setdefault("next", 1)
         d.setdefault("items", {})
         d.setdefault("seen", [])
@@ -366,7 +366,7 @@ def apply_markers(reg, t, slug, sid, repo, branch, texts):
     added = 0
     with Items(reg, slug).edit() as d:
         for uuid, word, under, value in found:
-            key = hashlib.sha1(f"{uuid}|{word}|{under}|{value}".encode("utf-8")).hexdigest()[:16]
+            key = hashlib.sha1(f"{uuid}|{word}|{under}|{value}".encode()).hexdigest()[:16]
             if key in d["seen"]:
                 continue
             d["seen"] = (d["seen"] + [key])[-500:]

@@ -79,12 +79,12 @@ def remaining():
 def run(argv, cwd, what):
     try:
         proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=min(remaining(), 8.0))
-    except FileNotFoundError:
-        raise FailOpen(f"{what}: {argv[0]} not found")
-    except subprocess.TimeoutExpired:
-        raise FailOpen(f"{what} timed out")
+    except FileNotFoundError as exc:
+        raise FailOpen(f"{what}: {argv[0]} not found") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise FailOpen(f"{what} timed out") from exc
     except OSError as exc:
-        raise FailOpen(f"{what} failed ({exc.__class__.__name__})")
+        raise FailOpen(f"{what} failed ({exc.__class__.__name__})") from exc
     if proc.returncode != 0:
         detail = ""
         try:  # pr_quiz.py prints {"error": ..., "message": ...} on stdout
@@ -100,8 +100,8 @@ def run_json(argv, cwd, what):
     out = run(argv, cwd, what)
     try:
         data = json.loads(out)
-    except ValueError:
-        raise FailOpen(f"{what} printed unparsable JSON")
+    except ValueError as exc:
+        raise FailOpen(f"{what} printed unparsable JSON") from exc
     if not isinstance(data, dict):
         raise FailOpen(f"{what} printed unexpected JSON")
     return data
@@ -120,7 +120,7 @@ def load_shell_parser():
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     except Exception as exc:  # noqa: BLE001
-        raise FailOpen(f"cannot load the command parser at {path} ({exc.__class__.__name__})")
+        raise FailOpen(f"cannot load the command parser at {path} ({exc.__class__.__name__})") from exc
     return mod
 
 
@@ -227,13 +227,13 @@ def bash_targets(command, cwd):
     if not re.search(r"\bgh\b", command):
         return []  # nothing to parse; keep the common case fast
     parser = load_shell_parser()
-    setattr(parser, "CWD", cwd)  # referenced_files() reads -F @file / --input paths relative to it
+    parser.CWD = cwd  # referenced_files() reads -F @file / --input paths relative to it
     found = []
     for argv in parser.simple_commands(command):
         prog, args = argv[0], argv[1:]
         if prog == "cd" and args:
             cwd = os.path.normpath(os.path.join(cwd, os.path.expanduser(args[0])))
-            setattr(parser, "CWD", cwd)
+            parser.CWD = cwd
             continue
         if prog != "gh" or not args:
             continue
@@ -320,8 +320,8 @@ def resolve(t):
         node = node.get("pullRequest") or node
         try:
             t.repo, t.pr = node["repository"]["nameWithOwner"], int(node["number"])
-        except (KeyError, TypeError, ValueError):
-            raise FailOpen(f"cannot resolve pull request id {t.node_id}")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise FailOpen(f"cannot resolve pull request id {t.node_id}") from exc
         return
     if t.repo_from_cwd:
         t.repo = run(["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], t.cwd,
@@ -446,8 +446,8 @@ def main():
     try:
         try:
             payload = json.load(sys.stdin)
-        except ValueError:
-            raise FailOpen("hook input is not JSON")
+        except ValueError as exc:
+            raise FailOpen("hook input is not JSON") from exc
         if not isinstance(payload, dict):
             raise FailOpen("hook input is not a JSON object")
         cwd = payload.get("cwd") or os.getcwd()

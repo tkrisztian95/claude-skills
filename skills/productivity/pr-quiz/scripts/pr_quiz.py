@@ -150,7 +150,7 @@ def read_json_file(path):
         with open(path) as fh:
             data = json.load(fh)
     except (OSError, ValueError) as e:
-        raise Fail("bad_config", f"cannot read {path}: {e}", path=path)
+        raise Fail("bad_config", f"cannot read {path}: {e}", path=path) from e
     if not isinstance(data, dict):
         raise Fail("bad_config", f"{path}: top level must be a JSON object", path=path)
     return data
@@ -263,18 +263,18 @@ def pr_facts(repo, pr):
     cmd = ["gh", "pr", "view", str(pr), "--repo", repo, "--json", GH_FIELDS]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    except FileNotFoundError:
-        raise Fail("gh_missing", "the GitHub CLI `gh` is not on PATH; install it and run `gh auth login`")
-    except subprocess.TimeoutExpired:
-        raise Fail("gh_failed", f"`{' '.join(cmd)}` timed out after 60 s")
+    except FileNotFoundError as exc:
+        raise Fail("gh_missing", "the GitHub CLI `gh` is not on PATH; install it and run `gh auth login`") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise Fail("gh_failed", f"`{' '.join(cmd)}` timed out after 60 s") from exc
     if p.returncode != 0:
         msg = (p.stderr or p.stdout).strip().splitlines()
         raise Fail("gh_failed", f"`gh pr view {pr} --repo {repo}` failed: {msg[-1] if msg else 'no output'}",
                    exit_code=p.returncode)
     try:
         d = json.loads(p.stdout)
-    except ValueError:
-        raise Fail("gh_failed", "`gh pr view` did not return JSON")
+    except ValueError as exc:
+        raise Fail("gh_failed", "`gh pr view` did not return JSON") from exc
     files = [f.get("path") for f in d.get("files") or [] if isinstance(f, dict) and f.get("path")]
     return {
         "additions": int(d.get("additions") or 0),
@@ -534,10 +534,10 @@ def read_draft(path):
     try:
         with open(path) as fh:
             draft = json.load(fh)
-    except FileNotFoundError:
-        raise Fail("no_draft", f"no draft at {path}")
+    except FileNotFoundError as exc:
+        raise Fail("no_draft", f"no draft at {path}") from exc
     except json.JSONDecodeError as e:
-        raise Fail("bad_draft", f"{path} is not valid JSON: {e}")
+        raise Fail("bad_draft", f"{path} is not valid JSON: {e}") from e
     slots = draft.get("slots") if isinstance(draft, dict) else None
     if not isinstance(slots, list) or len(slots) != 4:
         raise Fail("bad_draft", "the draft needs \"slots\": a list of exactly 4, in label order A-D")
@@ -575,8 +575,8 @@ def read_key(paths):
     try:
         with open(paths["key"]) as fh:
             return json.load(fh)
-    except FileNotFoundError:
-        raise Fail("not_sealed", f"no sealed round at {paths['key']}; run seal first")
+    except FileNotFoundError as exc:
+        raise Fail("not_sealed", f"no sealed round at {paths['key']}; run seal first") from exc
 
 
 def cmd_seal(a):
@@ -607,8 +607,8 @@ def cmd_check(a):
     try:
         with open(paths["verdict"]) as fh:
             lines = fh.read().splitlines()
-    except FileNotFoundError:
-        raise Fail("no_verdict", f"no verdict at {paths['verdict']}; the verifier writes it there")
+    except FileNotFoundError as exc:
+        raise Fail("no_verdict", f"no verdict at {paths['verdict']}; the verifier writes it there") from exc
     verdicts = {}
     for line in lines:
         m = VERDICT_LINE.match(line)

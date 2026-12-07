@@ -76,7 +76,7 @@ def load(name, filename):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     except Exception as exc:  # noqa: BLE001
-        raise FailOpen(f"cannot load {path} ({exc.__class__.__name__})")
+        raise FailOpen(f"cannot load {path} ({exc.__class__.__name__})") from exc
     return mod
 
 
@@ -116,19 +116,19 @@ def checks(quiz, t):
     argv = ["gh", "pr", "checks", str(t.pr), "-R", t.repo, "--json", "name,state,bucket,link"]
     try:
         proc = subprocess.run(argv, cwd=t.cwd, capture_output=True, text=True, timeout=min(quiz.remaining(), 8.0))
-    except FileNotFoundError:
-        raise FailOpen("gh pr checks: gh not found")
-    except subprocess.TimeoutExpired:
-        raise FailOpen("gh pr checks timed out")
+    except FileNotFoundError as exc:
+        raise FailOpen("gh pr checks: gh not found") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise FailOpen("gh pr checks timed out") from exc
     except OSError as exc:
-        raise FailOpen(f"gh pr checks failed ({exc.__class__.__name__})")
+        raise FailOpen(f"gh pr checks failed ({exc.__class__.__name__})") from exc
     try:
         data = json.loads(proc.stdout)
-    except ValueError:
+    except ValueError as exc:
         if re.search(r"no checks reported", proc.stderr + proc.stdout, re.I):
             return [], []
         lines = (proc.stderr or proc.stdout).strip().splitlines()
-        raise FailOpen(f"gh pr checks failed (exit {proc.returncode}{': ' + lines[0][:160] if lines else ''})")
+        raise FailOpen(f"gh pr checks failed (exit {proc.returncode}{': ' + lines[0][:160] if lines else ''})") from exc
     if not isinstance(data, list):
         raise FailOpen("gh pr checks printed unexpected JSON")
     failing, pending = [], []
@@ -209,8 +209,8 @@ def main():
     try:
         try:
             payload = json.load(sys.stdin)
-        except ValueError:
-            raise FailOpen("hook input is not JSON")
+        except ValueError as exc:
+            raise FailOpen("hook input is not JSON") from exc
         if not isinstance(payload, dict):
             raise FailOpen("hook input is not a JSON object")
         cwd = payload.get("cwd") or os.getcwd()
@@ -252,7 +252,7 @@ def main():
                     continue
                 blocks.append(report(t, boxes, failing, pending, notes))
         except quiz.FailOpen as exc:
-            raise FailOpen(str(exc))
+            raise FailOpen(str(exc)) from exc
     except FailOpen as exc:
         sys.stderr.write(f"ready gate: {exc}, gate is OFF for this call\n")
         return 1
