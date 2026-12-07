@@ -68,10 +68,31 @@ it merges; `wrap` catches the ones that were never closed out.
   good". Merge only on a clear instruction to merge this PR now, such as "merge
   it". This holds in auto/bypass permission modes and in background jobs too.
 <!-- /shared:never-merge -->
+<!-- shared:footer-text -->
+- **Footer text.** The attribution footer is the user's Claude Code
+  `attribution.pr` setting, used word for word. If the session already shows
+  Claude Code's attribution guidance for pull requests, follow it: Claude Code
+  has read every settings file for it. Otherwise take the value from the first
+  of these files that sets it, from the repo root:
+  `.claude/settings.local.json`, `.claude/settings.json`,
+  `~/.claude/settings.json`.
+
+  ```bash
+  for f in .claude/settings.local.json .claude/settings.json ~/.claude/settings.json; do
+    [ -f "$f" ] && v=$(jq -c '.attribution.pr // null' "$f" 2>/dev/null) &&
+      [ "$v" != null ] && { echo "$v"; break; }
+  done
+  ```
+
+  If no file sets it, use the default
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+  An empty string (`""`) turns the footer off. Then add no footer to PR
+  bodies, comments or replies.
+<!-- /shared:footer-text -->
 <!-- shared:attribution -->
 - **Attribution.** Every comment posted under the user's account says it was
-  written by Claude Code: end it with the footer
-  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never add
+  written by Claude Code: end it with the footer from **Footer text**. When
+  the footer is off, add none. Never add
   the user's own @-handle — the comment is already posted under their account.
   **Footer exception:** a reply that only confirms a fix to review feedback
   ("Fixed in commit `<sha>` …") omits the footer — the SHA and reply context
