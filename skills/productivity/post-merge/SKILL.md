@@ -1,21 +1,13 @@
 ---
 name: post-merge
 description: >-
-  Close out one pull request after it merged: confirm GitHub reports it merged,
-  then delete the remote head branch if GitHub did not, delete the local
-  branch, remove its worktree only when it holds no uncommitted work, prune
-  and fast-forward the base, suggest `/plugin marketplace update <name>` when
-  the repo is a Claude Code plugin marketplace you installed, move the linked
-  ticket to Done when the tracker did not, and track every unticked post-merge
-  test-plan item that links no ticket. A read-only scanner detects each step's
-  state first, so nothing is assumed. Local, safe steps run on a plain
-  "merged"; every outward step (remote branch, ticket, issue) waits for your
-  yes, and a "what now?" question only gets the list. Never merges and never
-  force-pushes. Use when the user says "merged", "it's merged", "PR is merged",
-  "PR is merged, clean up", "merged, clean up", "post-merge", "merged, what
-  now?", "delete the remote branch", "update installed plugin and cleanup",
-  "move the ticket to Done" after a merge, or pastes a merged PR link. For the
-  end-of-day sweep across all PRs and branches, use `wrap`.
+  Close out one pull request after it merged: delete the remote and local
+  branch, remove a clean worktree, fast-forward the base, suggest a plugin
+  update, move the ticket to Done, and track unticked post-merge checks. A
+  read-only scanner checks each step first; outward steps wait for your yes.
+  Never merges or force-pushes. Use when the user says "merged", "PR is
+  merged, clean up", "post-merge", "merged, what now?", or pastes a merged PR
+  link. For the end-of-day sweep of all PRs, use `wrap`.
 argument-hint: "[PR number | URL]"
 allowed-tools:
   - Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/post_merge_scan.py *)
