@@ -257,7 +257,9 @@ explainer.
 > says yes to a question of Claude's that named it, or is a reply Claude quoted
 > and defined as naming it ("post all" after `"post all" also resolves`). A bare
 > "ok" or "do it" is not
-> enough. Local work, `git push` and `gh pr edit` are never gated. It is off
+> enough, and neither is a question ("can we close the issue?"). A bulk ticket
+> status change ("move tickets to done") with no ticket id or named project is
+> held until Claude confirms which tickets. Local work, `git push` and `gh pr edit` are never gated. It is off
 > unless `TKRISZTIAN95_CONSENT_GATE=1`.
 
 1. **Detect the current state.** Look, don't assume:
