@@ -16,12 +16,7 @@ HAS_BACKEND = any(shutil.which(n) for n in ("magick", "convert", "osascript"))
 
 
 def _chunk(kind: bytes, body: bytes) -> bytes:
-    return (
-        struct.pack(">I", len(body))
-        + kind
-        + body
-        + struct.pack(">I", zlib.crc32(kind + body))
-    )
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
 
 def write_quadrants(path: Path, width: int, height: int) -> None:
@@ -31,9 +26,7 @@ def write_quadrants(path: Path, width: int, height: int) -> None:
         row = bytearray([0])
         for x in range(width):
             top, left = y < height // 2, x < width // 2
-            row += bytes(
-                RED if top and left else GREEN if top else BLUE if left else WHITE
-            )
+            row += bytes(RED if top and left else GREEN if top else BLUE if left else WHITE)
         rows.append(bytes(row))
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     path.write_bytes(
@@ -116,9 +109,7 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(cmd[4:], ["a.jpg", "b.png", "10", "20", "30", "40", "png"])
 
     def test_magick_geometry(self):
-        cmd = crop.crop_command(
-            ["magick", "magick"], Path("a.png"), Path("b.png"), (10, 20, 30, 40)
-        )
+        cmd = crop.crop_command(["magick", "magick"], Path("a.png"), Path("b.png"), (10, 20, 30, 40))
         self.assertIn("30x40+10+20", cmd)
 
 

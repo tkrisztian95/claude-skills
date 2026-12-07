@@ -48,16 +48,15 @@ class Pure(unittest.TestCase):
         self.assertEqual(pms.untracked_test_items(None), [])
 
     def test_escaped_hash_is_not_a_link(self):
-        self.assertEqual(pms.untracked_test_items("## Test plan\n- [ ] option \\#2 works\n"),
-                         ["option \\#2 works"])
+        self.assertEqual(pms.untracked_test_items("## Test plan\n- [ ] option \\#2 works\n"), ["option \\#2 works"])
 
     def test_ticket_keys_skip_standards(self):
-        self.assertEqual(pms.ticket_keys("ABC-12 fix", "feat/abc-12", "UTF-8 and ABC-12, XY-3"),
-                         ["ABC-12", "XY-3"])
+        self.assertEqual(pms.ticket_keys("ABC-12 fix", "feat/abc-12", "UTF-8 and ABC-12, XY-3"), ["ABC-12", "XY-3"])
 
     def test_parse_worktrees(self):
-        trees = pms.parse_worktrees("worktree /a\nHEAD 1\nbranch refs/heads/main\n\n"
-                                    "worktree /b\nHEAD 2\nbranch refs/heads/feat/x\nlocked\n")
+        trees = pms.parse_worktrees(
+            "worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /b\nHEAD 2\nbranch refs/heads/feat/x\nlocked\n"
+        )
         self.assertEqual([(t["path"], t["branch"]) for t in trees], [("/a", "main"), ("/b", "feat/x")])
         self.assertTrue(trees[1]["locked"])
 
@@ -84,25 +83,39 @@ class Plugin(unittest.TestCase):
         self.assertIsNone(res["update_command"])
 
     def test_marketplace_not_added_gives_no_update_command(self):
-        self.write(os.path.join(self.root, ".claude-plugin", "marketplace.json"),
-                   {"name": "acme", "plugins": [{"name": "acme-skills", "source": "./"}]})
+        self.write(
+            os.path.join(self.root, ".claude-plugin", "marketplace.json"),
+            {"name": "acme", "plugins": [{"name": "acme-skills", "source": "./"}]},
+        )
         res = pms.plugin_state(self.root, self.cfg)
         self.assertEqual((res["is_plugin"], res["marketplace"], res["plugins"]), (True, "acme", ["acme-skills"]))
         self.assertFalse(res["marketplace_added"])
         self.assertIsNone(res["update_command"])
 
     def test_installed_marketplace_gives_the_update_command(self):
-        self.write(os.path.join(self.root, ".claude-plugin", "marketplace.json"),
-                   {"name": "acme", "plugins": [{"name": "acme-skills", "source": "./"}]})
-        self.write(os.path.join(self.root, ".claude-plugin", "plugin.json"), {"name": "acme-skills", "version": "1.2.0"})
+        self.write(
+            os.path.join(self.root, ".claude-plugin", "marketplace.json"),
+            {"name": "acme", "plugins": [{"name": "acme-skills", "source": "./"}]},
+        )
+        self.write(
+            os.path.join(self.root, ".claude-plugin", "plugin.json"), {"name": "acme-skills", "version": "1.2.0"}
+        )
         self.write(os.path.join(self.cfg, "plugins", "known_marketplaces.json"), {"acme": {}, "other": {}})
-        self.write(os.path.join(self.cfg, "plugins", "installed_plugins.json"),
-                   {"version": 2, "plugins": {"acme-skills@acme": [{"scope": "user", "version": "1.1.0"}],
-                                              "x@other": [{"scope": "user"}]}})
+        self.write(
+            os.path.join(self.cfg, "plugins", "installed_plugins.json"),
+            {
+                "version": 2,
+                "plugins": {
+                    "acme-skills@acme": [{"scope": "user", "version": "1.1.0"}],
+                    "x@other": [{"scope": "user"}],
+                },
+            },
+        )
         res = pms.plugin_state(self.root, self.cfg)
         self.assertTrue(res["marketplace_added"])
-        self.assertEqual(res["installed"], [{"plugin": "acme-skills", "scope": "user", "version": "1.1.0",
-                                             "project": None}])
+        self.assertEqual(
+            res["installed"], [{"plugin": "acme-skills", "scope": "user", "version": "1.1.0", "project": None}]
+        )
         self.assertEqual((res["version"], res["update_command"]), ("1.2.0", "/plugin marketplace update acme"))
 
 
@@ -147,19 +160,36 @@ class Cli(unittest.TestCase):
 
     def set_pr(self, state="MERGED", head_oid=None):
         with open(self.gh_json, "w") as fh:
-            json.dump({"number": 5, "url": "https://github.com/o/r/pull/5", "title": "feat: X for ABC-9",
-                       "state": state, "mergedAt": "2026-12-01T10:00:00Z" if state == "MERGED" else None,
-                       "headRefName": "feat/x", "headRefOid": head_oid or self.head_oid, "baseRefName": "main",
-                       "author": {"login": "me"}, "body": BODY,
-                       "closingIssuesReferences": [{"number": 3, "url": "https://github.com/o/r/issues/3",
-                                                    "repository": {"nameWithOwner": "o/r"}}]}, fh)
+            json.dump(
+                {
+                    "number": 5,
+                    "url": "https://github.com/o/r/pull/5",
+                    "title": "feat: X for ABC-9",
+                    "state": state,
+                    "mergedAt": "2026-12-01T10:00:00Z" if state == "MERGED" else None,
+                    "headRefName": "feat/x",
+                    "headRefOid": head_oid or self.head_oid,
+                    "baseRefName": "main",
+                    "author": {"login": "me"},
+                    "body": BODY,
+                    "closingIssuesReferences": [
+                        {"number": 3, "url": "https://github.com/o/r/issues/3", "repository": {"nameWithOwner": "o/r"}}
+                    ],
+                },
+                fh,
+            )
 
     def scan(self, cwd=None, **env):
-        e = {"HOME": self.home, "PATH": self.bin + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"),
-             "FAKE_GH_JSON": self.gh_json, "CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude")}
+        e = {
+            "HOME": self.home,
+            "PATH": self.bin + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"),
+            "FAKE_GH_JSON": self.gh_json,
+            "CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude"),
+        }
         e.update(env)
-        p = subprocess.run([sys.executable, SCRIPT, "scan", "--pr", "5"], cwd=cwd or self.clone,
-                           capture_output=True, text=True, env=e)
+        p = subprocess.run(
+            [sys.executable, SCRIPT, "scan", "--pr", "5"], cwd=cwd or self.clone, capture_output=True, text=True, env=e
+        )
         return p.returncode, json.loads(p.stdout)
 
     def test_merged_pr_with_clean_worktree_is_safe_to_clean_up(self):

@@ -78,9 +78,7 @@ def find_record(thread_id):
     root = ledger_dir()
     # Thread ids are base64url, so "-" and "_" are id characters: \b would miss an id
     # ending in "-" and would match an id that is a prefix of a longer one.
-    heading_re = re.compile(
-        r"^##\s+(?:.*?[^A-Za-z0-9_-])?" + re.escape(thread_id) + r"(?![A-Za-z0-9_-]).*$", re.M
-    )
+    heading_re = re.compile(r"^##\s+(?:.*?[^A-Za-z0-9_-])?" + re.escape(thread_id) + r"(?![A-Za-z0-9_-]).*$", re.M)
     for dirpath, _dirs, files in os.walk(root):
         for name in sorted(files):
             if not name.endswith(".md"):
@@ -94,7 +92,7 @@ def find_record(thread_id):
             m = heading_re.search(text)
             if not m:
                 continue
-            rest = text[m.end():]
+            rest = text[m.end() :]
             nxt = re.search(r"^##\s", rest, re.M)
             return path, rest[: nxt.start()] if nxt else rest
     return None, None

@@ -2,6 +2,7 @@
 
 Run: python3 -m unittest discover -s skills/engineering/init-agents/scripts -v
 """
+
 import json
 import os
 import pathlib
@@ -25,10 +26,18 @@ def h2(text):
 
 class Base(unittest.TestCase):
     def test_base_headings_in_order(self):
-        self.assertEqual(h2(read("AGENTS.base.md")), [
-            "Orient before acting", "Plan before changes", "Commit style",
-            "Branches & identity", "PR & review etiquette", "Release",
-            "When the workflow fails"])
+        self.assertEqual(
+            h2(read("AGENTS.base.md")),
+            [
+                "Orient before acting",
+                "Plan before changes",
+                "Commit style",
+                "Branches & identity",
+                "PR & review etiquette",
+                "Release",
+                "When the workflow fails",
+            ],
+        )
 
     def test_base_has_no_openspec_or_issue_step(self):
         base = read("AGENTS.base.md").lower()
@@ -43,9 +52,14 @@ class Base(unittest.TestCase):
 
     def test_base_is_complete_without_modules(self):
         base = read("AGENTS.base.md")
-        for phrase in ["approves", "what changes, where, in what order",
-                       "how a failure would be noticed", "draft",
-                       "one per logical step", "docs/charter.md"]:
+        for phrase in [
+            "approves",
+            "what changes, where, in what order",
+            "how a failure would be noticed",
+            "draft",
+            "one per logical step",
+            "docs/charter.md",
+        ]:
             self.assertIn(phrase, base)
 
 
@@ -53,8 +67,7 @@ class Moved(unittest.TestCase):
     def test_openspec_module(self):
         m = read("modules/openspec-workflow.md")
         self.assertEqual(h2(m)[0], "OpenSpec workflow")
-        for phrase in ["/opsx:propose", "/opsx:apply", "/opsx:archive",
-                       "openspec validate", "is that plan"]:
+        for phrase in ["/opsx:propose", "/opsx:apply", "/opsx:archive", "openspec validate", "is that plan"]:
             self.assertIn(phrase, m)
 
     def test_issue_first_module(self):
@@ -66,20 +79,27 @@ class Moved(unittest.TestCase):
 
 class Adr(unittest.TestCase):
     def test_module_headings(self):
-        self.assertEqual(h2(read("modules/adr-workflow.md"))[:2],
-                         ["Which workflow?", "ADR workflow"])
+        self.assertEqual(h2(read("modules/adr-workflow.md"))[:2], ["Which workflow?", "ADR workflow"])
 
     def test_module_rules(self):
         m = read("modules/adr-workflow.md")
-        for phrase in ["never self-accept", "Open questions", "docs/adr-NNNN-",
-                       "docs(adr): propose ADR-NNNN", "status line",
-                       "docs/diagrams/", "docs/charter.md", "approved plan"]:
+        for phrase in [
+            "never self-accept",
+            "Open questions",
+            "docs/adr-NNNN-",
+            "docs(adr): propose ADR-NNNN",
+            "status line",
+            "docs/diagrams/",
+            "docs/charter.md",
+            "approved plan",
+        ]:
             self.assertIn(phrase, m)
 
     def test_template_sections(self):
-        self.assertEqual(h2(read("adr/template.md")), [
-            "Context", "Decision", "Open questions",
-            "Alternatives considered", "Consequences"])
+        self.assertEqual(
+            h2(read("adr/template.md")),
+            ["Context", "Decision", "Open questions", "Alternatives considered", "Consequences"],
+        )
 
     def test_adr_0001_is_accepted(self):
         a = read("adr/0001-record-architecture-decisions.md")
@@ -102,14 +122,24 @@ class AiUsage(unittest.TestCase):
             self.assertIn(phrase, m)
 
     def test_template_has_decisions_table(self):
-        self.assertIn("| Topic | AI proposed | What I decided | Where |",
-                      read("ai-usage.md"))
+        self.assertIn("| Topic | AI proposed | What I decided | Where |", read("ai-usage.md"))
 
 
 SKILL = ASSETS.parent / "SKILL.md"
-ORDER = ["adr-workflow", "openspec-workflow", "issue-first", "review-skills",
-         "gitnexus", "data-structure-sync", "playwright-visual", "ui-ux-pro-max",
-         "ui-accessible-components", "ideas-inbox", "ai-usage-record", "path-rules"]
+ORDER = [
+    "adr-workflow",
+    "openspec-workflow",
+    "issue-first",
+    "review-skills",
+    "gitnexus",
+    "data-structure-sync",
+    "playwright-visual",
+    "ui-ux-pro-max",
+    "ui-accessible-components",
+    "ideas-inbox",
+    "ai-usage-record",
+    "path-rules",
+]
 
 
 class Skill(unittest.TestCase):
@@ -132,8 +162,7 @@ class Skill(unittest.TestCase):
 
     def test_file_creation_and_refresh_rules(self):
         text = SKILL.read_text(encoding="utf-8")
-        for phrase in ["never overwrite", "docs/adrs/", "docs/ai-usage.md",
-                       "<!-- PROCESS-LEVEL -->", "Process level"]:
+        for phrase in ["never overwrite", "docs/adrs/", "docs/ai-usage.md", "<!-- PROCESS-LEVEL -->", "Process level"]:
             self.assertIn(phrase, text)
 
 
@@ -142,8 +171,7 @@ class DryRunFindings(unittest.TestCase):
 
     def test_refresh_has_an_algorithm(self):
         text = " ".join(SKILL.read_text(encoding="utf-8").split())
-        for phrase in ["template-owned", "OpenSpec lifecycle",
-                       "carried over verbatim"]:
+        for phrase in ["template-owned", "OpenSpec lifecycle", "carried over verbatim"]:
             self.assertIn(phrase, text)
 
     def test_refresh_reuses_the_repo_slug(self):
@@ -153,8 +181,7 @@ class DryRunFindings(unittest.TestCase):
 
     def test_owner_repo_replaced_after_modules(self):
         text = SKILL.read_text(encoding="utf-8")
-        self.assertLess(text.index("Replace the `<!-- MODULES -->` marker"),
-                        text.index("Replace `{{OWNER_REPO}}`"))
+        self.assertLess(text.index("Replace the `<!-- MODULES -->` marker"), text.index("Replace `{{OWNER_REPO}}`"))
 
     def test_openspec_keeps_release_check_at_archive(self):
         self.assertIn("After archiving, assess", read("modules/openspec-workflow.md"))
@@ -176,6 +203,7 @@ class FinalReview(unittest.TestCase):
     def _repo(self, tmp):
         def git(*a):
             subprocess.run(["git", *a], cwd=tmp, check=True, capture_output=True)
+
         git("init", "-q")
         git("config", "user.email", "t@example.com")
         git("config", "user.name", "T")
@@ -207,13 +235,17 @@ class FinalReview(unittest.TestCase):
     def test_log_move_hook_leaves_tracked_and_dated_files(self):
         m = read("modules/ai-usage-record.md")
         block = re.search(r"```json\n(.+?)```", m, flags=re.S).group(1)
-        block = "\n".join(line[2:] if line.startswith("  ") else line
-                          for line in block.splitlines())
+        block = "\n".join(line[2:] if line.startswith("  ") else line for line in block.splitlines())
         cmd = json.loads(block)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         with tempfile.TemporaryDirectory() as tmp:
             root = self._repo(tmp)
-            subprocess.run(["bash", "-c", cmd], cwd="/", check=True, capture_output=True,
-                           env={**os.environ, "CLAUDE_PROJECT_DIR": tmp})
+            subprocess.run(
+                ["bash", "-c", cmd],
+                cwd="/",
+                check=True,
+                capture_output=True,
+                env={**os.environ, "CLAUDE_PROJECT_DIR": tmp},
+            )
             self._check(root)
 
     def test_adr_proposal_is_the_plan(self):
@@ -222,8 +254,7 @@ class FinalReview(unittest.TestCase):
 
     def test_existing_adr_setup_is_followed_not_replaced(self):
         skill = " ".join(SKILL.read_text(encoding="utf-8").split())
-        for phrase in ["`doc/adr`", "`docs/adr`", "`docs/decisions`",
-                       "create none of the ADR files"]:
+        for phrase in ["`doc/adr`", "`docs/adr`", "`docs/decisions`", "create none of the ADR files"]:
             self.assertIn(phrase, skill)
         m = " ".join(read("modules/adr-workflow.md").split())
         self.assertIn("follow the existing folder, template, numbering and index", m)
@@ -233,11 +264,16 @@ class PathRules(unittest.TestCase):
     def test_module(self):
         m = " ".join(read("modules/path-rules.md").split())
         self.assertEqual(h2(read("modules/path-rules.md")), ["Path rules"])
-        for phrase in [".claude/rules/<area>.md", "`paths:`", "about 150 lines",
-                       "multi-step procedures", "nested `AGENTS.md`",
-                       "Never edit a nested file by hand",
-                       "python3 scripts/render-agent-rules.py --write",
-                       "python3 scripts/render-agent-rules.py`"]:
+        for phrase in [
+            ".claude/rules/<area>.md",
+            "`paths:`",
+            "about 150 lines",
+            "multi-step procedures",
+            "nested `AGENTS.md`",
+            "Never edit a nested file by hand",
+            "python3 scripts/render-agent-rules.py --write",
+            "python3 scripts/render-agent-rules.py`",
+        ]:
             self.assertIn(phrase, m)
 
     def test_assets_exist_and_map_is_empty(self):
@@ -254,35 +290,51 @@ class PathRules(unittest.TestCase):
         text = read("path-rules/README.md")
         self.assertTrue(text.startswith("---\n"), "README must start with frontmatter")
         fm = text.split("---\n")[1]
-        self.assertEqual(re.findall(r"^paths:\n((?:  - .*\n)+)", fm, flags=re.M),
-                         ['  - ".claude/rules/**"\n'])
+        self.assertEqual(re.findall(r"^paths:\n((?:  - .*\n)+)", fm, flags=re.M), ['  - ".claude/rules/**"\n'])
 
     def test_skill_creates_files_and_detects_module(self):
         text = " ".join(SKILL.read_text(encoding="utf-8").split())
-        for phrase in ["`.claude/rules/README.md`", "`scripts/render-agent-rules.py`",
-                       "`.claude/rules/rules-map.json`", "`assets/path-rules/",
-                       "A `.claude/rules/` directory, or two or more nested"]:
+        for phrase in [
+            "`.claude/rules/README.md`",
+            "`scripts/render-agent-rules.py`",
+            "`.claude/rules/rules-map.json`",
+            "`assets/path-rules/",
+            "A `.claude/rules/` directory, or two or more nested",
+        ]:
             self.assertIn(phrase, text)
 
 
 class PlanDialog(unittest.TestCase):
     def test_base_asks_for_plan_approval_in_a_dialog(self):
         base = " ".join(read("AGENTS.base.md").split())
-        for phrase in ["approval dialog", "`AskUserQuestion`", "`ExitPlanMode`",
-                       "inside the dialog", "Without a dialog"]:
+        for phrase in [
+            "approval dialog",
+            "`AskUserQuestion`",
+            "`ExitPlanMode`",
+            "inside the dialog",
+            "Without a dialog",
+        ]:
             self.assertIn(phrase, base)
 
     def test_openspec_reviews_proposal_in_openspecui_not_a_dialog(self):
         m = " ".join(read("modules/openspec-workflow.md").split())
-        for phrase in ["OpenSpecUI", "npx openspecui@latest", "http://localhost:3100",
-                       "instead of the approval dialog"]:
+        for phrase in [
+            "OpenSpecUI",
+            "npx openspecui@latest",
+            "http://localhost:3100",
+            "instead of the approval dialog",
+        ]:
             self.assertIn(phrase, m)
 
     def test_skill_recommends_and_starts_openspecui(self):
         text = " ".join(SKILL.read_text(encoding="utf-8").split())
-        for phrase in ["Offer OpenSpecUI", "npx openspecui@latest",
-                       "in the background", "http://localhost:3100",
-                       "Never start it without a yes"]:
+        for phrase in [
+            "Offer OpenSpecUI",
+            "npx openspecui@latest",
+            "in the background",
+            "http://localhost:3100",
+            "Never start it without a yes",
+        ]:
             self.assertIn(phrase, text)
 
 

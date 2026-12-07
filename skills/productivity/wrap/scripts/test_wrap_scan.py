@@ -21,10 +21,17 @@ def iso(days_ago: int) -> str:
 
 def node(**over):
     base = {
-        "number": 7, "title": "t", "url": "u", "isDraft": False,
-        "createdAt": iso(1), "updatedAt": iso(1), "headRefName": "feat/x",
-        "repository": {"nameWithOwner": "o/r"}, "mergeable": "MERGEABLE",
-        "mergeStateStatus": "CLEAN", "reviewDecision": None,
+        "number": 7,
+        "title": "t",
+        "url": "u",
+        "isDraft": False,
+        "createdAt": iso(1),
+        "updatedAt": iso(1),
+        "headRefName": "feat/x",
+        "repository": {"nameWithOwner": "o/r"},
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "CLEAN",
+        "reviewDecision": None,
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
         "reviewThreads": {"nodes": []},
     }
@@ -45,7 +52,8 @@ class PrFlags(unittest.TestCase):
 
     def test_conflicting_failing_threads_stale(self):
         f = self.flags(
-            mergeable="CONFLICTING", updatedAt=iso(20),
+            mergeable="CONFLICTING",
+            updatedAt=iso(20),
             commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]},
             reviewThreads={"nodes": [{"isResolved": False}, {"isResolved": True}]},
         )
@@ -73,40 +81,50 @@ class TicketKeys(unittest.TestCase):
 
 class PrTicketRecord(unittest.TestCase):
     def test_keys_from_title_and_lower_case_branch(self):
-        rec = wrap_scan.pr_ticket_record({"number": 4, "title": "Fix crash", "headRefName": "fix/abc-12-crash",
-                                          "isDraft": True, "url": "u", "repository": {"nameWithOwner": "o/r"}})
-        self.assertEqual(rec, {"kind": "pr_ticket", "repo": "o/r", "number": 4, "url": "u", "draft": True,
-                               "tickets": ["ABC-12"]})
+        rec = wrap_scan.pr_ticket_record(
+            {
+                "number": 4,
+                "title": "Fix crash",
+                "headRefName": "fix/abc-12-crash",
+                "isDraft": True,
+                "url": "u",
+                "repository": {"nameWithOwner": "o/r"},
+            }
+        )
+        self.assertEqual(
+            rec, {"kind": "pr_ticket", "repo": "o/r", "number": 4, "url": "u", "draft": True, "tickets": ["ABC-12"]}
+        )
 
     def test_no_keys_no_record(self):
         self.assertIsNone(wrap_scan.pr_ticket_record({"title": "Bump deps", "headRefName": "chore/deps"}))
 
 
 class UntrackedTestItems(unittest.TestCase):
-    BODY = "\n".join([
-        "## Summary",
-        "- [ ] not in the test plan, ignored",
-        "## Test plan",
-        "- [x] unit tests pass",
-        "- [ ] verify in production after deploy",
-        "- [ ] check the nightly job — follow-up #42",
-        "- [ ] alert fires in staging — https://example.com/issues/7",
-        "- [ ] dashboard updated — PROJ-12",
-        "- [ ] cross-repo check — owner/repo#9",
-        "- [ ] escaped is not a link \\#3",
-        "```",
-        "- [ ] inside a code fence, ignored",
-        "```",
-        "* [ ] star bullet, still unticked",
-        "---",
-        "- [ ] after the footer rule, ignored",
-    ])
+    BODY = "\n".join(
+        [
+            "## Summary",
+            "- [ ] not in the test plan, ignored",
+            "## Test plan",
+            "- [x] unit tests pass",
+            "- [ ] verify in production after deploy",
+            "- [ ] check the nightly job — follow-up #42",
+            "- [ ] alert fires in staging — https://example.com/issues/7",
+            "- [ ] dashboard updated — PROJ-12",
+            "- [ ] cross-repo check — owner/repo#9",
+            "- [ ] escaped is not a link \\#3",
+            "```",
+            "- [ ] inside a code fence, ignored",
+            "```",
+            "* [ ] star bullet, still unticked",
+            "---",
+            "- [ ] after the footer rule, ignored",
+        ]
+    )
 
     def test_flags_only_unlinked_unticked_items_in_test_plan(self):
         self.assertEqual(
             wrap_scan.untracked_test_items(self.BODY),
-            ["verify in production after deploy", "escaped is not a link \\#3",
-             "star bullet, still unticked"],
+            ["verify in production after deploy", "escaped is not a link \\#3", "star bullet, still unticked"],
         )
 
     def test_section_ends_at_next_heading(self):
@@ -121,9 +139,11 @@ class UntrackedTestItems(unittest.TestCase):
 
 class ParseWorktrees(unittest.TestCase):
     def test_parse(self):
-        out = ("worktree /a\nHEAD 1\nbranch refs/heads/main\n\n"
-               "worktree /b\nHEAD 2\ndetached\n\n"
-               "worktree /c\nHEAD 3\nbranch refs/heads/x\nprunable gitdir file points to non-existent location\n")
+        out = (
+            "worktree /a\nHEAD 1\nbranch refs/heads/main\n\n"
+            "worktree /b\nHEAD 2\ndetached\n\n"
+            "worktree /c\nHEAD 3\nbranch refs/heads/x\nprunable gitdir file points to non-existent location\n"
+        )
         trees = wrap_scan.parse_worktrees(out)
         self.assertEqual([t["path"] for t in trees], ["/a", "/b", "/c"])
         self.assertEqual(trees[0]["branch"], "main")
@@ -142,8 +162,12 @@ class ScanLocal(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         t = self.tmp.name
         self.remote, self.repo = os.path.join(t, "remote.git"), os.path.join(t, "repo")
-        env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t",
-               "GIT_COMMITTER_EMAIL": "t@e"}
+        env = {
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@e",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@e",
+        }
         os.environ.update(env)
         sh(t, "git", "init", "-q", "--bare", "-b", "main", self.remote)
         sh(t, "git", "clone", "-q", self.remote, self.repo)
@@ -175,8 +199,7 @@ class ScanLocal(unittest.TestCase):
         self.tmp.cleanup()
 
     def scan(self):
-        clean_head = subprocess.check_output(
-            ["git", "-C", self.repo, "rev-parse", "merged-clean"], text=True).strip()
+        clean_head = subprocess.check_output(["git", "-C", self.repo, "rev-parse", "merged-clean"], text=True).strip()
         prs = {
             "merged-clean": {"number": 1, "state": "MERGED", "url": "u1", "headRefOid": clean_head},
             "merged-dirty": {"number": 2, "state": "MERGED", "url": "u2", "headRefOid": self.dirty_pr_head},

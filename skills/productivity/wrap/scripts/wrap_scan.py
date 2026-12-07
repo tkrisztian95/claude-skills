@@ -48,8 +48,27 @@ NOW = datetime.now(timezone.utc)
 
 # Ticket-shaped keys (ABC-123) that are standards, hashes or CVEs, not tickets.
 NOT_TICKETS = {
-    "UTF", "SHA", "ISO", "RFC", "HTTP", "TLS", "SSL", "AES", "RSA", "MD",
-    "CVE", "GPT", "WCAG", "EUI", "ES", "PEP", "ECMA", "IEEE", "ANSI", "CWE", "GHSA",
+    "UTF",
+    "SHA",
+    "ISO",
+    "RFC",
+    "HTTP",
+    "TLS",
+    "SSL",
+    "AES",
+    "RSA",
+    "MD",
+    "CVE",
+    "GPT",
+    "WCAG",
+    "EUI",
+    "ES",
+    "PEP",
+    "ECMA",
+    "IEEE",
+    "ANSI",
+    "CWE",
+    "GHSA",
 }
 TICKET_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-([1-9][0-9]{0,6})\b")
 
@@ -128,6 +147,7 @@ def untracked_test_items(body: str | None) -> list[str]:
 
 
 # --------------------------------------------------------------------- gh ---
+
 
 def gh_state() -> tuple[bool, str]:
     if not shutil.which("gh"):
@@ -254,8 +274,14 @@ def pr_ticket_record(pr: dict) -> dict | None:
 
 
 def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
-    counts = {"open_prs": 0, "flagged_prs": 0, "open_with_tickets": 0, "merged_prs": 0, "merged_with_tickets": 0,
-              "merged_with_untracked_test_items": 0}
+    counts = {
+        "open_prs": 0,
+        "flagged_prs": 0,
+        "open_with_tickets": 0,
+        "merged_prs": 0,
+        "merged_with_tickets": 0,
+        "merged_with_untracked_test_items": 0,
+    }
     if not gh_ok:
         emit({"kind": "status", "check": "prs", "ok": False, "reason": gh_reason})
         return counts
@@ -264,16 +290,31 @@ def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
     if args.here:
         code, out, err = run(["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])
         if code != 0:
-            emit({"kind": "status", "check": "prs", "ok": False,
-                  "reason": "--here: cannot resolve current repo: " + first_line(err)})
+            emit(
+                {
+                    "kind": "status",
+                    "check": "prs",
+                    "ok": False,
+                    "reason": "--here: cannot resolve current repo: " + first_line(err),
+                }
+            )
             return counts
         args.repo = out.strip()
     if args.repo:
         scope += " repo:" + args.repo
 
     nodes, total, error = gh_search("is:pr is:open " + scope, PR_FIELDS, args.limit)
-    emit({"kind": "status", "check": "prs", "ok": error is None, "scope": args.repo or "all repos",
-          "open_total": total, "fetched": len(nodes), **({"reason": error} if error else {})})
+    emit(
+        {
+            "kind": "status",
+            "check": "prs",
+            "ok": error is None,
+            "scope": args.repo or "all repos",
+            "open_total": total,
+            "fetched": len(nodes),
+            **({"reason": error} if error else {}),
+        }
+    )
     counts["open_prs"] = len(nodes)
     for node in nodes:
         rec = pr_flags(node, args.draft_days, args.stale_days)
@@ -288,7 +329,8 @@ def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
 
     since = datetime.fromtimestamp(NOW.timestamp() - args.merged_days * 86400, timezone.utc)
     merged, _, error = gh_search(
-        f"is:pr is:merged merged:>={since.date().isoformat()} " + scope, MERGED_FIELDS, args.limit)
+        f"is:pr is:merged merged:>={since.date().isoformat()} " + scope, MERGED_FIELDS, args.limit
+    )
     if error:
         emit({"kind": "status", "check": "merged_prs", "ok": False, "reason": error})
     counts["merged_prs"] = len(merged)
@@ -301,21 +343,24 @@ def scan_prs(args: argparse.Namespace, gh_ok: bool, gh_reason: str) -> dict:
             counts["merged_with_tickets"] += 1
         if untracked:
             counts["merged_with_untracked_test_items"] += 1
-        emit({
-            "kind": "merged_pr",
-            "repo": (node.get("repository") or {}).get("nameWithOwner"),
-            "number": node.get("number"),
-            "title": node.get("title"),
-            "url": node.get("url"),
-            "merged_at": node.get("mergedAt"),
-            "tickets": keys,
-            "untracked_test_items": untracked,
-            "flags": ["test_items_no_followup"] if untracked else [],
-        })
+        emit(
+            {
+                "kind": "merged_pr",
+                "repo": (node.get("repository") or {}).get("nameWithOwner"),
+                "number": node.get("number"),
+                "title": node.get("title"),
+                "url": node.get("url"),
+                "merged_at": node.get("mergedAt"),
+                "tickets": keys,
+                "untracked_test_items": untracked,
+                "flags": ["test_items_no_followup"] if untracked else [],
+            }
+        )
     return counts
 
 
 # -------------------------------------------------------------------- git ---
+
 
 def git(path: str, *argv: str) -> tuple[int, str]:
     code, out, _ = run(["git", "-C", path, *argv])
@@ -358,8 +403,20 @@ def parse_worktrees(porcelain: str) -> list[dict]:
 def pr_map(root: str, gh_ok: bool) -> tuple[dict[str, dict], str | None]:
     if not gh_ok:
         return {}, "gh unavailable"
-    code, out, err = run(["gh", "pr", "list", "--state", "all", "--limit", "300", "--json",
-                          "number,state,headRefName,headRefOid,url,isDraft"], cwd=root)
+    code, out, err = run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--state",
+            "all",
+            "--limit",
+            "300",
+            "--json",
+            "number,state,headRefName,headRefOid,url,isDraft",
+        ],
+        cwd=root,
+    )
     if code != 0:
         return {}, first_line(err) or "gh pr list failed"
     prs: dict[str, dict] = {}
@@ -413,14 +470,25 @@ def scan_local(args: argparse.Namespace, gh_ok: bool) -> dict:
     default = default.strip()  # e.g. origin/main; empty when origin/HEAD is unset
     default_local = default.split("/", 1)[-1] if default else ""
     prs, pr_error = pr_map(root, gh_ok)
-    emit({"kind": "status", "check": "local", "ok": True, "repo_root": root,
-          "default_branch": default or None,
-          "last_fetch_hours": hours_since_mtime(os.path.join(common, "FETCH_HEAD")),
-          "pr_lookup": "ok" if pr_error is None else "skipped: " + pr_error})
+    emit(
+        {
+            "kind": "status",
+            "check": "local",
+            "ok": True,
+            "repo_root": root,
+            "default_branch": default or None,
+            "last_fetch_hours": hours_since_mtime(os.path.join(common, "FETCH_HEAD")),
+            "pr_lookup": "ok" if pr_error is None else "skipped: " + pr_error,
+        }
+    )
 
     # Branches first: worktree records reuse their numbers.
-    _, refs = git(root, "for-each-ref", "refs/heads",
-                  "--format=%(refname:short)%09%(objectname)%09%(upstream:short)%09%(upstream:track)")
+    _, refs = git(
+        root,
+        "for-each-ref",
+        "refs/heads",
+        "--format=%(refname:short)%09%(objectname)%09%(upstream:short)%09%(upstream:track)",
+    )
     branches: dict[str, dict] = {}
     for line in refs.splitlines():
         name, oid, upstream, track = (line.split("\t") + ["", "", ""])[:4]
@@ -448,9 +516,17 @@ def scan_local(args: argparse.Namespace, gh_ok: bool) -> dict:
             # Without a PR lookup we can't tell "never started" from "merged".
             flags.append("no_commits_no_pr" if pr_error is None else "no_commits_beyond_default")
         branches[name] = {
-            "kind": "branch", "name": name, "remote": remote, "upstream": upstream or None,
-            "ahead": ahead, "behind": behind, "commits_beyond_default": new_commits,
-            "pr": pr_ref(pr), "flags": flags, "_oid": oid, "_in_pr": in_pr,
+            "kind": "branch",
+            "name": name,
+            "remote": remote,
+            "upstream": upstream or None,
+            "ahead": ahead,
+            "behind": behind,
+            "commits_beyond_default": new_commits,
+            "pr": pr_ref(pr),
+            "flags": flags,
+            "_oid": oid,
+            "_in_pr": in_pr,
         }
 
     trees = parse_worktrees(git(root, "worktree", "list", "--porcelain")[1])
@@ -463,13 +539,23 @@ def scan_local(args: argparse.Namespace, gh_ok: bool) -> dict:
         name = tree.get("branch")
         checked_out.add(name)
         br = branches.get(name or "", {})
-        rec = {"kind": "worktree", "path": tree["path"], "main": is_main, "branch": name,
-               "detached": bool(tree.get("detached")), "locked": bool(tree.get("locked")),
-               "pr": br.get("pr"), "flags": []}
+        rec = {
+            "kind": "worktree",
+            "path": tree["path"],
+            "main": is_main,
+            "branch": name,
+            "detached": bool(tree.get("detached")),
+            "locked": bool(tree.get("locked")),
+            "pr": br.get("pr"),
+            "flags": [],
+        }
         if tree.get("prunable"):
             rec["flags"].append("prunable")
-            rec["removal"] = {"candidate": True, "safe": True,
-                              "reasons": ["directory is gone; `git worktree prune` only drops metadata"]}
+            rec["removal"] = {
+                "candidate": True,
+                "safe": True,
+                "reasons": ["directory is gone; `git worktree prune` only drops metadata"],
+            }
             counts["flagged_worktrees"] += 1
             emit(rec)
             continue
@@ -481,10 +567,18 @@ def scan_local(args: argparse.Namespace, gh_ok: bool) -> dict:
         changed = len(lines) - untracked
         _, gitdir = git(path, "rev-parse", "--absolute-git-dir")
         gitdir = gitdir.strip()
-        in_progress = [op for op in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD")
-                       if os.path.exists(os.path.join(gitdir, op))]
-        rec.update({"changed": changed, "untracked": untracked,
-                    "index_age_hours": hours_since_mtime(os.path.join(gitdir, "index"))})
+        in_progress = [
+            op
+            for op in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD")
+            if os.path.exists(os.path.join(gitdir, op))
+        ]
+        rec.update(
+            {
+                "changed": changed,
+                "untracked": untracked,
+                "index_age_hours": hours_since_mtime(os.path.join(gitdir, "index")),
+            }
+        )
         if changed:
             rec["flags"].append("uncommitted")
         if untracked:
@@ -533,6 +627,7 @@ def scan_local(args: argparse.Namespace, gh_ok: bool) -> dict:
 
 
 # ------------------------------------------------------------------- main ---
+
 
 def main(argv: list[str]) -> int:
     common = argparse.ArgumentParser(add_help=False)

@@ -33,10 +33,12 @@ class FocusCase(unittest.TestCase):
         self.work = os.path.join(self.base, "work")
         self.personal = os.path.join(self.base, "personal")
         os.makedirs(self.focus_dir)
-        self.config({"buckets": [{"name": "work", "paths": [self.work]},
-                                 {"name": "personal", "paths": [self.personal]}]})
-        self.env = dict(os.environ, CLAUDE_FOCUS_DIR=self.focus_dir,
-                        CLAUDE_REVIEW_LEDGER_DIR=os.path.join(self.base, "ledger"))
+        self.config(
+            {"buckets": [{"name": "work", "paths": [self.work]}, {"name": "personal", "paths": [self.personal]}]}
+        )
+        self.env = dict(
+            os.environ, CLAUDE_FOCUS_DIR=self.focus_dir, CLAUDE_REVIEW_LEDGER_DIR=os.path.join(self.base, "ledger")
+        )
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -53,8 +55,9 @@ class FocusCase(unittest.TestCase):
         return path
 
     def run_focus(self, cwd, *args, stdin=None, env=None):
-        r = subprocess.run([sys.executable, SCRIPT, *args], cwd=cwd, input=stdin, text=True,
-                           capture_output=True, env=env or self.env)
+        r = subprocess.run(
+            [sys.executable, SCRIPT, *args], cwd=cwd, input=stdin, text=True, capture_output=True, env=env or self.env
+        )
         return r
 
     def ok(self, cwd, *args):
@@ -213,8 +216,12 @@ class PostToolHook(FocusCase):
     def test_new_pr_in_tracked_session_asks_to_link(self):
         r = self.repo(self.work, "api", "feat/x")
         self.ok(r, "new", "t1", "--title", "A", "--goal", "g")
-        out = self.hook(r, "post-tool", tool_input={"command": "gh pr create --draft"},
-                        tool_response={"stdout": "https://github.com/o/api/pull/12\n"})
+        out = self.hook(
+            r,
+            "post-tool",
+            tool_input={"command": "gh pr create --draft"},
+            tool_response={"stdout": "https://github.com/o/api/pull/12\n"},
+        )
         self.assertIn("o/api#12 is not linked", self.ctx(out))
 
     def test_linked_pr_event_asks_for_board_update(self):
@@ -244,14 +251,18 @@ class PostToolNoise(FocusCase):
 
     def test_help_and_dry_run_are_silent(self):
         r = self.tracked()
-        for cmd in ("gh pr edit --help", "gh pr create -h", "git push --dry-run origin feat/x",
-                    "git push -n", "gh pr merge --help > /dev/null"):
+        for cmd in (
+            "gh pr edit --help",
+            "gh pr create -h",
+            "git push --dry-run origin feat/x",
+            "git push -n",
+            "gh pr merge --help > /dev/null",
+        ):
             self.assertIsNone(self.hook(r, "post-tool", tool_input={"command": cmd}, tool_response={}), cmd)
 
     def test_interrupted_command_is_silent(self):
         r = self.tracked()
-        out = self.hook(r, "post-tool", tool_input={"command": "gh pr merge 3"},
-                        tool_response={"interrupted": True})
+        out = self.hook(r, "post-tool", tool_input={"command": "gh pr merge 3"}, tool_response={"interrupted": True})
         self.assertIsNone(out)
 
     def test_real_pr_commands_still_fire(self):
@@ -273,14 +284,29 @@ def prompt_entry(text, uuid="u0"):
 
 
 def reply_entry(text, uuid):
-    return {"type": "assistant", "uuid": uuid, "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
+    return {
+        "type": "assistant",
+        "uuid": uuid,
+        "message": {"role": "assistant", "content": [{"type": "text", "text": text}]},
+    }
 
 
 def tool_entries(uuid):
-    return [{"type": "assistant", "uuid": uuid + "t", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "ls"}}]}},
-            {"type": "user", "uuid": uuid + "r", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": "x", "content": "ok"}]}}]
+    return [
+        {
+            "type": "assistant",
+            "uuid": uuid + "t",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "ls"}}],
+            },
+        },
+        {
+            "type": "user",
+            "uuid": uuid + "r",
+            "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "x", "content": "ok"}]},
+        },
+    ]
 
 
 class StopHook(FocusCase):
@@ -300,7 +326,9 @@ class StopHook(FocusCase):
 
     def test_drift_reply_is_counted_and_logged(self):
         r = self.setup_topic()
-        t = transcript(os.path.join(self.base, "t.jsonl"), [prompt_entry("write a cat poem"), reply_entry(self.DRIFT, "a1")])
+        t = transcript(
+            os.path.join(self.base, "t.jsonl"), [prompt_entry("write a cat poem"), reply_entry(self.DRIFT, "a1")]
+        )
         self.assertIsNone(self.stop(r, t))
         s = self.session()
         self.assertEqual(s["drift"], 1)
@@ -308,8 +336,10 @@ class StopHook(FocusCase):
 
     def test_drift_line_after_tool_calls_in_same_turn_counts(self):
         r = self.setup_topic()
-        t = transcript(os.path.join(self.base, "t.jsonl"),
-                       [prompt_entry("x"), reply_entry(self.DRIFT, "a1"), *tool_entries("a2"), reply_entry("done", "a3")])
+        t = transcript(
+            os.path.join(self.base, "t.jsonl"),
+            [prompt_entry("x"), reply_entry(self.DRIFT, "a1"), *tool_entries("a2"), reply_entry("done", "a3")],
+        )
         self.stop(r, t)
         self.assertEqual(self.session()["drift"], 1)
 
@@ -322,9 +352,15 @@ class StopHook(FocusCase):
 
     def test_older_turn_drift_is_not_recounted(self):
         r = self.setup_topic()
-        t = transcript(os.path.join(self.base, "t.jsonl"),
-                       [prompt_entry("x"), reply_entry(self.DRIFT, "a1"), prompt_entry("ok, finish first", "u1"),
-                        reply_entry("Back to the topic.", "a2")])
+        t = transcript(
+            os.path.join(self.base, "t.jsonl"),
+            [
+                prompt_entry("x"),
+                reply_entry(self.DRIFT, "a1"),
+                prompt_entry("ok, finish first", "u1"),
+                reply_entry("Back to the topic.", "a2"),
+            ],
+        )
         self.stop(r, t)
         self.assertEqual(self.session().get("drift", 0), 0)
 
@@ -342,8 +378,14 @@ class StopHook(FocusCase):
 
     def test_unreadable_transcript_never_blocks(self):
         r = self.setup_topic()
-        res = self.run_focus(r, "hook", "stop", stdin=json.dumps(
-            {"session_id": "s1", "cwd": r, "transcript_path": os.path.join(self.base, "missing.jsonl")}))
+        res = self.run_focus(
+            r,
+            "hook",
+            "stop",
+            stdin=json.dumps(
+                {"session_id": "s1", "cwd": r, "transcript_path": os.path.join(self.base, "missing.jsonl")}
+            ),
+        )
         self.assertEqual(res.returncode, 1)  # 2 on Stop would force Claude to keep going
         self.assertIn("focus hook:", res.stderr)
 
@@ -391,8 +433,10 @@ class TreeItems(FocusCase):
         r = self.topic()
         self.stop_with(r, "Done with the parser.\n↳ Follow-up: handle MCP GitHub tools in the link hint")
         (item,) = self.items(r).values()
-        self.assertEqual((item["kind"], item["parent"], item["status"], item["title"]),
-                         ("followup", "root", "open", "handle MCP GitHub tools in the link hint"))
+        self.assertEqual(
+            (item["kind"], item["parent"], item["status"], item["title"]),
+            ("followup", "root", "open", "handle MCP GitHub tools in the link hint"),
+        )
         self.assertEqual(item["session"], "s1")
 
     def test_follow_up_defaults_under_the_branch_pr(self):
@@ -411,8 +455,9 @@ class TreeItems(FocusCase):
     def test_explicit_parent_and_other_kinds(self):
         r = self.topic()
         a = self.ok(r, "item-add", "t1", "followup", "Parent")["id"]
-        self.stop_with(r, f"↳ Follow-up [under {a}]: child\n⑂ Branch: status line in its own session\n"
-                          "⏸ Parked: cat haiku")
+        self.stop_with(
+            r, f"↳ Follow-up [under {a}]: child\n⑂ Branch: status line in its own session\n⏸ Parked: cat haiku"
+        )
         got = {i["title"]: i for i in self.items(r).values()}
         self.assertEqual(got["child"]["parent"], a)
         self.assertEqual(got["status line in its own session"]["kind"], "branch")
@@ -432,8 +477,11 @@ class TreeItems(FocusCase):
 
     def test_quoted_rules_and_placeholders_are_ignored(self):
         r = self.topic()
-        self.stop_with(r, "Markers:\n- `↳ Follow-up: <title>` adds a node\n↳ Follow-up: <title>\n"
-                          "```\n↳ Follow-up: in a code block\n```")
+        self.stop_with(
+            r,
+            "Markers:\n- `↳ Follow-up: <title>` adds a node\n↳ Follow-up: <title>\n"
+            "```\n↳ Follow-up: in a code block\n```",
+        )
         self.assertEqual(self.items(r), {})
 
     def test_markers_are_not_added_twice(self):
@@ -462,8 +510,10 @@ class TreeItems(FocusCase):
         d = os.path.join(self.base, "ledger", "o", "api")
         os.makedirs(d)
         with open(os.path.join(d, "pr-7.md"), "w") as f:
-            f.write("## PRRT_9 — bot — a.py:1\n- Claim: cache is never invalidated\n- Verdict: real\n"
-                    "- Scope: pre-existing-followup\n- Follow-up: https://github.com/o/api/issues/8\n")
+            f.write(
+                "## PRRT_9 — bot — a.py:1\n- Claim: cache is never invalidated\n- Verdict: real\n"
+                "- Scope: pre-existing-followup\n- Follow-up: https://github.com/o/api/issues/8\n"
+            )
         a = self.ok(r, "item-add", "t1", "followup", "docs", "--under", "pr~o~api~7")["id"]
         out = self.ok(r, "export", "t1", "--no-gh")
         rows = {}
@@ -612,26 +662,39 @@ class McpPrTools(FocusCase):
         return r
 
     def mcp(self, r, tool, tool_input, tool_response):
-        return self.hook(r, "post-tool", tool_name=f"mcp__github__{tool}", tool_input=tool_input,
-                         tool_response=tool_response)
+        return self.hook(
+            r, "post-tool", tool_name=f"mcp__github__{tool}", tool_input=tool_input, tool_response=tool_response
+        )
 
     def test_create_pull_request_asks_to_link(self):
         r = self.tracked()
-        out = self.mcp(r, "create_pull_request", {"owner": "o", "repo": "api", "title": "x", "head": "feat/x"},
-                       [{"type": "text", "text": json.dumps({"html_url": "https://github.com/o/api/pull/31"})}])
+        out = self.mcp(
+            r,
+            "create_pull_request",
+            {"owner": "o", "repo": "api", "title": "x", "head": "feat/x"},
+            [{"type": "text", "text": json.dumps({"html_url": "https://github.com/o/api/pull/31"})}],
+        )
         self.assertIn("o/api#31 is not linked", self.ctx(out))
 
     def test_merge_on_linked_pr_asks_for_refresh(self):
         r = self.tracked()
         self.ok(r, "add-pr", "t1", "o/api#31")
-        out = self.mcp(r, "merge_pull_request", {"owner": "o", "repo": "api", "pullNumber": 31},
-                       [{"type": "text", "text": "merged"}])
+        out = self.mcp(
+            r,
+            "merge_pull_request",
+            {"owner": "o", "repo": "api", "pullNumber": 31},
+            [{"type": "text", "text": "merged"}],
+        )
         self.assertIn("refresh the PR rows", self.ctx(out))
 
     def test_review_on_unlinked_pr_by_input_asks_to_link(self):
         r = self.tracked()
-        out = self.mcp(r, "pull_request_review_write", {"owner": "o", "repo": "web", "pullNumber": 4, "method": "create"},
-                       [{"type": "text", "text": "ok"}])
+        out = self.mcp(
+            r,
+            "pull_request_review_write",
+            {"owner": "o", "repo": "web", "pullNumber": 4, "method": "create"},
+            [{"type": "text", "text": "ok"}],
+        )
         self.assertIn("o/web#4 is not linked", self.ctx(out))
 
     def test_unrelated_mcp_tool_is_silent(self):
@@ -640,8 +703,14 @@ class McpPrTools(FocusCase):
 
     def test_failed_mcp_call_is_silent(self):
         r = self.tracked()
-        self.assertIsNone(self.mcp(r, "merge_pull_request", {"owner": "o", "repo": "api", "pullNumber": 31},
-                                   {"isError": True, "content": [{"type": "text", "text": "not mergeable"}]}))
+        self.assertIsNone(
+            self.mcp(
+                r,
+                "merge_pull_request",
+                {"owner": "o", "repo": "api", "pullNumber": 31},
+                {"isError": True, "content": [{"type": "text", "text": "not mergeable"}]},
+            )
+        )
 
     def test_hooks_json_routes_github_mcp_pr_tools(self):
         with open(HOOKS_JSON) as f:
@@ -650,6 +719,7 @@ class McpPrTools(FocusCase):
         mcp = [m for m in matchers if m.startswith("mcp__")]
         self.assertEqual(len(mcp), 1)
         import re as _re
+
         for tool in ("create_pull_request", "merge_pull_request", "pull_request_review_write"):
             self.assertTrue(_re.fullmatch(mcp[0], f"mcp__github__{tool}"), tool)
         self.assertFalse(_re.fullmatch(mcp[0], "mcp__github__get_me"))
@@ -657,9 +727,21 @@ class McpPrTools(FocusCase):
 
 
 def prow(n, **kw):
-    row = {"pr": f"o/api#{n}", "repo": "o/api", "number": n, "title": f"PR {n}", "url": f"https://github.com/o/api/pull/{n}",
-           "state": "OPEN", "review": "", "merge_state": "CLEAN", "checks": "SUCCESS", "threads_open": 0,
-           "head": f"b{n}", "base": "main", "reviewers": []}
+    row = {
+        "pr": f"o/api#{n}",
+        "repo": "o/api",
+        "number": n,
+        "title": f"PR {n}",
+        "url": f"https://github.com/o/api/pull/{n}",
+        "state": "OPEN",
+        "review": "",
+        "merge_state": "CLEAN",
+        "checks": "SUCCESS",
+        "threads_open": 0,
+        "head": f"b{n}",
+        "base": "main",
+        "reviewers": [],
+    }
     row.update(kw)
     return row
 
@@ -674,14 +756,29 @@ class Queue(unittest.TestCase):
         return [e["lead"] for e in q["needs_you"]], [e["lead"] for e in q["waiting"]], q
 
     def test_needs_you_order(self):
-        rows = [prow(1, state="DRAFT"), prow(2, review="APPROVED"), prow(3, merge_state="BEHIND"),
-                prow(4, threads_open=2), prow(5, checks="FAILURE"),
-                {"pr": "o/api#6", "repo": "o/api", "error": "gh failed: rate limit"}]
+        rows = [
+            prow(1, state="DRAFT"),
+            prow(2, review="APPROVED"),
+            prow(3, merge_state="BEHIND"),
+            prow(4, threads_open=2),
+            prow(5, checks="FAILURE"),
+            {"pr": "o/api#6", "repo": "o/api", "error": "gh failed: rate limit"},
+        ]
         items = [item("i2", "followup", "write docs", at="2026-11-11T09:00:00Z"), item("i1", "question", "which API?")]
         needs, _, _ = self.leads(rows, items)
-        self.assertEqual(needs, ["Refresh failed for o/api#6", "Fix failing checks on #5", "Answer 2 open threads on #4",
-                                 "Rebase #3 onto main", "Mark #1 ready for review", "Merge #2 (your call)",
-                                 "Decide: which API?", "write docs"])
+        self.assertEqual(
+            needs,
+            [
+                "Refresh failed for o/api#6",
+                "Fix failing checks on #5",
+                "Answer 2 open threads on #4",
+                "Rebase #3 onto main",
+                "Mark #1 ready for review",
+                "Merge #2 (your call)",
+                "Decide: which API?",
+                "write docs",
+            ],
+        )
 
     def test_blocked_reasons_combine(self):
         needs, _, q = self.leads([prow(7, review="CHANGES_REQUESTED", merge_state="DIRTY")])
@@ -690,8 +787,11 @@ class Queue(unittest.TestCase):
         self.assertIn("conflicts", q["needs_you"][0]["detail"])
 
     def test_stack_bottom_first(self):
-        rows = [prow(10, state="DRAFT", head="top", base="mid"), prow(20, state="DRAFT", head="mid", base="low"),
-                prow(30, state="DRAFT", head="low", base="main")]
+        rows = [
+            prow(10, state="DRAFT", head="top", base="mid"),
+            prow(20, state="DRAFT", head="mid", base="low"),
+            prow(30, state="DRAFT", head="low", base="main"),
+        ]
         needs, _, _ = self.leads(rows)
         self.assertEqual(needs, ["Mark #30 ready for review", "Mark #20 ready for review", "Mark #10 ready for review"])
 
@@ -699,8 +799,9 @@ class Queue(unittest.TestCase):
         rows = [prow(1, reviewers=["alice", "team-x"]), prow(2, state="DRAFT", checks="PENDING"), prow(3)]
         items = [item("i1", "waiting", "Kris: mock of the banner"), item("i2", "branch", "pr-review thread resolution")]
         needs, waiting, q = self.leads(rows, items)
-        self.assertEqual(waiting, ["Review on #1", "Review on #3", "Checks running on #2",
-                                   "Kris: mock of the banner"])  # a branch-off is your own work: tree only
+        self.assertEqual(
+            waiting, ["Review on #1", "Review on #3", "Checks running on #2", "Kris: mock of the banner"]
+        )  # a branch-off is your own work: tree only
         self.assertEqual(q["waiting"][0]["detail"], "from alice, team-x")
         self.assertEqual(q["waiting"][1]["detail"], "no reviewer requested")
         self.assertEqual(needs, [])
@@ -716,7 +817,9 @@ class QueueWiring(FocusCase):
     def test_waiting_marker_adds_waiting_item(self):
         r = self.repo(self.work, "api", "feat/x")
         self.ok(r, "new", "t1", "--title", "A", "--goal", "g", "--session", "s1")
-        t = transcript(os.path.join(self.base, "w.jsonl"), [prompt_entry("x"), reply_entry("⏳ Waiting: Kris: banner mock", "a1")])
+        t = transcript(
+            os.path.join(self.base, "w.jsonl"), [prompt_entry("x"), reply_entry("⏳ Waiting: Kris: banner mock", "a1")]
+        )
         self.hook(r, "stop", sid="s1", transcript_path=t)
         (it,) = self.ok(r, "items", "t1")["items"]
         self.assertEqual((it["kind"], it["status"], it["title"]), ("waiting", "open", "Kris: banner mock"))
@@ -750,9 +853,13 @@ class QueueWiring(FocusCase):
         bindir = os.path.join(self.base, "bin")
         os.makedirs(bindir)
         with open(os.path.join(bindir, "gh"), "w") as f:
-            f.write(FAKE_GH.replace('"reviewThreads":{"nodes":[]}',
-                                    '"reviewThreads":{"nodes":[]},"reviewRequests":{"nodes":['
-                                    '{"requestedReviewer":{"login":"alice"}},{"requestedReviewer":{"name":"core"}}]}'))
+            f.write(
+                FAKE_GH.replace(
+                    '"reviewThreads":{"nodes":[]}',
+                    '"reviewThreads":{"nodes":[]},"reviewRequests":{"nodes":['
+                    '{"requestedReviewer":{"login":"alice"}},{"requestedReviewer":{"name":"core"}}]}',
+                )
+            )
         os.chmod(os.path.join(bindir, "gh"), 0o755)
         env = dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""))
         res = self.run_focus(r, "export", "t1", env=env)
@@ -777,17 +884,23 @@ class HintCommandParsing(FocusCase):
     def test_text_inside_commands_is_silent(self):
         r = self.tracked()
         heredoc = "python3 - <<'EOF'\nprint('git worktree add ../x -b feat/y')\ngit checkout -b other\nEOF"
-        for cmd in (heredoc,
-                    "cat > notes.md <<EOF\ngh pr create --draft\nEOF",
-                    'python3 -c "import os; os.system(\'gh pr create\')"',
-                    "echo 'run git push later; then gh pr merge 3'",
-                    "grep -n 'git checkout -b' README.md"):
+        for cmd in (
+            heredoc,
+            "cat > notes.md <<EOF\ngh pr create --draft\nEOF",
+            "python3 -c \"import os; os.system('gh pr create')\"",
+            "echo 'run git push later; then gh pr merge 3'",
+            "grep -n 'git checkout -b' README.md",
+        ):
             self.assertIsNone(self.post(r, cmd), cmd)
 
     def test_branch_deletion_push_is_not_a_pr_event(self):
         r = self.tracked()
-        for cmd in ("git push origin --delete feat/old", "git push -d origin feat/old",
-                    "git push origin :feat/old", "git -C ../repo push origin --delete a b"):
+        for cmd in (
+            "git push origin --delete feat/old",
+            "git push -d origin feat/old",
+            "git push origin :feat/old",
+            "git -C ../repo push origin --delete a b",
+        ):
             self.assertIsNone(self.post(r, cmd), cmd)
 
     def test_real_commands_still_fire(self):
@@ -801,8 +914,9 @@ class HintCommandParsing(FocusCase):
             "git -C ../repo push": "refresh the PR rows",
             "GH_TOKEN=x gh pr merge 3": "refresh the PR rows",
             body: "refresh the PR rows",
-            "gh api graphql -f query='mutation{" + RESOLVE_MUTATION + "(input:{threadId:\"X\"}){thread{id}}}'":
-                "refresh the PR rows",
+            "gh api graphql -f query='mutation{"
+            + RESOLVE_MUTATION
+            + '(input:{threadId:"X"}){thread{id}}}\'': "refresh the PR rows",
         }
         for cmd, want in cases.items():
             out = self.post(r, cmd)
@@ -845,8 +959,9 @@ class HooksJson(FocusCase):
         env = dict(self.env, CLAUDE_PLUGIN_ROOT=ROOT)
         env.pop("TKRISZTIAN95_FOCUS", None)
         env.update(env_extra)
-        return subprocess.run(["bash", "-c", command], input=stdin, text=True, capture_output=True, env=env,
-                              cwd=self.base)
+        return subprocess.run(
+            ["bash", "-c", command], input=stdin, text=True, capture_output=True, env=env, cwd=self.base
+        )
 
     def test_off_without_env_flag(self):
         for cmds in self.commands().values():
@@ -878,19 +993,23 @@ class Data(FocusCase):
         d = os.path.join(self.base, "ledger", "o", "api")
         os.makedirs(d)
         with open(os.path.join(d, "pr-5.md"), "w") as f:
-            f.write("# ledger\n<!--\n## PRRT_comment — ignored\n- Verdict: real\n-->\n"
-                    "## PRRT_1 — bot — a.py:1\n- Verdict: real — yes\n- Fix: abc1234 fix it\n"
-                    "- Posted: 2026-11-10T10:00Z, reply only\n"
-                    "## PRRT_2 — bot — a.py:2\n- Verdict: reviewer-wrong — guard\n"
-                    "## PRRT_3 — bot — a.py:3\n- Verdict: <real | not-reproducible>\n"
-                    "## PRRT_4 — bot — a.py:4\n- Verdict: real\n- Follow-up: https://x/1\n")
+            f.write(
+                "# ledger\n<!--\n## PRRT_comment — ignored\n- Verdict: real\n-->\n"
+                "## PRRT_1 — bot — a.py:1\n- Verdict: real — yes\n- Fix: abc1234 fix it\n"
+                "- Posted: 2026-11-10T10:00Z, reply only\n"
+                "## PRRT_2 — bot — a.py:2\n- Verdict: reviewer-wrong — guard\n"
+                "## PRRT_3 — bot — a.py:3\n- Verdict: <real | not-reproducible>\n"
+                "## PRRT_4 — bot — a.py:4\n- Verdict: real\n- Follow-up: https://x/1\n"
+            )
         os.environ["CLAUDE_REVIEW_LEDGER_DIR"] = os.path.join(self.base, "ledger")
         try:
             c = focus.ledger_counts("o/api#5")
         finally:
             os.environ.pop("CLAUDE_REVIEW_LEDGER_DIR")
-        self.assertEqual(c, {"threads": 4, "probed": 3, "real": 2, "not_real": 1, "discuss": 0,
-                             "fixed": 1, "followup": 1, "posted": 1})
+        self.assertEqual(
+            c,
+            {"threads": 4, "probed": 3, "real": 2, "not_real": 1, "discuss": 0, "fixed": 1, "followup": 1, "posted": 1},
+        )
         self.assertIsNone(focus.ledger_counts("o/api#6"))
 
     def test_export_without_gh_and_render(self):
@@ -899,9 +1018,19 @@ class Data(FocusCase):
         self.ok(r, "add-pr", "t1", "o/api#1", "o/web#2")
         out = self.ok(r, "export", "t1", "--no-gh")
         docs = {(w["collection"], w["doc_id"]) for w in out["writes"]}
-        self.assertEqual(docs, {("topic", "main"), ("prs", "o~api~1"), ("prs", "o~web~2"), ("sessions", "s1"),
-                                ("items", "root"), ("items", "pr~o~api~1"), ("items", "pr~o~web~2"),
-                                ("queue", "main")})
+        self.assertEqual(
+            docs,
+            {
+                ("topic", "main"),
+                ("prs", "o~api~1"),
+                ("prs", "o~web~2"),
+                ("sessions", "s1"),
+                ("items", "root"),
+                ("items", "pr~o~api~1"),
+                ("items", "pr~o~web~2"),
+                ("queue", "main"),
+            },
+        )
         self.assertEqual(set(out["pr_errors"]), {"o/api#1", "o/web#2"})
         page = os.path.join(self.base, "page.html")
         self.ok(r, "render", "t1", "--out", page, "--local", "--no-gh")

@@ -69,12 +69,15 @@ OUTWARD_BASH = re.compile(
 OUTWARD_MCP = re.compile(
     r"^mcp__.*__(save|create|update|delete|send|post|merge|submit|resolve|publish|share|mark)", re.IGNORECASE
 )
-COMMIT_MSG = re.compile(r"""\bgit\s+(?:-C\s+\S+\s+)?commit\b[^\n]*?-m\s+(?:"([^"]+)"|'([^']+)'|\$\(cat\s+<<'?EOF'?\s*\n([^\n]+))""")
+COMMIT_MSG = re.compile(
+    r"""\bgit\s+(?:-C\s+\S+\s+)?commit\b[^\n]*?-m\s+(?:"([^"]+)"|'([^']+)'|\$\(cat\s+<<'?EOF'?\s*\n([^\n]+))"""
+)
 GIT_COMMIT = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?commit\b")
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
 # ---------------------------------------------------------------- helpers
+
 
 def emit(rec: dict) -> None:
     print(json.dumps(rec, ensure_ascii=False))
@@ -95,7 +98,7 @@ QUOTED = re.compile(r"^\s{0,3}(```|~~~).*?^\s{0,3}\1[^\n]*$|^\s*>.*$", re.DOTALL
 
 
 def deferral_hits(text: str, ts, by: str) -> list[dict]:
-    """"later" / "follow-up" / "still open" phrases, outside code blocks and quotes."""
+    """ "later" / "follow-up" / "still open" phrases, outside code blocks and quotes."""
     plain = QUOTED.sub(" ", text)
     hits = []
     for dm in DEFERRAL.finditer(plain):
@@ -173,6 +176,7 @@ def tool_labels(tool: dict) -> tuple[str | None, str | None]:
 
 # ---------------------------------------------------------------- scope
 
+
 def git_out(args: list[str], cwd: str) -> str | None:
     try:
         r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=10)
@@ -202,6 +206,7 @@ def in_scope(cwd: str | None, root: str | None) -> bool:
 
 # ---------------------------------------------------------------- registry
 
+
 def live_sessions(sessions_dir: str) -> dict[str, dict]:
     """sessionId -> registry entry, for processes that are still alive."""
     live = {}
@@ -227,14 +232,31 @@ def live_sessions(sessions_dir: str) -> dict[str, dict]:
 
 # ---------------------------------------------------------------- transcript
 
+
 def scan(path: str, timeline: bool = False) -> dict | None:
     """Digest one transcript. Returns None when it holds no typed prompt."""
     s: dict = dict(
-        id=os.path.basename(path)[:-6], folder=os.path.basename(os.path.dirname(path)),
-        titles={}, cwd=None, branches=[], start=None, end=None,
-        prompts=0, first_prompt=None, last_prompt=None, last_reply=None,
-        away_summary=None, marker=None, prs=[], outward=[], commits=[], edits=0,
-        deferrals=[], compactions=0, unparsed=0, turns=[],
+        id=os.path.basename(path)[:-6],
+        folder=os.path.basename(os.path.dirname(path)),
+        titles={},
+        cwd=None,
+        branches=[],
+        start=None,
+        end=None,
+        prompts=0,
+        first_prompt=None,
+        last_prompt=None,
+        last_reply=None,
+        away_summary=None,
+        marker=None,
+        prs=[],
+        outward=[],
+        commits=[],
+        edits=0,
+        deferrals=[],
+        compactions=0,
+        unparsed=0,
+        turns=[],
     )
     turn: dict | None = None
 
@@ -277,7 +299,9 @@ def scan(path: str, timeline: bool = False) -> dict | None:
             elif t == "system":
                 sub = o.get("subtype")
                 if sub == "away_summary" and isinstance(o.get("content"), str):
-                    s["away_summary"] = dict(ts=ts, text=clip(o["content"].replace("(turn off recaps in /config)", ""), 600))
+                    s["away_summary"] = dict(
+                        ts=ts, text=clip(o["content"].replace("(turn off recaps in /config)", ""), 600)
+                    )
                 elif sub == "compact_boundary":
                     s["compactions"] += 1
             elif t == "assistant":
@@ -401,22 +425,42 @@ def collect(args) -> tuple[list[dict], dict]:
         if end is None or end < since or not in_scope(s["cwd"], root):
             continue
         found.append(decorate(s, live, current))
-    info = dict(since=since.isoformat(timespec="minutes"), scope=args.scope, scope_root=root,
-                registry=bool(live), current_known=bool(current), no_prompt=skipped, unparsed_lines=unparsed)
+    info = dict(
+        since=since.isoformat(timespec="minutes"),
+        scope=args.scope,
+        scope_root=root,
+        registry=bool(live),
+        current_known=bool(current),
+        no_prompt=skipped,
+        unparsed_lines=unparsed,
+    )
     return found, info
 
 
 # ---------------------------------------------------------------- commands
 
+
 def cmd_list(args) -> int:
     found, info = collect(args)
     emit(dict(kind="status", check="scan", ok=True, **info))
     if info["unparsed_lines"]:
-        emit(dict(kind="status", check="parse", ok=False,
-                  reason=f"{info['unparsed_lines']} transcript lines were not valid JSON and were skipped"))
+        emit(
+            dict(
+                kind="status",
+                check="parse",
+                ok=False,
+                reason=f"{info['unparsed_lines']} transcript lines were not valid JSON and were skipped",
+            )
+        )
     if not info["registry"]:
-        emit(dict(kind="status", check="registry", ok=False,
-                  reason="no live-session registry found; every session shows as ended"))
+        emit(
+            dict(
+                kind="status",
+                check="registry",
+                ok=False,
+                reason="no live-session registry found; every session shows as ended",
+            )
+        )
     for s in found[: args.limit]:
         s.pop("turns", None)
         emit(dict(kind="session", **s))
@@ -440,14 +484,29 @@ def cmd_show(args) -> int:
     current = os.environ.get("CLAUDE_CODE_SESSION_ID")
     emit(dict(kind="status", check="scan", ok=True, **info))
     if args.query.strip().lower() == "current" and not current:
-        emit(dict(kind="status", check="current", ok=False,
-                  reason="CLAUDE_CODE_SESSION_ID is not set; name the session by id or title instead"))
+        emit(
+            dict(
+                kind="status",
+                check="current",
+                ok=False,
+                reason="CLAUDE_CODE_SESSION_ID is not set; name the session by id or title instead",
+            )
+        )
         return 0
     hits = [s for s in found if matches(s, args.query, current)]
     if len(hits) != 1:
         for s in hits[:10]:
-            emit(dict(kind="candidate", id=s["id"], title=s["title"], cwd=s["cwd"], end=s["end"],
-                      state=s["state"], first_prompt=clip(s["first_prompt"] or "", 120)))
+            emit(
+                dict(
+                    kind="candidate",
+                    id=s["id"],
+                    title=s["title"],
+                    cwd=s["cwd"],
+                    end=s["end"],
+                    state=s["state"],
+                    first_prompt=clip(s["first_prompt"] or "", 120),
+                )
+            )
         emit(dict(kind="summary", matches=len(hits), shown=0))
         return 0
     s = hits[0]
@@ -455,9 +514,17 @@ def cmd_show(args) -> int:
     emit(dict(kind="session", **s))
     rows = []
     for t in turns:
-        rows.append(dict(kind="turn", ts=t["ts"], prompt=clip(t["prompt"], 600),
-                         tools=t["tools"], outward=t["outward"][:8], commits=t["commits"][:8],
-                         reply=clip_tail(t["reply"], 700) if t["reply"] else None))
+        rows.append(
+            dict(
+                kind="turn",
+                ts=t["ts"],
+                prompt=clip(t["prompt"], 600),
+                tools=t["tools"],
+                outward=t["outward"][:8],
+                commits=t["commits"][:8],
+                reply=clip_tail(t["reply"], 700) if t["reply"] else None,
+            )
+        )
     # Keep the first two turns (the goal) and as many recent ones as fit.
     sizes = [len(json.dumps(r, ensure_ascii=False)) for r in rows]
     budget = args.max_chars - sum(sizes[:2])

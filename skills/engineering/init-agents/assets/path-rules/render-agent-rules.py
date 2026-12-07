@@ -14,6 +14,7 @@ Exit codes: 0 ok, 1 a target is missing or differs, 2 error (bad map, a path
 outside the root, an empty rule list, an unreadable file, or a rule file named
 in the map that does not exist).
 """
+
 import argparse
 import errno
 import json
@@ -31,7 +32,7 @@ def strip_frontmatter(text):
         return text
     for i in range(1, len(lines)):
         if lines[i].rstrip("\r\n") == "---":
-            return "".join(lines[i + 1:])
+            return "".join(lines[i + 1 :])
     return text
 
 
@@ -73,10 +74,8 @@ def render(root, rules):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--write", action="store_true",
-                        help="write the targets instead of checking them")
-    parser.add_argument("--root", default=".",
-                        help="repository root (default: current directory)")
+    parser.add_argument("--write", action="store_true", help="write the targets instead of checking them")
+    parser.add_argument("--root", default=".", help="repository root (default: current directory)")
     args = parser.parse_args(argv)
 
     root = pathlib.Path(args.root).resolve()
@@ -90,10 +89,9 @@ def main(argv=None):
         print(f"{MAP_PATH} cannot be read as JSON: {err}", file=sys.stderr)
         return 2
     if not isinstance(mapping, dict) or not all(
-            isinstance(v, list) and all(isinstance(r, str) for r in v)
-            for v in mapping.values()):
-        print(f"{MAP_PATH} must map each target path to a list of rule files.",
-              file=sys.stderr)
+        isinstance(v, list) and all(isinstance(r, str) for r in v) for v in mapping.values()
+    ):
+        print(f"{MAP_PATH} must map each target path to a list of rule files.", file=sys.stderr)
         return 2
     if not mapping:
         print(f"{MAP_PATH} is empty: nothing to render.")
@@ -105,8 +103,7 @@ def main(argv=None):
             return 2
         for entry in [target, *rules]:
             if inside(root, entry) is None:
-                print(f"{MAP_PATH}: {entry} is outside the repository root "
-                      f"(entry for {target}).", file=sys.stderr)
+                print(f"{MAP_PATH}: {entry} is outside the repository root (entry for {target}).", file=sys.stderr)
                 return 2
 
     current = None
@@ -134,18 +131,15 @@ def main(argv=None):
                 stale.append(target)
     except FileNotFoundError as err:
         if err.filename is None:
-            print(f"Rule file not found: {err.args[0]} (named for {current})",
-                  file=sys.stderr)
+            print(f"Rule file not found: {err.args[0]} (named for {current})", file=sys.stderr)
         else:
-            print(f"Cannot read or write {err.filename}: {err.strerror}",
-                  file=sys.stderr)
+            print(f"Cannot read or write {err.filename}: {err.strerror}", file=sys.stderr)
         return 2
     except ValueError as err:
         print(f"{err} (named for {current})", file=sys.stderr)
         return 2
     except OSError as err:
-        print(f"Cannot read or write {err.filename or current}: {err.strerror}",
-              file=sys.stderr)
+        print(f"Cannot read or write {err.filename or current}: {err.strerror}", file=sys.stderr)
         return 2
 
     if stale:

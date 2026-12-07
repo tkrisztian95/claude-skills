@@ -53,8 +53,11 @@ START = time.monotonic()
 PR_URL_RE = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/pull/(\d+)(?:[/?#].*)?$")
 REST_REVIEW_RE = re.compile(r"^/?repos/([^/]+)/([^/]+)/pulls/(\d+)/reviews(?:/\d+/events)?/?$")
 APPROVE_RE = re.compile(r"""\bevent\b["']?\s*[:=]\s*\\?["']?APPROVE\b""", re.I)
-MCP_REVIEW_TOOLS = {"create_pull_request_review", "create_and_submit_pull_request_review",
-                    "submit_pending_pull_request_review"}
+MCP_REVIEW_TOOLS = {
+    "create_pull_request_review",
+    "create_and_submit_pull_request_review",
+    "submit_pending_pull_request_review",
+}
 
 
 class FailOpen(Exception):
@@ -183,9 +186,29 @@ def classify_gh_pr(sub, args, cwd, parser):
 
 def classify_gh_api(args, raw_command, cwd, parser):
     rest = args[1:]
-    endpoint = (parser.positionals(rest, ("-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field",
-                                          "--input", "-q", "--jq", "-t", "--template", "--hostname", "--cache"))
-                or [""])[0]
+    endpoint = (
+        parser.positionals(
+            rest,
+            (
+                "-X",
+                "--method",
+                "-H",
+                "--header",
+                "-f",
+                "-F",
+                "--field",
+                "--raw-field",
+                "--input",
+                "-q",
+                "--jq",
+                "-t",
+                "--template",
+                "--hostname",
+                "--cache",
+            ),
+        )
+        or [""]
+    )[0]
     method = (parser.flag_value(rest, ("-X", "--method")) or "").upper()
     if method == "GET":
         return None
@@ -194,7 +217,8 @@ def classify_gh_api(args, raw_command, cwd, parser):
     if endpoint.strip("/") == "graphql":
         ready = re.search(r"\bmarkPullRequestReadyForReview\b", text)
         approve = re.search(r"\b(?:addPullRequestReview|submitPullRequestReview)\b", text) and (
-            re.search(r"\bevent\s*:\s*APPROVE\b", text) or any(v.upper() == "APPROVE" for v in flds.values()))
+            re.search(r"\bevent\s*:\s*APPROVE\b", text) or any(v.upper() == "APPROVE" for v in flds.values())
+        )
         if not (ready or approve):
             return None
         label = "gh api graphql " + ("markPullRequestReadyForReview" if ready else "review APPROVE")
@@ -311,11 +335,16 @@ def can_be_hard(cwd):
 
 def resolve(t):
     if t.node_id:
-        q = ("query($id: ID!) { node(id: $id) { "
-             "... on PullRequest { number repository { nameWithOwner } } "
-             "... on PullRequestReview { pullRequest { number repository { nameWithOwner } } } } }")
-        data = run_json(["gh", "api", "graphql", "-f", "query=" + q, "-f", "id=" + t.node_id], t.cwd,
-                        "gh api graphql (resolve PR id)")
+        q = (
+            "query($id: ID!) { node(id: $id) { "
+            "... on PullRequest { number repository { nameWithOwner } } "
+            "... on PullRequestReview { pullRequest { number repository { nameWithOwner } } } } }"
+        )
+        data = run_json(
+            ["gh", "api", "graphql", "-f", "query=" + q, "-f", "id=" + t.node_id],
+            t.cwd,
+            "gh api graphql (resolve PR id)",
+        )
         node = ((data.get("data") or {}).get("node")) or {}
         node = node.get("pullRequest") or node
         try:
@@ -324,8 +353,9 @@ def resolve(t):
             raise FailOpen(f"cannot resolve pull request id {t.node_id}") from exc
         return
     if t.repo_from_cwd:
-        t.repo = run(["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], t.cwd,
-                     "gh repo view").strip()
+        t.repo = run(
+            ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], t.cwd, "gh repo view"
+        ).strip()
         if not re.match(r"^[^/\s]+/[^/\s]+$", t.repo):
             raise FailOpen("gh repo view printed no OWNER/NAME")
         return
@@ -429,17 +459,23 @@ def check(t):
         return None  # a pass, or a skip with the user's reason (visible in the log and the retro)
     head = str(status.get("head_sha") or "")[:7] or "?"
     if skip_setting(status, t) == "never":
-        skip = ("Skipping is disabled (allow_skip_in_hard is \"never\"): only a pass unblocks this action, and "
-                "a logged skip does not count.")
+        skip = (
+            'Skipping is disabled (allow_skip_in_hard is "never"): only a pass unblocks this action, and '
+            "a logged skip does not count."
+        )
     else:
-        skip = ("If the user explicitly says to skip the quiz, /pr-quiz logs the skip (with the user's own reason "
-                "unless allow_skip_in_hard is true), and that skip is visible in the quiz log and the session retro.")
-    return (f"pr-quiz gate: blocked `{t.label}` on {t.repo} PR {t.pr}. Mode is hard ({why_hard(status, t)}) and "
-            f"the quiz is not passed for the current head commit {head}.\n"
-            f"Run /pr-quiz for {t.repo} PR {t.pr} first. This action stays blocked until the user passes it. A pass "
-            f"is tied to the head commit, so a new push needs a new pass. {skip} Do not edit the pr-quiz config or "
-            "log, write a reason for the user, or reword the command to get past this gate. If you are a "
-            "subagent, stop and report this to your caller.\n")
+        skip = (
+            "If the user explicitly says to skip the quiz, /pr-quiz logs the skip (with the user's own reason "
+            "unless allow_skip_in_hard is true), and that skip is visible in the quiz log and the session retro."
+        )
+    return (
+        f"pr-quiz gate: blocked `{t.label}` on {t.repo} PR {t.pr}. Mode is hard ({why_hard(status, t)}) and "
+        f"the quiz is not passed for the current head commit {head}.\n"
+        f"Run /pr-quiz for {t.repo} PR {t.pr} first. This action stays blocked until the user passes it. A pass "
+        f"is tied to the head commit, so a new push needs a new pass. {skip} Do not edit the pr-quiz config or "
+        "log, write a reason for the user, or reword the command to get past this gate. If you are a "
+        "subagent, stop and report this to your caller.\n"
+    )
 
 
 def main():

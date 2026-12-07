@@ -44,8 +44,27 @@ import subprocess
 import sys
 
 NOT_TICKETS = {
-    "UTF", "SHA", "ISO", "RFC", "HTTP", "TLS", "SSL", "AES", "RSA", "MD",
-    "CVE", "GPT", "WCAG", "EUI", "ES", "PEP", "ECMA", "IEEE", "ANSI", "CWE", "GHSA",
+    "UTF",
+    "SHA",
+    "ISO",
+    "RFC",
+    "HTTP",
+    "TLS",
+    "SSL",
+    "AES",
+    "RSA",
+    "MD",
+    "CVE",
+    "GPT",
+    "WCAG",
+    "EUI",
+    "ES",
+    "PEP",
+    "ECMA",
+    "IEEE",
+    "ANSI",
+    "CWE",
+    "GHSA",
 }
 TICKET_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-([1-9][0-9]{0,6})\b")
 TEST_PLAN_HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s*|\*\*)test[ -]?plan\b", re.IGNORECASE)
@@ -53,8 +72,7 @@ SECTION_END = re.compile(r"^\s{0,3}(?:#{1,6}\s|(?:-{3,}|\*{3,}|_{3,})\s*$|\*\*[^
 FENCE = re.compile(r"^\s{0,3}(```|~~~)")
 UNTICKED = re.compile(r"^\s*[-*+]\s+\[ \]\s+(.*\S)")
 FOLLOW_UP_LINK = re.compile(r"(?<!\\)#\d+\b|https?://\S+")
-PR_FIELDS = ("number,url,title,state,mergedAt,headRefName,headRefOid,baseRefName,"
-             "author,body,closingIssuesReferences")
+PR_FIELDS = "number,url,title,state,mergedAt,headRefName,headRefOid,baseRefName,author,body,closingIssuesReferences"
 
 
 class Fail(Exception):
@@ -81,6 +99,7 @@ def first_line(text: str) -> str:
 
 
 # ------------------------------------------------------------------ pure ---
+
 
 def ticket_keys(*texts: str | None) -> list[str]:
     keys: list[str] = []
@@ -157,13 +176,18 @@ def plugin_state(root: str, config_dir: str) -> dict:
     """Is the repo a plugin marketplace, and has this machine added and installed it?"""
     market = read_json(os.path.join(root, ".claude-plugin", "marketplace.json"))
     manifest = read_json(os.path.join(root, ".claude-plugin", "plugin.json"))
-    res: dict = {"is_plugin": bool(manifest or market), "marketplace": None, "plugins": [],
-                 "version": (manifest or {}).get("version") if isinstance(manifest, dict) else None,
-                 "marketplace_added": False, "installed": [], "update_command": None}
+    res: dict = {
+        "is_plugin": bool(manifest or market),
+        "marketplace": None,
+        "plugins": [],
+        "version": (manifest or {}).get("version") if isinstance(manifest, dict) else None,
+        "marketplace_added": False,
+        "installed": [],
+        "update_command": None,
+    }
     if isinstance(market, dict):
         res["marketplace"] = market.get("name")
-        res["plugins"] = [p.get("name") for p in market.get("plugins") or []
-                          if isinstance(p, dict) and p.get("name")]
+        res["plugins"] = [p.get("name") for p in market.get("plugins") or [] if isinstance(p, dict) and p.get("name")]
     if isinstance(manifest, dict) and manifest.get("name") and manifest["name"] not in res["plugins"]:
         res["plugins"].append(manifest["name"])
     name = res["marketplace"]
@@ -180,15 +204,21 @@ def plugin_state(root: str, config_dir: str) -> dict:
                 continue
             for e in entries if isinstance(entries, list) else [entries]:
                 if isinstance(e, dict):
-                    res["installed"].append({"plugin": plugin, "scope": e.get("scope"),
-                                             "version": e.get("version"),
-                                             "project": e.get("projectPath")})
+                    res["installed"].append(
+                        {
+                            "plugin": plugin,
+                            "scope": e.get("scope"),
+                            "version": e.get("version"),
+                            "project": e.get("projectPath"),
+                        }
+                    )
     if res["marketplace_added"] or res["installed"]:
         res["update_command"] = f"/plugin marketplace update {name}"
     return res
 
 
 # -------------------------------------------------------------------- gh ---
+
 
 def gh_pr(pr: str | None, repo: str | None, cwd: str) -> dict:
     if not shutil.which("gh"):
@@ -204,6 +234,7 @@ def gh_pr(pr: str | None, repo: str | None, cwd: str) -> dict:
 
 
 # ------------------------------------------------------------------- git ---
+
 
 def remote_branch(root: str, remote: str, head: str, warnings: list[str]) -> dict:
     code, out, err = run(["git", "-C", root, "ls-remote", "--exit-code", "--heads", remote, head])
@@ -246,9 +277,15 @@ def worktree_state(trees: list[dict], head: str, cwd: str) -> dict | None:
         path = t["path"]
         dirty = dirty_files(path) if os.path.isdir(path) else None
         rp = os.path.realpath(path)
-        res = {"path": path, "is_main": i == 0, "contains_cwd": real_cwd == rp or real_cwd.startswith(rp + os.sep),
-               "locked": bool(t.get("locked")), "prunable": bool(t.get("prunable")),
-               "dirty": (dirty or [])[:20], "dirty_count": None if dirty is None else len(dirty)}
+        res = {
+            "path": path,
+            "is_main": i == 0,
+            "contains_cwd": real_cwd == rp or real_cwd.startswith(rp + os.sep),
+            "locked": bool(t.get("locked")),
+            "prunable": bool(t.get("prunable")),
+            "dirty": (dirty or [])[:20],
+            "dirty_count": None if dirty is None else len(dirty),
+        }
         reasons = []
         if dirty is None:
             reasons.append("status unreadable")
@@ -287,20 +324,34 @@ def base_state(root: str, trees: list[dict], remote: str, base: str) -> dict:
 
 # ------------------------------------------------------------------ main ---
 
+
 def scan(args: argparse.Namespace) -> dict:
     cwd = os.path.abspath(args.path or os.getcwd())
     pr = gh_pr(args.pr, args.repo, cwd)
     warnings: list[str] = []
     head, base, head_oid = pr.get("headRefName") or "", pr.get("baseRefName") or "", pr.get("headRefOid") or ""
-    closing = [{"number": i.get("number"), "url": i.get("url"),
-                "repo": (i.get("repository") or {}).get("nameWithOwner")
-                if isinstance(i.get("repository"), dict) else None}
-               for i in pr.get("closingIssuesReferences") or [] if isinstance(i, dict)]
+    closing = [
+        {
+            "number": i.get("number"),
+            "url": i.get("url"),
+            "repo": (i.get("repository") or {}).get("nameWithOwner") if isinstance(i.get("repository"), dict) else None,
+        }
+        for i in pr.get("closingIssuesReferences") or []
+        if isinstance(i, dict)
+    ]
     result: dict = {
-        "pr": {"number": pr.get("number"), "url": pr.get("url"), "title": pr.get("title"),
-               "state": pr.get("state"), "merged_at": pr.get("mergedAt"), "head": head, "base": base,
-               "head_oid": head_oid, "author": (pr.get("author") or {}).get("login"),
-               "closing_issues": closing},
+        "pr": {
+            "number": pr.get("number"),
+            "url": pr.get("url"),
+            "title": pr.get("title"),
+            "state": pr.get("state"),
+            "merged_at": pr.get("mergedAt"),
+            "head": head,
+            "base": base,
+            "head_oid": head_oid,
+            "author": (pr.get("author") or {}).get("login"),
+            "closing_issues": closing,
+        },
         "merged": pr.get("state") == "MERGED",
         "tickets": ticket_keys(pr.get("title"), head, pr.get("body")),
         "post_merge_items": untracked_test_items(pr.get("body")),
