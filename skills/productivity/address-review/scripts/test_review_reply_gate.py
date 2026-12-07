@@ -18,7 +18,9 @@ REPLY = (
     "gh api graphql -f query='mutation { addPullRequestReviewThreadReply(input: "
     '{pullRequestReviewThreadId: "' + TID + '", body: "Fixed in commit abc1234."}) { comment { id } } }\''
 )
-RESOLVE = "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"" + TID + "\"}) { thread { id } } }'"
+RESOLVE = (
+    "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"" + TID + "\"}) { thread { id } } }'"
+)
 
 BASE = f"""
 ## {TID} — copilot — src/foo.ts:42
@@ -27,13 +29,16 @@ BASE = f"""
 - Probe (disprove): caller bar.ts:88 guards path A only; path B unguarded, claim holds
 """
 
-INTRODUCED = BASE + """- Verdict: real
+INTRODUCED = (
+    BASE
+    + """- Verdict: real
 - Base check: passes on main @ 5c803beb, the new path B is added by this PR
 - Scope: introduced
 - Fix: 0123abcd guard `items ?? []`
 - Verify (after): same test → PASS
 - Inverse check: non-empty `items` test still PASS
 """
+)
 
 POSTED = '- Posted: 2026-11-10T14:03:00Z, reply + resolve, approved by "post and resolve 1, 3"\n'
 NOT_POSTED = '- Not posted: not in the approved subset ("post 1, 3")\n'
@@ -76,7 +81,7 @@ class GateTest(unittest.TestCase):
         self.assertAllowed(self.run_gate(REPLY, tool="Edit"))
 
     def test_read_only_graphql_passes(self):
-        self.assertAllowed(self.run_gate("gh api graphql -f query='{ repository(owner:\"a\",name:\"b\") { id } }'"))
+        self.assertAllowed(self.run_gate('gh api graphql -f query=\'{ repository(owner:"a",name:"b") { id } }\''))
 
     # --- missing record / id -------------------------------------------------
     def test_reply_without_record_blocks(self):
@@ -193,7 +198,10 @@ class GateTest(unittest.TestCase):
 
     def test_every_thread_in_a_batch_is_checked(self):
         self.write_ledger(INTRODUCED)
-        cmd = RESOLVE + " && gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_other\"}) { thread { id } } }'"
+        cmd = (
+            RESOLVE
+            + " && gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_other\"}) { thread { id } } }'"
+        )
         self.assertBlocked(self.run_gate(cmd), "PRRT_other")
 
     # --- thread ids that contain or end in "-" -----------------------------------
@@ -346,8 +354,18 @@ class HookCommandTest(unittest.TestCase):
         self.assertGateRan(self.run_hook(settings_hook_command()))
 
     def test_settings_hook_plugin_cache(self):
-        self.link_skill("home", ".claude", "plugins", "cache", "mkt", "tkrisztian95-skills", "1.0.0",
-                        "skills", "productivity", "address-review")
+        self.link_skill(
+            "home",
+            ".claude",
+            "plugins",
+            "cache",
+            "mkt",
+            "tkrisztian95-skills",
+            "1.0.0",
+            "skills",
+            "productivity",
+            "address-review",
+        )
         self.assertGateRan(self.run_hook(settings_hook_command()))
 
     def test_settings_hook_fails_open_when_script_missing(self):

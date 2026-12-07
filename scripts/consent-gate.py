@@ -78,8 +78,13 @@ DET = r"(?:\s+(?:a|an|the|this|that|it|my|our|your|new|draft|its|one))*"
 def create_noun(nouns):
     """'open a PR', 'create the draft pull request', 'file an issue', '/open-pr'."""
     return (
-        r"(?:" + "|".join(verbs("create", "open", "raise", "submit", "file", "make", "send", "log", "report"))
-        + r"|put\s+up|push\s+up)" + DET + r"(?:\s+[\w-]+){0,2}?\s+(?:" + nouns + r")"
+        r"(?:"
+        + "|".join(verbs("create", "open", "raise", "submit", "file", "make", "send", "log", "report"))
+        + r"|put\s+up|push\s+up)"
+        + DET
+        + r"(?:\s+[\w-]+){0,2}?\s+(?:"
+        + nouns
+        + r")"
     )
 
 
@@ -107,8 +112,20 @@ DEPLOY = verbs("deploy", "redeploy", "publish", "release", "ship", "promote", "r
 SYNONYMS = {
     # save_* MCP tools create or update a record (Linear: status, assignee, labels), so status-change
     # verbs name them too: "move ENG-1 to In Progress", "mark it done", "assign it to me".
-    "save": ("save", "create", "update", "edit", "post", "log", "move", "mark", "set", "change", "assign",
-             "transition"),
+    "save": (
+        "save",
+        "create",
+        "update",
+        "edit",
+        "post",
+        "log",
+        "move",
+        "mark",
+        "set",
+        "change",
+        "assign",
+        "transition",
+    ),
     "create": ("create", "file", "raise", "log"),
     "add": ("add", "post", "reply", "comment", "attach"),
     "update": ("update", "edit", "change", "modify", "rename", "move", "assign", "mark"),
@@ -131,11 +148,25 @@ SYNONYMS = {
     "assign": ("assign", "reassign"),
     "cancel": ("cancel", "abort"),
 }
-MCP_VERBS = ("save", "create", "update", "delete", "send", "post", "merge", "submit", "resolve", "publish", "share", "mark")
+MCP_VERBS = (
+    "save",
+    "create",
+    "update",
+    "delete",
+    "send",
+    "post",
+    "merge",
+    "submit",
+    "resolve",
+    "publish",
+    "share",
+    "mark",
+)
 READ_VERBS = ("get", "list", "search", "read", "find", "fetch", "view", "query", "show", "describe", "count")
 # Browser tools that only open, close or switch a tab on this machine. They post
 # nothing, so a gated verb in their name ("tabs_create") is not an outward act.
 LOCAL_TAB_TOOLS = re.compile(r"^mcp__(?:\w+_)?claude-in-chrome__tabs_[a-z_]+$")
+
 
 # Repo and org settings change through PATCH, PUT and DELETE, and people name them with these
 # verbs: "enable secret scanning", "turn off the wiki", "archive the repo". Turning something off
@@ -148,10 +179,25 @@ SETTING_ON = verbs("enable", "configure", "set", "archive", "unarchive") + [togg
 SETTING_OFF = verbs("disable") + [toggle("off")]
 
 METHOD_FAMILY = {
-    "POST": verbs("post", "send", "create", "comment", "reply", "submit", "publish", "approve", "resolve",
-                  "merge", "trigger", "dispatch"),
-    "PATCH": verbs("update", "edit", "change", "patch", "rename", "close", "reopen", "mark", "merge", "resolve",
-                   "assign", "move") + SETTING_ON + SETTING_OFF,
+    "POST": verbs(
+        "post",
+        "send",
+        "create",
+        "comment",
+        "reply",
+        "submit",
+        "publish",
+        "approve",
+        "resolve",
+        "merge",
+        "trigger",
+        "dispatch",
+    ),
+    "PATCH": verbs(
+        "update", "edit", "change", "patch", "rename", "close", "reopen", "mark", "merge", "resolve", "assign", "move"
+    )
+    + SETTING_ON
+    + SETTING_OFF,
     "DELETE": verbs("delete", "remove", "drop", "cancel", "unpublish", "revoke") + SETTING_OFF,
 }
 METHOD_FAMILY["PUT"] = METHOD_FAMILY["PATCH"] + verbs("put", "merge")
@@ -176,7 +222,7 @@ def names_action(text, family):
     """True when text contains a verb from family that isn't negated just before it."""
     for pattern in family:
         for m in re.finditer(r"(?<![\w-])(?:" + pattern + r")(?![\w])", text, re.I):
-            if not NEGATION_RE.search(text[max(0, m.start() - 40): m.start()]):
+            if not NEGATION_RE.search(text[max(0, m.start() - 40) : m.start()]):
                 return True
     return False
 
@@ -204,8 +250,9 @@ def questions_in(text):
         return f"\x00{len(spans) - 1}\x00"
 
     masked = QUOTED_SPAN_RE.sub(hide, text)
-    sentences = [re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], s)
-                 for s in re.split(r"(?<=[.!?:\n])\s+", masked)]
+    sentences = [
+        re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], s) for s in re.split(r"(?<=[.!?:\n])\s+", masked)
+    ]
     return [s for s in sentences if re.search(r"\?[\s*_`)\]]*$", s)]
 
 
@@ -243,12 +290,12 @@ def picks_defined_reply(user_text, claude_text, family):
         if reply == offered:
             rest = ""
         elif reply.startswith(offered) and reply[len(offered)] in " ,":
-            rest = reply[len(offered):]
+            rest = reply[len(offered) :]
         else:
             continue
         if DENY_RE.search(rest):
             continue
-        after = text[m.end():]
+        after = text[m.end() :]
         end = CLAUSE_END_RE.search(after)
         clause = after[: end.start()] if end else after
         if names_action(clause, family):
@@ -258,8 +305,11 @@ def picks_defined_reply(user_text, claude_text, family):
 
 def consents(user_text, claude_text, family):
     """One user turn consents to an action in family by any of the three rules in the module docstring."""
-    return (names_action(user_text, family) or answers_question(user_text, claude_text, family)
-            or picks_defined_reply(user_text, claude_text, family))
+    return (
+        names_action(user_text, family)
+        or answers_question(user_text, claude_text, family)
+        or picks_defined_reply(user_text, claude_text, family)
+    )
 
 
 # --- questions ------------------------------------------------------------------
@@ -281,9 +331,11 @@ QUESTION_START_RE = re.compile(
 )
 ENDS_WITH_Q_RE = re.compile(r"\?[!?.\s)\]*_`'\"]*$")
 TAG_QUESTION_RE = re.compile(
-    r",\s*(?:ok(?:ay)?|alright|all\s+right|right|yes|yeah|please|k|cool|good|sure|thanks)\s*\?+[!?.\s]*$", re.I)
-LEAD_AFFIRM_RE = re.compile(r"^(\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|great|perfect|good|thanks)\b)\s*[,:;\-–—]\s*",
-                            re.I)
+    r",\s*(?:ok(?:ay)?|alright|all\s+right|right|yes|yeah|please|k|cool|good|sure|thanks)\s*\?+[!?.\s]*$", re.I
+)
+LEAD_AFFIRM_RE = re.compile(
+    r"^(\W*(?:yes|yep|yeah|yup|sure|ok(?:ay)?|great|perfect|good|thanks)\b)\s*[,:;\-–—]\s*", re.I
+)
 CONDITION_RE = re.compile(r"^\W*(?:when|where)\b[^,?]*,\s*(\S[\s\S]*)$", re.I)
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
 
@@ -300,7 +352,7 @@ def imperative_part(text):
         m = LEAD_AFFIRM_RE.match(s)
         if m:
             kept.append(m.group(1).strip())
-            s = s[m.end():]
+            s = s[m.end() :]
         tag = TAG_QUESTION_RE.search(s)
         if tag:
             s = s[: tag.start()]
@@ -315,8 +367,11 @@ def imperative_part(text):
 def typed_consents(user_text, claude_text, family):
     """consents() for a typed message: only its imperative part can name the action or say yes."""
     told = imperative_part(user_text)
-    return (names_action(told, family) or answers_question(told, claude_text, family, deny_text=user_text)
-            or picks_defined_reply(told, claude_text, family))
+    return (
+        names_action(told, family)
+        or answers_question(told, claude_text, family, deny_text=user_text)
+        or picks_defined_reply(told, claude_text, family)
+    )
 
 
 # --- bulk status changes -----------------------------------------------------------
@@ -325,24 +380,41 @@ def typed_consents(user_text, claude_text, family):
 # project ("the Payments project", "project Payments"). Or the message is a yes to Claude's question that
 # named the scope ("Move ABC-12 and ABC-13 to Done?" — "yes").
 
-STATUS_FIELDS = ("state", "status", "stateId", "statusId", "state_id", "status_id", "stateName", "statusName",
-                 "transition", "transitionId", "transition_id")
+STATUS_FIELDS = (
+    "state",
+    "status",
+    "stateId",
+    "statusId",
+    "state_id",
+    "status_id",
+    "stateName",
+    "statusName",
+    "transition",
+    "transitionId",
+    "transition_id",
+)
 ISSUE_TOOL_RE = re.compile(r"issue|ticket|workitem|story", re.I)
 STATUS_TOOL_VERBS = ("save", "update", "edit", "transition", "move", "set", "close")
-STATUS_VERBS = verbs("move", "close", "set", "mark", "transition", "resolve", "cancel", "complete", "finish",
-                     "update")
+STATUS_VERBS = verbs("move", "close", "set", "mark", "transition", "resolve", "cancel", "complete", "finish", "update")
 BULK_NOUN_RE = re.compile(
     r"\b(?:tickets|issues|stories|tasks|work\s*items|bugs|cards)\b|"
     r"\b(?:all|every|each|any)\b(?:\s+[\w-]+){0,3}?\s+(?:tickets?|issues?|stor(?:y|ies)|tasks?|work\s*items?|"
-    r"bugs?|cards?)\b", re.I)
-SCOPE_KEY_RE = re.compile(r"(?<![\w/.-])(?!(?:utf|sha|iso|rfc|cve|pep|es|md)-)[A-Za-z][A-Za-z0-9]{1,9}-\d{1,7}(?![\w-])",
-                          re.I)
+    r"bugs?|cards?)\b",
+    re.I,
+)
+SCOPE_KEY_RE = re.compile(
+    r"(?<![\w/.-])(?!(?:utf|sha|iso|rfc|cve|pep|es|md)-)[A-Za-z][A-Za-z0-9]{1,9}-\d{1,7}(?![\w-])", re.I
+)
 SCOPE_REF_RE = re.compile(r"(?<![\w&])#\d+\b|https?://\S+/(?:issues?|browse|tickets?|workitems?)/\S+", re.I)
-NOT_A_NAME = (r"(?:the|this|that|these|those|our|my|your|their|its|a|an|same|right|wrong|other|each|every|any|"
-              r"all|one|current|whole|entire|is|was|that|which|where|and|or|to|in|with|for|of|on|at)\b")
+NOT_A_NAME = (
+    r"(?:the|this|that|these|those|our|my|your|their|its|a|an|same|right|wrong|other|each|every|any|"
+    r"all|one|current|whole|entire|is|was|that|which|where|and|or|to|in|with|for|of|on|at)\b"
+)
 SCOPE_PROJECT_RE = re.compile(
     r"\bproject\s+(?:named\s+|called\s+)?[\"'“]?(?!" + NOT_A_NAME + r")[A-Za-z0-9]|"
-    r"(?<![\w-])(?!" + NOT_A_NAME + r")[A-Za-z0-9][\w.&-]*[\"'”]?\s+project\b", re.I)
+    r"(?<![\w-])(?!" + NOT_A_NAME + r")[A-Za-z0-9][\w.&-]*[\"'”]?\s+project\b",
+    re.I,
+)
 
 
 def is_status_change(payload):
@@ -365,8 +437,9 @@ def is_status_change(payload):
 
 
 def has_scope(text):
-    return bool(SCOPE_KEY_RE.search(text or "") or SCOPE_REF_RE.search(text or "")
-                or SCOPE_PROJECT_RE.search(text or ""))
+    return bool(
+        SCOPE_KEY_RE.search(text or "") or SCOPE_REF_RE.search(text or "") or SCOPE_PROJECT_RE.search(text or "")
+    )
 
 
 def unscoped_bulk(pairs, family):
@@ -389,7 +462,7 @@ def asks_about(question, family):
     not as a noun ("Delete the branch after the merge?")."""
     for pattern in family:
         for m in re.finditer(r"(?<![\w-])(?:" + pattern + r")(?![\w])", question, re.I):
-            if not NOUN_BEFORE_RE.search(question[max(0, m.start() - 20): m.start()]):
+            if not NOUN_BEFORE_RE.search(question[max(0, m.start() - 20) : m.start()]):
                 return True
     return False
 
@@ -506,9 +579,9 @@ def flag_value(args, names):
             if a == n and i + 1 < len(args):
                 return args[i + 1]
             if n.startswith("--") and a.startswith(n + "="):
-                return a[len(n) + 1:]
+                return a[len(n) + 1 :]
             if not n.startswith("--") and a.startswith(n) and len(a) > len(n):
-                return a[len(n):]
+                return a[len(n) :]
     return None
 
 
@@ -542,8 +615,14 @@ def camel_words(name):
 def classify_gh(args):
     a1 = args[0] if args else ""
     a2 = args[1] if len(args) > 1 else ""
-    pr = {"merge": MERGE, "review": REVIEW, "comment": COMMENT, "ready": READY, "close": CLOSE,
-          "create": [create_noun(PR_NOUNS)]}
+    pr = {
+        "merge": MERGE,
+        "review": REVIEW,
+        "comment": COMMENT,
+        "ready": READY,
+        "close": CLOSE,
+        "create": [create_noun(PR_NOUNS)],
+    }
     issue = {"comment": COMMENT, "close": CLOSE + verbs("resolve"), "create": [create_noun(ISSUE_NOUNS)]}
     if a1 == "pr" and a2 in pr:
         return f"gh pr {a2}", pr[a2]
@@ -555,15 +634,38 @@ def classify_gh(args):
         return None
     rest = args[1:]
     method = (flag_value(rest, ("-X", "--method")) or "").upper()
-    endpoint = (positionals(rest, ("-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field",
-                                   "--input", "-q", "--jq", "-t", "--template", "--hostname", "--cache")) or [""])[0]
+    endpoint = (
+        positionals(
+            rest,
+            (
+                "-X",
+                "--method",
+                "-H",
+                "--header",
+                "-f",
+                "-F",
+                "--field",
+                "--raw-field",
+                "--input",
+                "-q",
+                "--jq",
+                "-t",
+                "--template",
+                "--hostname",
+                "--cache",
+            ),
+        )
+        or [""]
+    )[0]
     text = " ".join(rest) + "\n" + referenced_files(rest)
     if endpoint.strip("/") == "graphql":
         m = re.search(r"\bmutation\b[^{]*\{\s*(\w+)", text)
         if not m and not re.search(r"\bmutation\b", text):
             return None
         words = camel_words(m.group(1)) if m else []
-        return "gh api graphql mutation" + (f" {m.group(1)}" if m else ""), family_for_words(words, METHOD_FAMILY["POST"])
+        return "gh api graphql mutation" + (f" {m.group(1)}" if m else ""), family_for_words(
+            words, METHOD_FAMILY["POST"]
+        )
     if not method and re.search(r"(?:^|\s)(?:-f|-F|--field|--raw-field|--input)(?:\s|=|$)", " " + text):
         method = "POST"  # gh api switches to POST when parameters are given
     if method in WRITE_METHODS:
@@ -589,8 +691,26 @@ def classify_acli(args):
     return "acli " + " ".join(pos[:4]), fam
 
 
-VERCEL_VALUE_FLAGS = ("--token", "-t", "--scope", "-S", "--cwd", "--local-config", "-A", "--global-config", "-Q",
-                      "--team", "-T", "--env", "-e", "--build-env", "-b", "--meta", "-m", "--target")
+VERCEL_VALUE_FLAGS = (
+    "--token",
+    "-t",
+    "--scope",
+    "-S",
+    "--cwd",
+    "--local-config",
+    "-A",
+    "--global-config",
+    "-Q",
+    "--team",
+    "-T",
+    "--env",
+    "-e",
+    "--build-env",
+    "-b",
+    "--meta",
+    "-m",
+    "--target",
+)
 
 
 def classify_vercel(args):
@@ -614,11 +734,48 @@ def classify_pkg(prog, args):
     return None
 
 
-CURL_VALUE_FLAGS = ("-X", "--request", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary",
-                    "--data-urlencode", "--json", "-F", "--form", "-u", "--user", "-o", "--output", "-A",
-                    "--user-agent", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-T",
-                    "--upload-file", "-w", "--write-out", "-m", "--max-time", "--connect-timeout", "--retry",
-                    "--url", "-x", "--proxy", "--cacert", "--cert", "--key", "-K", "--config")
+CURL_VALUE_FLAGS = (
+    "-X",
+    "--request",
+    "-H",
+    "--header",
+    "-d",
+    "--data",
+    "--data-raw",
+    "--data-binary",
+    "--data-urlencode",
+    "--json",
+    "-F",
+    "--form",
+    "-u",
+    "--user",
+    "-o",
+    "--output",
+    "-A",
+    "--user-agent",
+    "-e",
+    "--referer",
+    "-b",
+    "--cookie",
+    "-c",
+    "--cookie-jar",
+    "-T",
+    "--upload-file",
+    "-w",
+    "--write-out",
+    "-m",
+    "--max-time",
+    "--connect-timeout",
+    "--retry",
+    "--url",
+    "-x",
+    "--proxy",
+    "--cacert",
+    "--cert",
+    "--key",
+    "-K",
+    "--config",
+)
 
 
 def classify_curl(args):
@@ -798,8 +955,11 @@ def asked_ids(entry):
     content = (entry.get("message") or {}).get("content")
     if not isinstance(content, list):
         return set()
-    return {b.get("id") for b in content
-            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion"}
+    return {
+        b.get("id")
+        for b in content
+        if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion"
+    }
 
 
 def last_turns(path):
@@ -853,6 +1013,7 @@ def ticket_start_allows(payload):
     if not os.path.isfile(path):
         return False
     import importlib.util
+
     spec = importlib.util.spec_from_file_location("ticket_start", path)
     if spec is None or spec.loader is None:
         return False
@@ -871,16 +1032,18 @@ def block(actions, user_text):
     else:
         quoted = user_text.strip().replace("\n", " ")
         quoted = quoted[:117] + "..." if len(quoted) > 120 else quoted
-        said = (f"the user's latest message or dialog answer (\"{quoted}\") does not name it with an explicit verb, "
-                "nor answer yes to a question of yours that named it")
+        said = (
+            f'the user\'s latest message or dialog answer ("{quoted}") does not name it with an explicit verb, '
+            "nor answer yes to a question of yours that named it"
+        )
     sys.stderr.write(
         f"consent gate: blocked {names}. It acts under the user's name outside this machine, and {said}.\n"
         "Show the user the exact draft: the full command or tool input, the target (repo, PR, ticket, URL) and "
-        "the full text that will be posted. Then ask with the explicit verb, for example \"Merge PR 12 into main "
+        'the full text that will be posted. Then ask with the explicit verb, for example "Merge PR 12 into main '
         'now?" or "Post this review comment?", and run it only after they answer yes or name the action. '
-        "In the question dialog, ask one yes/no question that names the action, with a plain yes (\"Yes\") or "
-        "an option that names it (\"Yes, merge it\"). A label like \"Self-approve\" does not count. Do not ask an "
-        "either/or question (\"merge it or close it?\"): a yes to it is ambiguous. "
+        'In the question dialog, ask one yes/no question that names the action, with a plain yes ("Yes") or '
+        'an option that names it ("Yes, merge it"). A label like "Self-approve" does not count. Do not ask an '
+        'either/or question ("merge it or close it?"): a yes to it is ambiguous. '
         "If you are a subagent, stop and report the draft to your caller instead. Do not reword, split or wrap "
         "the command to get past this gate.\n"
     )
@@ -896,8 +1059,8 @@ def block_bulk(actions, user_text):
         "for a bulk status change without naming which project or tickets: no ticket id, no #N, no tracker URL "
         "and no single named project.\n"
         "Before you move any ticket, confirm which project or tickets the user means. Show the exact draft: each "
-        "ticket you would change with its id, title, project and current -> new status. Then ask, for example \"Move ABC-12 and "
-        "ABC-13 (project Payments) from In Review to Done?\". Run the moves only after they answer yes or name "
+        'ticket you would change with its id, title, project and current -> new status. Then ask, for example "Move ABC-12 and '
+        'ABC-13 (project Payments) from In Review to Done?". Run the moves only after they answer yes or name '
         "the tickets or the project. If you are a subagent, stop and report the list to your caller instead. Do "
         "not reword, split or wrap the call to get past this gate.\n"
     )
