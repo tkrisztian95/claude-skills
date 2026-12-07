@@ -4,13 +4,16 @@ description: >-
   Check that you understand a pull request before you act on it, with a "3
   truths and 1 lie" quiz. Claude reads the diff, the PR body, the linked ticket
   and its acceptance criteria, the review threads and this session's decisions.
-  It writes 4 statements, one each on behaviour, scope and risk, decisions, and
-  verification. Exactly 1 is a plausible near-miss lie, drawn and sealed by a
-  script so the lie's position never shows before you pick. Each statement
-  points to the file and function (or ticket section) to read. A read-only subagent
-  checks every statement against the evidence before you see the quiz. You pick
-  the lie, and the reveal shows the evidence for each statement; a miss leads to
-  a harder round on that category. Use it before you mark your own PR ready,
+  Each round is about one change in the PR (its focus), and it has 4
+  statements on that change: behaviour, scope and risk, decisions, and
+  verification. Exactly 1 is a lie, drawn and sealed by a script so the lie's
+  position never shows before you pick. The first lies are clear mistakes that
+  matter; they get closer only after right picks. Each statement points to the
+  file and function (or ticket section) to read. A read-only subagent checks
+  every statement against the evidence before you see the quiz. You pick the
+  lie, and the reveal teaches: why each statement is true or false, the
+  evidence, a takeaway. A wrong pick is named as yours and followed by a round
+  on the same focus at the same level. Use it before you mark your own PR ready,
   before you approve someone else's PR, or on a Jira or Linear ticket's PR.
   Modes: quick, deep, review. A per-repo gate (off / soft / hard, with rules on
   size, paths and labels) decides whether the quiz is offered or required.
@@ -26,9 +29,17 @@ argument-hint: "[PR number|URL|ticket key] [quick|deep|review]"
 
 A long PR summary is easy to approve in seconds without reading it. This skill
 makes the user show they understand the change before they act on it: mark it
-ready, approve it, or merge it. Each round has 4 statements about the PR, and
-exactly 1 is false. The user finds the lie. The reveal shows the evidence for
-all 4, so a right pick confirms the understanding and a wrong one fixes it.
+ready, approve it, or merge it. Each round has 4 statements about one change
+in the PR, and exactly 1 is false. The user finds the lie. The reveal explains
+all 4 with their evidence, so a right pick confirms the understanding and a
+wrong one teaches it. The quiz is a way to learn the PR, not a test to trip
+the user up.
+
+**Who does what.** Claude writes the quiz. The user answers it. Every pick is
+the user's pick. In chat, say "you picked", "your pick" and "you got it
+right" or "the lie was C". Never "I missed", "I got it wrong", "my mistake",
+"we missed" or an apology for a wrong pick: Claude did not answer the
+question, and a wrong pick is not Claude's error.
 
 **Private.** The quiz, the answers and the log are for the user only. Never post
 any of it to a PR, a review, a ticket, a chat or a page. The log stays on this
@@ -174,22 +185,52 @@ A round has 4 statements, labelled A–D. Each has one category, in this order:
 | D | verification | tests, monitoring and alerts, and post-merge checks with their tracking |
 
 Give each round an id: `1`, `2`, `3`, and `1f` for the follow-up of round 1.
+
+**One focus per round.** All 4 statements of a round are about one change in
+the PR: a function and its tests, one hunk, one migration, or one decision
+from the ticket. The categories are 4 angles on that one change, not 4
+unrelated corners of the PR. Then the user reads one place, compares 4 claims
+about it, and learns that change well. Pick the focus before you spawn the
+drafter:
+
+- Round 1: the change that matters most for the decision (the core behaviour
+  change, usually the biggest or riskiest hunk).
+- Later rounds: the next change by importance. Never reuse a focus, except in
+  a follow-up.
+- A follow-up (`<id>f`): the same focus as the round it follows.
+
+**Difficulty.** Each round has a level. Choose it from the user's earlier
+picks in this quiz:
+
+| Level | When | The lie |
+| ----- | ---- | ------- |
+| `clear` | round 1, every follow-up, and any round after a wrong pick | gets something wrong that matters: the outcome, the caller, the scope, the reason. A user who read the `where` spots it. |
+| `close` | a round after a right pick | a near-miss: a wrong condition, a missing edge case, an off-by-one in a limit that matters. |
+
+Never go to `close` after a wrong pick, and never make a follow-up harder than
+the round it follows.
+
 Spawn **one drafter subagent** per round. Give it the evidence file path, the
-draft path `$WORK/round-<id>.draft.json`, the 4 categories in label order, and
-the rules below. Ask it to:
+draft path `$WORK/round-<id>.draft.json`, the focus, the level, the 4
+categories in label order, and the rules below. For a follow-up, also give it
+the missed round's revealed statements and lesson, so it can test the same
+idea from a new angle without repeating a statement. Ask it to:
 
 > Write `<draft path>` as JSON:
-> `{"slots": [{"category": "...", "where": "...", "truth": {"text": "...",
-> "evidence": "..."}, "lie": {"text": "...", "evidence": "...", "actual":
-> "..."}}, ...]}`, 4 slots in label order A–D. For each slot write one true
-> statement and one plausible near-miss lie on that slot's category, both about
-> the same place. `where` is that place, written so the user can open it and
-> read the code around it (see "Pointers" below); the truth and the lie share
-> it. `evidence` is `path:line`, a ticket quote or a commit; for the lie,
-> `actual` says what is really true. Follow the rules for pointers, lies and
-> alike statements below. Read only: change
-> nothing but the draft file. Reply with the single word `written` and nothing
-> else. Never quote a statement in your reply.
+> `{"focus": "...", "slots": [{"category": "...", "where": "...", "truth":
+> {"text": "...", "evidence": "...", "why": "..."}, "lie": {"text": "...",
+> "evidence": "...", "actual": "...", "why": "..."}}, ...]}`, 4 slots in label
+> order A–D. `focus` is the change given to you, in one short line. For each
+> slot write one true statement and one lie at the given level, on that slot's
+> category, both about the focus and the same place. `where` is that place,
+> written so the user can open it and read the code around it (see "Pointers"
+> below); the truth and the lie share it. `evidence` is `path:line`, a ticket
+> quote or a commit; for the lie, `actual` says what is really true. `why` is
+> one plain sentence that teaches: for the truth, why it holds and why it
+> matters; for the lie, what it gets wrong and how to see that at the `where`.
+> Follow the rules for pointers, lies and alike statements below. Read only:
+> change nothing but the draft file. Reply with the single word `written` and
+> nothing else. Never quote a statement in your reply.
 
 **Pointers.** Every slot has a `where`, shown under the statement, so the user
 can find the code and read the surrounding lines before they answer:
@@ -207,19 +248,24 @@ can find the code and read the surrounding lines before they answer:
 
 The statement and its `where` must agree: the statement is about the code at
 that place. The truth and the lie of a slot are about the same place, so the
-pointer never tells them apart.
+pointer never tells them apart. Every `where` is on the round's focus: the
+focus's code, its test, or the ticket or PR body section about it.
 
-**The lie is a plausible near-miss:**
+**The lie is plausible, at the round's level:**
 
-- a wrong condition (`>=` instead of `>`, "on retry" instead of "on the first
-  call");
-- a wrong caller or callee ("called from the save handler" when only the
-  autosave timer calls it);
-- a missing edge case ("handles empty input" when it does not);
-- scope the PR does not have ("also migrates the old rows");
-- or a wrong reason for a decision.
+- `clear`:
+  - a wrong outcome ("returns the cached value" when it refetches);
+  - a wrong caller or callee ("called from the save handler" when only the
+    autosave timer calls it);
+  - scope the PR does not have ("also migrates the old rows");
+  - a wrong reason for a decision.
+- `close`:
+  - a wrong condition ("on retry" instead of "on the first call", `>=`
+    instead of `>` where that boundary matters);
+  - a missing edge case ("handles empty input" when it does not).
 
-It must be false by the evidence, not by opinion.
+It must be false by the evidence, not by opinion. At either level it tests
+something that matters for the decision, never trivia.
 
 **All statements must look alike.** Any slot's lie can be asked next to any
 other slots' truths, so these points hold for the truth and the lie of every
@@ -242,8 +288,8 @@ Then seal the round:
 python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" seal --work "$WORK" --round <id>
 ```
 
-It prints the 4 statements with their labels, categories and `where`, and
-nothing about which one is false. On `bad_draft`, send the message back to the drafter
+It prints the round's `focus` and the 4 statements with their labels,
+categories and `where`, and nothing about which one is false. On `bad_draft`, send the message back to the drafter
 once.
 
 ## 7. Verify before showing
@@ -286,10 +332,11 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" check --work "$WORK" --round <i
    - 4 options, labels `A`–`D`; each description is the sealed statement word
      for word, then a new line `Where: <where>`.
 
-   The option boxes can be narrow. Just before the question, also print the 4
-   statements in chat, each as `**A** <statement>` with `↳ <where>` on the
-   next line, so the pointers are easy to copy. Print them exactly as sealed:
-   no comment, no order change, no emphasis on one.
+   The option boxes can be narrow. Just before the question, print the round
+   header `Round <id> — <focus>`, then the 4 statements in chat, each as
+   `**A** <statement>` with `↳ <where>` on the next line, so the pointers are
+   easy to copy. Print them exactly as sealed: no comment, no order change, no
+   emphasis on one.
 3. Run `date +%s` again when the answer comes back. The difference is that
    question's answer time.
 
@@ -305,34 +352,54 @@ If the user types something else instead of picking:
 python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" reveal --work "$WORK" --round <id> --pick <A-D>
 ```
 
-It prints the lie's label, whether the pick was `correct`, every statement
-with `true` and `evidence`, the lie's `actual`, and on a miss the
-`missed_category`. Show all 4 statements, each with:
+It prints `picked_by: "user"`, the user's `pick`, the lie's label, whether
+the pick was `correct`, a `feedback` line, the `focus`, every statement with
+`true`, `evidence` and `why`, the lie's `actual`, and on a wrong pick the
+`missed_category`.
 
-- **TRUE** or **FALSE**;
-- its category;
-- its `where`;
+**Open with `feedback`, word for word.** It is written to the user ("You
+picked B, but B is true. The lie was D …"), because the user made the pick.
+Keep that voice for the whole reveal: "you picked", "your pick". Never write
+as if Claude answered: no "I missed", "I got it wrong", "my mistake", "we
+missed", and no apology for the user's pick.
+
+Then teach. Show all 4 statements, the user's pick first, each with:
+
+- **TRUE** or **FALSE**, and "(your pick)" on the one the user picked;
+- its category and its `where`;
+- its `why`, the lesson in one sentence;
 - the evidence: `path:line` with the function or module, a ticket quote or a
   commit.
 
-For the lie, also say what is actually true.
+For the lie, also say what is actually true (`actual`). End the reveal with
+**Takeaway:** one or two sentences, in your own words, on what this round
+shows about the focus. On a wrong pick, the takeaway names what made the
+picked statement true and what to look for at the lie's `where` next time.
 
-- **Right pick:** the round is passed.
-- **Wrong pick:** explain in 2–3 sentences why the picked statement is true and
-  where the lie goes wrong. Then run a **harder follow-up round** (id
-  `<id>f`) on `missed_category`:
-  - all 4 slots are on that category;
-  - the near-misses are closer;
-  - draft and seal it as in section 6, verify it as in section 7 and ask as in
-    section 8.
+- **Right pick:** the round is passed. The next round may be `close` (see
+  section 6).
+- **Wrong pick:** run a **follow-up round** (id `<id>f`) so the user can apply
+  the lesson right away:
+  - the same focus as the missed round;
+  - all 4 slots on `missed_category`;
+  - level `clear`, never harder than the missed round;
+  - new statements that test the same idea from a new angle, never a repeat
+    of a statement the user has just seen;
+  - draft and seal it as in section 6, verify it as in section 7 and ask as
+    in section 8. Before you ask, say in one line that this round checks the
+    lesson just shown.
 
   A missed round counts as passed when its follow-up is passed. There is only
   one follow-up for each missed round. If the follow-up is missed too, the
-  quiz is failed. Reveal it, and stop.
+  quiz is failed. Reveal it, teach it the same way, and stop.
 
 Run the planned number of rounds. In `deep` mode the third round has slots
 A and B on decisions and C and D on scope-risk. Draft, seal and verify it the
 same way.
+
+**At the end**, after the last reveal, list the takeaways of every round in
+order, one line each with its focus, so the user leaves with a short summary
+of the PR. It stays in chat, like the rest of the quiz.
 
 ## 10. Log the result
 
@@ -425,4 +492,6 @@ How the config works:
   `pr_quiz.py seal`, and never open a draft, key or verdict file before the
   reveal.
 - Never write or paraphrase a skip reason for the user.
+- The user picks; Claude only writes the quiz. Never word a reveal as if
+  Claude missed the answer or made the user's pick.
 - Log every pass, fail and skip.

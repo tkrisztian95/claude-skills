@@ -15,16 +15,19 @@ Used by the pr-quiz skill and by the pr-quiz gate hook. Standard library only.
 
 Sealed rounds keep the lie's position out of the asking agent's hands, so it
 cannot leak it in chat before the user picks. A drafter writes
-<work>/round-<id>.draft.json: {"slots": [4 x {"category", "where", "truth":
-{"text", "evidence"}, "lie": {"text", "evidence", "actual"}}]}, in label order
-A-D. "where" points the user to the place to read (a repo path and the
-enclosing function or module); truth and lie share it.
+<work>/round-<id>.draft.json: {"focus", "slots": [4 x {"category", "where",
+"truth": {"text", "evidence", "why"}, "lie": {"text", "evidence", "actual",
+"why"}}]}, in label order A-D. "focus" names the one change the whole round is
+about. "where" points the user to the place to read (a repo path and the
+enclosing function or module); truth and lie share it. "why" is the one-line
+lesson shown at the reveal.
 `seal` draws the lie's slot with `secrets`, writes <work>/round-<id>.key.json
 (mode 600) and prints only the 4 statements. The verifier writes one
 "<label>: true|false ..." line per statement to <work>/round-<id>.verdict.txt;
 `check` compares it with the key and prints only "match" (plus the
 disagreeing labels on a mismatch, when the round is thrown away). `reveal`
-prints the key after the pick.
+prints the key after the pick, with a "feedback" line addressed to the user,
+who made the pick.
 
 Config (JSON), merged in this order, later overrides earlier key by key:
   1. built-in defaults
@@ -478,6 +481,9 @@ def read_draft(path):
     slots = draft.get("slots") if isinstance(draft, dict) else None
     if not isinstance(slots, list) or len(slots) != 4:
         raise Fail("bad_draft", "the draft needs \"slots\": a list of exactly 4, in label order A-D")
+    focus = draft.get("focus")
+    if not isinstance(focus, str) or not focus.strip():
+        raise Fail("bad_draft", "the draft needs \"focus\": the one change all 4 statements are about")
     for i, s in enumerate(slots):
         where = f"slot {LABELS[i]}"
         if not isinstance(s, dict) or s.get("category") not in CATEGORIES:
@@ -488,13 +494,14 @@ def read_draft(path):
         for side in ("truth", "lie"):
             v = s.get(side)
             if not isinstance(v, dict) or not str(v.get("text") or "").strip() \
-                    or not str(v.get("evidence") or "").strip():
-                raise Fail("bad_draft", f"{where}: \"{side}\" needs non-empty \"text\" and \"evidence\"")
+                    or not str(v.get("evidence") or "").strip() or not str(v.get("why") or "").strip():
+                raise Fail("bad_draft", f"{where}: \"{side}\" needs non-empty \"text\", \"evidence\" "
+                           "and \"why\" (the one-line lesson shown at the reveal)")
         if not str(s["lie"].get("actual") or "").strip():
             raise Fail("bad_draft", f"{where}: \"lie\" needs \"actual\", what is really true")
         if s["truth"]["text"].strip() == s["lie"]["text"].strip():
             raise Fail("bad_draft", f"{where}: the truth and the lie are the same text")
-    return slots
+    return focus.strip(), slots
 
 
 def write_private(path, obj):
@@ -514,21 +521,23 @@ def read_key(paths):
 
 def cmd_seal(a):
     paths = round_paths(a.work, a.round)
-    slots = read_draft(a.draft or paths["draft"])
+    focus, slots = read_draft(a.draft or paths["draft"])
     lie = secrets.randbelow(4)
     statements = []
     for i, s in enumerate(slots):
         side = "lie" if i == lie else "truth"
         # "where" belongs to the slot, not to the truth or the lie, so showing it gives nothing away.
         st = {"label": LABELS[i], "category": s["category"], "text": s[side]["text"].strip(),
-              "where": s["where"].strip(), "true": i != lie, "evidence": s[side]["evidence"].strip()}
+              "where": s["where"].strip(), "true": i != lie, "evidence": s[side]["evidence"].strip(),
+              "why": s[side]["why"].strip()}
         if i == lie:
             st["actual"] = s["lie"]["actual"].strip()
         statements.append(st)
-    write_private(paths["key"], {"round": a.round, "lie": LABELS[lie], "statements": statements})
+    write_private(paths["key"], {"round": a.round, "focus": focus, "lie": LABELS[lie],
+                                 "statements": statements})
     if os.path.exists(paths["verdict"]):
         os.remove(paths["verdict"])  # a verdict on an earlier draw says nothing about this one
-    return {"round": a.round, "sealed": True, "verdict_file": paths["verdict"],
+    return {"round": a.round, "sealed": True, "verdict_file": paths["verdict"], "focus": focus,
             "statements": [{k: st[k] for k in ("label", "category", "text", "where")} for st in statements]}
 
 
@@ -565,9 +574,19 @@ def cmd_reveal(a):
     if pick not in LABELS:
         raise Fail("bad_args", "--pick must be one of A, B, C, D")
     lie = next(st for st in key["statements"] if st["label"] == key["lie"])
-    res = {"round": a.round, "pick": pick, "lie": key["lie"], "correct": pick == key["lie"],
-           "statements": key["statements"]}
-    if pick != key["lie"]:
+    correct = pick == key["lie"]
+    # The user made the pick; the agent only wrote the quiz. Spell that out so
+    # the reveal never reads as if the agent missed the answer.
+    if correct:
+        feedback = f"You picked {pick}, and {pick} is the lie. You got this round right."
+    else:
+        nxt = ("This was the follow-up round, so the quiz ends here." if a.round.endswith("f")
+               else "This round goes to a follow-up on the same focus.")
+        feedback = (f"You picked {pick}, but {pick} is true. The lie was {key['lie']} "
+                    f"({lie['category']}). {nxt}")
+    res = {"round": a.round, "focus": key.get("focus", ""), "picked_by": "user", "pick": pick,
+           "lie": key["lie"], "correct": correct, "feedback": feedback, "statements": key["statements"]}
+    if not correct:
         res["missed_category"] = lie["category"]
     return res
 

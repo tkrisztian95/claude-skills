@@ -522,10 +522,12 @@ class Cli(unittest.TestCase):
 
 
 def draft(categories=("behaviour", "scope-risk", "decisions", "verification")):
-    return {"slots": [{"category": c, "where": f"src/app.py › handler_{i}()",
-                       "truth": {"text": f"truth {i}", "evidence": f"src/app.py:{i}"},
+    return {"focus": "src/app.py › handler() retry change",
+            "slots": [{"category": c, "where": f"src/app.py › handler_{i}()",
+                       "truth": {"text": f"truth {i}", "evidence": f"src/app.py:{i}",
+                                 "why": f"why truth {i}"},
                        "lie": {"text": f"lie {i}", "evidence": f"src/app.py:{i + 10}",
-                               "actual": f"actual {i}"}}
+                               "actual": f"actual {i}", "why": f"why lie {i}"}}
                       for i, c in enumerate(categories)]}
 
 
@@ -567,7 +569,8 @@ class Sealed(unittest.TestCase):
         self.assertEqual([s["label"] for s in res["statements"]], list("ABCD"))
         self.assertEqual(set(res["statements"][0]), {"label", "category", "text", "where"})
         self.assertEqual(res["statements"][2]["where"], "src/app.py › handler_2()")
-        for word in ('"lie"', '"true"', "evidence", "actual"):
+        self.assertEqual(res["focus"], "src/app.py › handler() retry change")
+        for word in ('"lie"', '"true"', "evidence", "actual", '"why"', "why truth", "why lie"):
             self.assertNotIn(word, raw)
 
     def test_seal_puts_the_lie_text_in_the_drawn_slot_and_truths_elsewhere(self):
@@ -602,6 +605,13 @@ class Sealed(unittest.TestCase):
         d = draft()
         d["slots"][3]["lie"]["text"] = d["slots"][3]["truth"]["text"]
         self.assertEqual(self.seal(d=d)[1]["error"], "bad_draft")
+        d = draft()
+        del d["focus"]
+        self.assertEqual(self.seal(d=d)[1]["error"], "bad_draft")
+        for side in ("truth", "lie"):
+            d = draft()
+            d["slots"][1][side]["why"] = " "
+            self.assertEqual(self.seal(d=d)[1]["error"], "bad_draft")
         self.assertEqual(self.run_cli("seal", "--work", self.work, "--round", "../x")[1]["error"], "bad_args")
 
     def test_check_matches_an_agreeing_verifier_and_prints_no_labels(self):
@@ -641,6 +651,34 @@ class Sealed(unittest.TestCase):
         wrong = next(lab for lab in "ABCD" if lab != lie)
         _, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "1", "--pick", wrong)
         self.assertEqual((res["correct"], res["lie"], res["missed_category"]), (False, lie, "decisions"))
+
+    def test_reveal_teaches_with_focus_and_why(self):
+        self.seal()
+        lie = self.key()["lie"]
+        _, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "1", "--pick", lie)
+        self.assertEqual(res["focus"], "src/app.py › handler() retry change")
+        for i, st in enumerate(res["statements"]):
+            self.assertEqual(st["why"], f"why {'lie' if st['label'] == lie else 'truth'} {i}")
+
+    def test_reveal_feedback_speaks_to_the_user_who_picked(self):
+        self.seal()
+        lie = self.key()["lie"]
+        _, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "1", "--pick", lie)
+        self.assertEqual(res["picked_by"], "user")
+        self.assertEqual(res["feedback"], f"You picked {lie}, and {lie} is the lie. You got this round right.")
+        wrong = next(lab for lab in "ABCD" if lab != lie)
+        _, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "1", "--pick", wrong)
+        self.assertTrue(res["feedback"].startswith(f"You picked {wrong}, but {wrong} is true. The lie was {lie}"))
+        for first_person in ("I ", "I'", " me", " my ", "We ", " we "):
+            self.assertNotIn(first_person, res["feedback"])
+
+    def test_a_missed_follow_up_promises_no_further_round(self):
+        self.seal(rnd="1f")
+        lie = self.key("1f")["lie"]
+        wrong = next(lab for lab in "ABCD" if lab != lie)
+        _, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "1f", "--pick", wrong)
+        self.assertNotIn("follow-up on the same focus", res["feedback"])
+        self.assertIn("follow-up round", res["feedback"])
 
     def test_reveal_before_seal_is_an_error(self):
         code, res, _ = self.run_cli("reveal", "--work", self.work, "--round", "9", "--pick", "A")
