@@ -27,6 +27,11 @@ each, with its reason word for word:
 
 - {date} {repo} PR {n}: "{reason}"
 
+Then every soft-mode skip with no reason (`quiz.soft_skips_no_reason`), one
+line each:
+
+- {date} {repo} PR {n}: {none given | no reason}
+
 ## Open loops
 
 Things started in the window that are not closed. One line each, with a link

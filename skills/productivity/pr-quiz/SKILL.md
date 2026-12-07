@@ -59,7 +59,8 @@ JSON object. An error prints `{"error": "<code>", "message": "..."}` and exits
 - **Quiz mode** (second argument):
   - `quick`: 1 round;
   - `deep`: 3 rounds, and the last one is on decisions and scope-risk;
-  - `review`: someone else's PR before you approve it, logged as `kind=review`;
+  - `review`: someone else's PR before you approve it. The log's `kind`
+    comes from the PR's author, not from this mode (section 10);
   - no mode: the round count comes from config `rounds[<gate mode>]`.
 
 ## 2. Find the PR
@@ -101,8 +102,13 @@ It prints `mode`, the `matched_rules`, `rounds` for that mode and the PR facts.
 - **`off`:** say the gate is off for this PR, and name the rule that turned it
   off. If the user asked for the quiz directly, run it anyway. If another skill
   sent you here, stop.
-- **`soft`:** offer the quiz. The user may skip it. Log a skip with
-  `--result skip`. A reason is optional.
+- **`soft`:** offer the quiz. The user may skip it. A skip before an
+  approving review or `gh pr ready` needs a short reason. Ask once, in one
+  line: "Why is the quiz not needed here?" Pass the answer word for word as
+  `--reason`, with `--result skip`. Any short reason is fine in soft mode. If
+  the user declines or says nothing useful, don't ask again: log `--reason
+  "none given"` and let them go on. Never write a reason for them.
+  `pr_quiz.py log` rejects a soft skip with no `--reason` at all.
 - **`hard`:** the user must pass the quiz on this head SHA before marking the
   PR ready or approving it. First run `pr_quiz.py status --repo <owner/name>
   --pr <n>`. If `satisfied` is already true, say how (`via`: `pass` or `skip`)
@@ -121,8 +127,9 @@ It prints `mode`, the `matched_rules`, `rounds` for that mode and the PR facts.
   answer word for word as `--reason`. Never write, complete or paraphrase a
   reason yourself, and never suggest one. `pr_quiz.py log` rejects reasons
   under 10 characters and generic ones such as "skip", "no time", "n/a",
-  "later" or "ok". On a rejection, show the message and ask again once. If the
-  second reason is also rejected, the gate stays closed.
+  "later" or "ok", and it rejects "none given". On a rejection, show the
+  message and ask again once. If the second reason is also rejected, the gate
+  stays closed.
 - **`true`:** a skip needs no reason. Log a reason if the user gives one.
 
 A skip is valid only for this head SHA, for `pass_valid_hours`.
@@ -409,11 +416,21 @@ Log every outcome: a pass, a fail, or a skip.
 python3 "${CLAUDE_SKILL_DIR}/scripts/pr_quiz.py" log --repo <owner/name> --pr <n> \
   --head-sha <headRefOid> --mode <gate mode> --result pass|fail|skip \
   --rounds <rounds asked, follow-ups included> --missed <categories of missed lies, comma-separated> \
-  --answer-seconds <mean seconds per question> --kind author|review [--reason "<user's words>"] \
+  --answer-seconds <mean seconds per question> [--reason "<user's words>"] \
   --cwd "$PWD"
 ```
 
-- `--kind review` is for `review` mode, or for any PR the user did not write.
+- **Kind is decided by the script, not by you.** Leave `--kind` out. The
+  script compares the PR author (`gh pr view --json author`) with the
+  signed-in user (`gh api user`): the same login logs `kind: author`, another
+  login logs `kind: review`. It does not depend on the quiz mode, or on which
+  skill ran earlier in the session (`self-review` on your own PR, then
+  `pr-review` on a teammate's, is still `review` for the teammate's). Pass
+  `--kind author|review` only when the script fails with `kind_unknown`
+  (`gh` cannot tell). If it prints a warning that it ignored your `--kind`,
+  repeat the warning.
+- `--reason` is required for a skip in `soft` mode (the user's line, or
+  `none given`), and for a skip in `hard` mode as section 3 says.
 - `--missed` is empty on a clean pass. A fail always has at least one category.
 - The log is `${SESSION_RETRO_DIR:-~/.claude/retros}/quiz.jsonl`. The
   `session-retro` skill reads it for pass rate, skips, answer speed, the

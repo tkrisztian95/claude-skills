@@ -179,7 +179,7 @@ stateDiagram-v2
   Feedback --> SelfReview : re-run offered after fixes
   Ready --> Approved : reviewers approve
   Approved --> Merged : YOU merge, never a skill
-  Merged --> Cleanup : ship-stack after merge, or wrap
+  Merged --> Cleanup : post-merge, ship-stack after merge, or wrap
   Cleanup --> Verify : check tracked in the ticket
   Verify --> Retro : session-retro
   Retro --> [*]
@@ -220,8 +220,9 @@ Two transitions need more words:
   a thread only when you name that too.
 - **Cleanup to Verify.** A test-plan item that can only be checked after merge
   goes into the originating ticket, or a new issue when there is none. `open-pr`
-  and `ship-stack` draft that before the merge. `wrap` flags merged PRs whose
-  unticked items are not tracked anywhere.
+  and `ship-stack` draft that before the merge. `post-merge` offers to track
+  any that are still untracked right after you say "merged", and `wrap` flags
+  merged PRs whose unticked items are not tracked anywhere.
 
 ## 3. What runs without you asking
 
@@ -249,6 +250,7 @@ flowchart LR
     selfrev["self-review"]
     findings["pr-findings"]
     addr["address-review"]
+    postmerge["post-merge<br/>when you say merged"]
     qrule(["shared quiz rule<br/>before ready or approve"])
     quiz["pr-quiz"]
     tracker["tracker<br/>gh issue by default,<br/>jira if configured"]
@@ -270,6 +272,7 @@ flowchart LR
   ship -.->|"post-merge checks, ticket moves"| tracker
   wrap -.->|"hands off"| openpr
   wrap -.->|"hands off"| addr
+  postmerge -.->|"ticket to Done, post-merge checks, on your yes"| tracker
   retro -->|"reads"| qlog
   setup -.->|"writes, on your yes"| qcfg
   setup -.->|"env var, on your yes"| consent
@@ -321,7 +324,9 @@ tool names, not skills, so it covers any skill that runs these:
   and `pr-review`'s reviews and comments;
 - `jira` writes through `acli` (create, edit, transition, comment);
 - `linear` writes through the Linear MCP tools (`save_issue`, `save_comment`);
-- `wrap`'s outward items: comments, marking ready, closing a PR, ticket moves.
+- `wrap`'s outward items: comments, marking ready, closing a PR, ticket moves;
+- `post-merge`'s ticket moves and new issues (its remote-branch delete is a
+  `git push`, held only by the skill's own rule).
 
 It never covers `gh pr edit` or `git push`. So `ship-stack`'s reviewer requests
 and retargets, every PR-body edit, and pushes are held only by the skills' own
@@ -352,6 +357,7 @@ The calls, with their source:
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
 | `wrap` | `recap` | lists today's other sessions with `recap`'s scanner; one FYI line when `recap` is not installed | `wrap` section 2 |
 | `focus` | `wrap` | `/focus done` runs `wrap` first, if installed | `focus` "Other commands" |
+| `post-merge` | `jira`, `linear` or `gh issue` | moves the linked ticket to Done and tracks untracked post-merge checks, each on your yes | `post-merge` section 6 |
 | `focus` | review ledger | reads each linked PR's `address-review` ledger for the board's progress bar | `focus` "/focus (no arguments)" |
 | `sonar-gate` | none | not a skill call: it offers to write `.claude/sonar.md`, or tells you to run `/tkrisztian95-skills-setup` | `sonar-gate` "Configuration" |
 
@@ -392,6 +398,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
 | "/focus", "what am I working on", "I lost track" | `focus` | losing the thread across sessions, repos and PRs; drifting off-topic in one session; follow-ups that branch off and get forgotten | `~/.claude/focus/config.json` (buckets by folder, hint level), or `CLAUDE_FOCUS_DIR`; `TKRISZTIAN95_FOCUS=1` for the hooks |
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks, sessions left waiting on you | none |
+| "merged", "merged, clean up", "merged, what now?" | `post-merge` | a leftover remote branch, worktree or local branch; discarded uncommitted work; a ticket left In Review; post-merge checks nobody tracks; an installed plugin that never got the change | none; needs `gh`; reads `~/.claude/plugins` (or `CLAUDE_CONFIG_DIR`) for the installed marketplace |
 | "/recap", "what was that session about", "where did I leave off" | `recap` | forgetting what a session was for, resuming a session that is still running, a recap that leaves your machine | none; reads `~/.claude/projects` and `~/.claude/sessions` |
 | "/ship-stack" (you only) | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |

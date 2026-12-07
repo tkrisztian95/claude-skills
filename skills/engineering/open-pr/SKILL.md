@@ -535,9 +535,12 @@ is author-added, leave it.
   `python3 <dir>/scripts/pr_quiz.py mode --repo <owner/name> --pr <n>` and act
   on its `mode`:
   - `off`: no quiz.
-  - `soft`: offer `/pr-quiz` once. If the user declines, log it with
+  - `soft`: offer `/pr-quiz` once. If the user declines, ask once for one
+    line: "Why is the quiz not needed here?" Then log it with
     `pr_quiz.py log --repo <owner/name> --pr <n> --head-sha <headRefOid>
-    --mode soft --result skip`.
+    --mode soft --result skip --reason "<their words>"`. If they decline to
+    give one, use `--reason "none given"` and go on. Never write the reason
+    for them. The script sets the log's author or review kind from `gh`.
   - `hard`: run `pr_quiz.py status --repo <owner/name> --pr <n>`. If
     `satisfied` is false, run `/pr-quiz` first. Go on only when `status` says
     `satisfied: true`. A skip in hard mode goes through `/pr-quiz`.

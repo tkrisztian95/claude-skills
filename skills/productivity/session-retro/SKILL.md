@@ -58,6 +58,7 @@ The script is read-only and uses only the standard library. It writes:
   (`$RETRO_DIR/quiz.jsonl`), if it exists:
   - pass rate, skips, answer seconds and the category missed most;
   - every hard-mode skip with its reason;
+  - every soft-mode skip with no reason (`none given`, or none logged);
   - `gated_actions`: `gh pr ready` and approving `gh pr review` commands with
     no quiz pass for that PR before them.
 - `corpus.jsonl`: one line per session. It holds each message the user typed,
