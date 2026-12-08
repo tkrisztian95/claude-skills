@@ -3,8 +3,9 @@ name: github-image-upload
 description: >-
   Attach an image, screenshot, GIF or short video to a GitHub pull request,
   issue or comment. `gh` and the GitHub API cannot upload images, but the web
-  comment box can: with browser automation (Claude in Chrome or the Chrome
-  DevTools MCP) in a browser signed in to GitHub, drop the original image file
+  comment box can: with browser automation in the browser signed in to GitHub
+  (Claude in Chrome in your own Chrome first; never a fresh, signed-out debug
+  Chrome from the Chrome DevTools MCP), drop the original image file
   onto the comment box, wait for GitHub to turn it into a
   https://github.com/user-attachments/assets/… URL, read that URL, clear the
   box without posting, then use the URL in the PR or issue description, a
@@ -38,10 +39,9 @@ to mush and the reviewer can't read it.
 
 ## What you need
 
-- **A browser tool**: Claude in Chrome (`find`, `file_upload`,
-  `javascript_tool`) or the Chrome DevTools MCP (`upload_file`,
-  `evaluate_script`, `take_snapshot`). Load the tools before you start.
-- **A browser signed in to GitHub** as the user, with access to the repo.
+- **A browser tool that drives the browser signed in to GitHub** as the user,
+  with access to the repo. See "Pick the browser" below: usually Claude in
+  Chrome, not the Chrome DevTools MCP.
 - **The image as a file on disk**, PNG for screenshots. Where it comes from:
   - a file path the user gave;
   - a file you rendered (a chart, a diagram export);
@@ -60,6 +60,45 @@ to mush and the reviewer can't read it.
 
 If any of these is missing, stop and say which one. Leave the image slot for
 the user. Never write a guessed or placeholder `user-attachments` URL.
+
+## Pick the browser
+
+The upload uses the GitHub session of the browser that does it. The two
+browser tools usually drive **different** browsers:
+
+- **Claude in Chrome** drives the user's own Chrome, the one they use every
+  day and are signed in to GitHub in.
+- **The Chrome DevTools MCP** usually starts its own debug Chrome with a
+  fresh profile. That browser is not signed in to GitHub, so a GitHub tab
+  there shows a sign-in page and the upload cannot work.
+
+So:
+
+1. **Use Claude in Chrome when it is available.** Load its tools in one
+   ToolSearch call (`tabs_context_mcp`, `tabs_create_mcp`, `navigate`,
+   `find`, `file_upload`, `javascript_tool`), call `tabs_context_mcp`, and
+   open the GitHub page with `tabs_create_mcp` and `navigate`. Do the whole
+   upload with these tools. Do not call the DevTools MCP's `new_page`,
+   `navigate_page`, `select_page` or `upload_file`, even when its tools are
+   already loaded or load first.
+2. **Use the DevTools MCP only** when Claude in Chrome is not available, or
+   the user says to use it (for example, they set it up to attach to their
+   own Chrome).
+3. **Check the sign-in before you upload.** In the GitHub tab, run:
+
+   ```js
+   document.querySelector('meta[name="user-login"]')?.content || ''
+   ```
+
+   It returns the signed-in login, or an empty string when the browser is
+   signed out. Never sign in yourself and never type a password.
+   - Empty in the DevTools debug browser: close the tab you opened there and
+     switch to Claude in Chrome. If Claude in Chrome is not available, stop
+     and ask the user to connect it, or to sign in to GitHub in the debug
+     browser themselves.
+   - Empty in Claude in Chrome: if `list_connected_browsers` shows more than
+     one browser, `select_browser` the next one and check again. Otherwise
+     stop and ask the user to sign in to GitHub in that browser.
 
 ## 1. Check the image before uploading
 
@@ -101,23 +140,18 @@ cropped image before you upload it.
 ## 2. Upload through the comment box
 
 1. **Open a page in the same repo** that has a comment box: the PR or issue
-   you are attaching to. Use the "Add a comment" box at the bottom of the
-   Conversation tab. Uploading in the same repo keeps private-repo access the
-   same as the target.
+   you are attaching to, in the browser you picked and checked above. Use
+   the "Add a comment" box at the bottom of the Conversation tab. Uploading
+   in the same repo keeps private-repo access the same as the target.
 2. **Hand the file to the comment textarea.** GitHub's current PR page has
    no `input[type="file"]` in the page until you click "Paste, drop, or click
    to add files", and that click opens a native file picker the browser tool
    cannot use. **Never click that link** (one exception: the DevTools route
-   below). Keep the file's own bytes and name. Pick the route for your tool:
+   below). Keep the file's own bytes and name. Pick the route for the tool
+   you chose in "Pick the browser":
 
-   - **Chrome DevTools MCP.** `take_snapshot`, find the uid of the "Paste,
-     drop, or click to add files" control under the comment box, and call
-     `upload_file` with that uid and the absolute path. The tool catches the
-     file chooser itself, so no native dialog opens. This is the only case
-     where you may target that control. The path must be on the machine
-     that runs the browser.
-   - **Claude in Chrome.** `file_upload` needs an `input[type="file"]` ref,
-     and the comment box has none. Add a temporary input, fill it, then hand
+   - **Claude in Chrome** (the default). `file_upload` needs an
+     `input[type="file"]` ref, and the comment box has none. Add a temporary input, fill it, then hand
      the file to the textarea as a drop:
      1. `javascript_tool`:
 
@@ -145,6 +179,13 @@ cropped image before you upload it.
      attachments, the session's uploads or outputs folders, folders the user
      connected), under 10 MB per call. It rejects any other path: ask the
      user to share the file or connect its folder.
+   - **Chrome DevTools MCP** (only when "Pick the browser" chose it and the
+     sign-in check passed). `take_snapshot`, find the uid of the "Paste,
+     drop, or click to add files" control under the comment box, and call
+     `upload_file` with that uid and the absolute path. The tool catches the
+     file chooser itself, so no native dialog opens. This is the only case
+     where you may target that control. The path must be on the machine
+     that runs the browser.
    - **Neither works.** Stop and ask the user to drag the file into the
      comment box, then continue at step 3. Do not fall back to
      `upload_image` with a screenshot of the file: see "Upload the original
