@@ -139,6 +139,26 @@ class GateTest(unittest.TestCase):
         self.write_ledger(rec + "- Follow-up: ENG-912\n")
         self.assertAllowed(self.run_gate(RESOLVE))
 
+    def test_introduced_followup_needs_link_and_reason_but_no_fix(self):
+        rec = (
+            BASE
+            + "- Verdict: real\n- Base check: passes on main, path B is new in this PR\n- Scope: introduced-followup\n"
+        )
+        reason = "- Deferred because: needs a schema change; user agreed to ship without it\n"
+        self.write_ledger(rec + reason + "- Follow-up: will file later\n")
+        self.assertBlocked(self.run_gate(RESOLVE), "missing `Follow-up` link")
+        self.write_ledger(rec + "- Follow-up: ENG-912\n")
+        self.assertBlocked(self.run_gate(REPLY), "missing `Deferred because`")
+        # No Fix / Verify (after) / Inverse check: the fix lands in the follow-up.
+        self.write_ledger(rec + reason + "- Follow-up: ENG-912\n")
+        self.assertAllowed(self.run_gate(REPLY))
+        self.assertAllowed(self.run_gate(RESOLVE))
+
+    def test_introduced_with_deferred_prose_points_to_introduced_followup(self):
+        rec = BASE + "- Verdict: real\n- Base check: passes on main\n- Scope: introduced, deferred to a follow-up\n"
+        self.write_ledger(rec + "- Follow-up: ENG-912\n")
+        self.assertBlocked(self.run_gate(REPLY), "`Scope: introduced-followup`")
+
     def test_pre_existing_required_needs_reason(self):
         rec = INTRODUCED.replace("Scope: introduced", "Scope: pre-existing-required")
         self.write_ledger(rec)
@@ -264,7 +284,16 @@ class ParseFieldsTest(unittest.TestCase):
             record = fh.read().split("\n## ", 1)[1]
         names = set(self.gate.parse_fields(record))
         expected = {n.lower() for n in self.gate.BASE_FIELDS + self.gate.FIX_FIELDS}
-        expected |= {"base check", "scope", "required because", "follow-up", "reply", "posted", "not posted"}
+        expected |= {
+            "base check",
+            "scope",
+            "required because",
+            "deferred because",
+            "follow-up",
+            "reply",
+            "posted",
+            "not posted",
+        }
         self.assertLessEqual(expected, names)
 
 

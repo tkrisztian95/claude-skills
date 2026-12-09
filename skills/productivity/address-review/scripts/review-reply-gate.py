@@ -4,7 +4,8 @@
 Blocks replying to or resolving a GitHub PR review thread from the Bash tool
 unless the thread has a complete record in the review ledger: the claim, the
 probes that confirm and try to disprove it, a verdict, and — for real issues —
-the scope decision plus the fix evidence or the follow-up link.
+the scope decision plus the fix evidence or the follow-up link (and, for an
+issue the PR added but defers, the reason it waits).
 
 Wire it as a Claude Code PreToolUse hook on the Bash tool (see SKILL.md).
 Reads the hook payload as JSON on stdin. Exit 0 = allow; exit 2 = block, with
@@ -37,7 +38,7 @@ SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
 LINK_RE = re.compile(r"https?://\S+|\b[A-Z][A-Z0-9]+-\d+\b|#\d+\b")
 
 VERDICTS = ("real", "not-reproducible", "reviewer-wrong", "needs-discussion")
-SCOPES = ("introduced", "pre-existing-required", "pre-existing-followup")
+SCOPES = ("introduced", "introduced-followup", "pre-existing-required", "pre-existing-followup")
 
 BASE_FIELDS = ("Claim", "Probe (confirm)", "Probe (disprove)", "Verdict")
 FIX_FIELDS = ("Fix", "Verify (after)", "Inverse check")
@@ -144,11 +145,19 @@ def check_record(fields, action):
         problems += [f"missing `{n}`" for n in FIX_FIELDS if not filled(fields, n)]
         if filled(fields, "Fix") and not SHA_RE.search(fields["fix"]):
             problems.append("`Fix` must name the commit SHA that fixes it")
+    if (
+        scope == "introduced"
+        and not filled(fields, "Fix")
+        and re.search(r"defer|follow-?up", fields.get("scope", ""), re.I)
+    ):
+        problems.append("if the fix is deferred to a follow-up, write `Scope: introduced-followup`")
     if scope == "pre-existing-required" and not filled(fields, "Required because"):
         problems.append("missing `Required because` (why this PR cannot be complete without the pre-existing fix)")
-    if scope == "pre-existing-followup":
+    if scope == "introduced-followup" and not filled(fields, "Deferred because"):
+        problems.append("missing `Deferred because` (why the fix for an issue this PR added waits for a follow-up)")
+    if scope in ("introduced-followup", "pre-existing-followup"):
         if not filled(fields, "Follow-up") or not LINK_RE.search(fields.get("follow-up", "")):
-            problems.append("missing `Follow-up` link (issue/PR URL or ticket key) for the out-of-scope fix")
+            problems.append("missing `Follow-up` link (issue/PR URL or ticket key) for the deferred fix")
     return problems
 
 
