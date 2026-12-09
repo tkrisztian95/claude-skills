@@ -191,6 +191,10 @@ counts as **introduced** — the PR exposes it.
 For each `real` item:
 
 - `introduced` — the PR added or exposed it. Fix it in this PR.
+- `introduced-followup` — the PR added or exposed it, but the fix is deferred
+  to a follow-up (separate PR or ticket), for example because it needs a
+  larger change than this PR should carry. Only the user can make this call.
+  Record why under `Deferred because`, and link the follow-up.
 - `pre-existing-required` — it reproduces on the base branch too, but this PR
   **cannot work or be complete** without the fix. Fix it here, in its own
   commit, and record why under `Required because`. Example: a PR that sends
@@ -202,9 +206,9 @@ For each `real` item:
   without it. Do **not** fix it here. Propose a follow-up (separate PR or a
   ticket in the repo's tracker).
 
-"Pre-existing" is not a way to drop a real bug: every `pre-existing-followup`
-ends with a follow-up link in the ledger. If you're unsure whether the PR needs
-the fix, it's the user's call — ask.
+"Pre-existing" or "deferred" is not a way to drop a real bug: every
+`*-followup` scope ends with a follow-up link in the ledger. If you're unsure
+whether the PR needs the fix, it's the user's call — ask.
 
 Before changing any code, show the user the full table:
 
@@ -212,8 +216,9 @@ Before changing any code, show the user the full table:
 | ------ | -------- | ----- | ------- | ----- | -------- | ---- |
 
 Then proceed with `introduced` fixes, and **wait for the user** on:
-`needs-discussion` items, every `pre-existing-*` decision, and before creating
-any ticket or follow-up PR (that is outward-facing). Thread replies and
+`needs-discussion` items, every `pre-existing-*` and `introduced-followup`
+decision, and before creating any ticket or follow-up PR (that is
+outward-facing). Thread replies and
 resolves wait too: they go out only through the approval in step 7.
 
 ## 5. Fix with red → green, plus the inverse
@@ -365,8 +370,11 @@ batch; the user's approval decides what is posted):
 - **Fixed** (`introduced` / `pre-existing-required`): `Fixed in commit <full
   40-char sha>.` plus one line of evidence (`<test>` failed before, passes
   now). No footer. Resolve.
-- **Follow-up**: confirm it's real, say it also reproduces on `<base>` (and how
-  you checked), and link the follow-up. Footer. Resolve.
+- **Follow-up** (`pre-existing-followup`): confirm it's real, say it also
+  reproduces on `<base>` (and how you checked), and link the follow-up.
+  Footer. Resolve.
+- **Deferred** (`introduced-followup`): confirm it's real and that this PR
+  added it, say why the fix waits, and link the follow-up. Footer. Resolve.
 - **Reviewer wrong**: the evidence — `file:line` of the guard, the test that
   passes, the contract. Footer. Resolve bot threads (Copilot, CodeRabbit);
   leave human reviewers' threads open for them unless the user says otherwise.
@@ -472,6 +480,8 @@ from a `-F query=@file` — it finds each `PRRT_` id's ledger record and blocks
 - `introduced` / `pre-existing-required`: plus `Fix` (with a commit SHA),
   `Verify (after)`, `Inverse check`; `pre-existing-required` also needs
   `Required because`;
+- `introduced-followup`: plus `Deferred because` and a `Follow-up` URL or
+  ticket key;
 - `pre-existing-followup`: plus a `Follow-up` URL or ticket key;
 - `needs-discussion`: replying is allowed, resolving is blocked.
 
