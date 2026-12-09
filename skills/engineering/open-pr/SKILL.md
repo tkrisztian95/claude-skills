@@ -19,7 +19,7 @@ description: >-
   tables (before/after screenshots in one row, variants as columns, related
   diagrams as columns named by the part they show, extra diagrams collapsed)
   so the body stays short. After opening, offers `self-review` on the draft
-  and suggests a `/rename` when the session name no longer fits the PR.
+  and suggests a `/rename` in the format `<Project> - <TICKET> <task> (<status>)`.
 ---
 
 # Open a Pull Request
@@ -521,22 +521,21 @@ is author-added, leave it.
   the pr-quiz reminder, when the quiz rule applies, as a statement), then the
   rename line below if there is one, then one question: the self-review offer.
   Never end with two questions.
-- **Suggest a session name that fits the PR.** A session named after its PR
-  is easy to find later in `claude --resume`, `/recap` and the session list.
-  Take the name the user set from the conversation (a harness note such as
-  `The user named this session "<name>"`), or else from the transcript (an
-  automatic `aiTitle` does not count):
-
-  ```bash
-  [ -n "$CLAUDE_CODE_SESSION_ID" ] && find ~/.claude/projects -name "$CLAUDE_CODE_SESSION_ID.jsonl" -exec jq -r 'select(.type=="custom-title") | .customTitle' {} + 2>/dev/null | tail -1
-  ```
-
-  Suggest a rename when there is no name the user set, or when the name no
-  longer describes this PR (the topic moved on since it was set). Leave it
-  when the name fits. Claude cannot rename a session: write one line the user
-  can copy, e.g. "Rename this session? `/rename <Project> - <topic>`". Build
-  the name from the PR title, and follow the pattern of the user's other names
-  when there is one. Suggest it once per PR; don't repeat it when ignored.
+<!-- shared:session-name -->
+- **Suggest a session name in the fixed format.** Parallel sessions are found
+  by name, so after this step the name should say the work and its state:
+  `<Project> - <TICKET> <task> (<status>)`, for example
+  `shop-api - ABC-123 fix login redirect (draft PR #42)`. Status is one of
+  `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, `PR #N closed`;
+  leave the ticket out when there is none. If the `session-name` skill is
+  installed, build the name with its script (`session_name.py suggest --task
+  "<2-5 words>"`) instead of typing it, and run `apply` only when the user
+  says yes. Otherwise write the line by hand. Claude cannot run `/rename`:
+  end the reply with one line the user can copy, such as "Rename this
+  session? `/rename shop-api - ABC-123 fix login redirect (draft PR #42)`".
+  Skip it when the current name already ends with this status. Suggest it
+  once per status; do not repeat it when ignored.
+<!-- /shared:session-name -->
 - **Offer a self-review** as the closing question: "Draft is up. Run
   `self-review` on it now?" (it hardens the PR before a human sees it). Only
   offer: a self-review starts up to 10 agents, so wait for the user's yes.
