@@ -1,7 +1,7 @@
 {
   "name": "tkrisztian95-skills",
-  "version": "0.31.0",
-  "description": "Agent skills for daily engineering and review work: opening and reviewing PRs, addressing review feedback, Sonar fixes, CI triage, Jira and Linear, starting a project (charter, ADRs, agent guidance), pre-mortems, second opinions, and server audits.",
+  "version": "0.32.0",
+  "description": "Agent skills for daily engineering and review work: opening and reviewing PRs, Slack review asks for PR stacks, addressing review feedback, Sonar fixes, CI triage, Jira and Linear, starting a project (charter, ADRs, agent guidance), pre-mortems, second opinions, and server audits.",
   "author": {
     "name": "Krisztian Toth",
     "url": "https://github.com/tkrisztian95"
@@ -30,6 +30,7 @@
     "./skills/productivity/pr-review",
     "./skills/productivity/recap",
     "./skills/productivity/rename-suggest",
+    "./skills/productivity/review-request",
     "./skills/productivity/self-review",
     "./skills/productivity/session-retro",
     "./skills/productivity/wrap"
