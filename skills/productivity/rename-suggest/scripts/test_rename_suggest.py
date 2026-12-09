@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for session_name.py. Run: python3 -m unittest discover -s skills/productivity/session-name/scripts -v
+"""Tests for rename_suggest.py. Run: python3 -m unittest discover -s skills/productivity/rename-suggest/scripts -v
 
 Each test builds a throwaway git repo (so the project name and branch are known)
 and a fake transcript, then runs the script as a subprocess: `hook` with a
@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(HERE, "session_name.py")
+SCRIPT = os.path.join(HERE, "rename_suggest.py")
 SID = "0f0e0d0c-1111-2222-3333-444455556666"
 
 
@@ -40,7 +40,7 @@ class Base(unittest.TestCase):
         with open(self.transcript, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"type": "ai-title", "aiTitle": "auto title"}) + "\n")
         self.env = dict(os.environ, CLAUDE_PROJECTS_DIR=self.projects, CLAUDE_CODE_SESSION_ID=SID)
-        self.env.pop("TKRISZTIAN95_SESSION_NAME", None)
+        self.env.pop("TKRISZTIAN95_RENAME_SUGGEST", None)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -155,13 +155,13 @@ class HookTest(Base):
         self.assertEqual(self.hook(bash("echo 'gh pr merge 3'")), "")
 
     def test_off_switch(self):
-        env = dict(self.env, TKRISZTIAN95_SESSION_NAME="0")
+        env = dict(self.env, TKRISZTIAN95_RENAME_SUGGEST="0")
         self.assertEqual(self.hook(bash("gh pr merge 3"), env=env), "")
 
     def test_bad_payload_is_a_non_blocking_error(self):
         proc = self.run_script("hook", stdin="not json")
         self.assertEqual(proc.returncode, 1)
-        self.assertIn("session-name hook:", proc.stderr)
+        self.assertIn("rename-suggest hook:", proc.stderr)
         self.assertIn("hint is OFF for this call", proc.stderr)
 
 

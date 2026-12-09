@@ -29,8 +29,8 @@
     "./skills/productivity/pr-quiz",
     "./skills/productivity/pr-review",
     "./skills/productivity/recap",
+    "./skills/productivity/rename-suggest",
     "./skills/productivity/self-review",
-    "./skills/productivity/session-name",
     "./skills/productivity/session-retro",
     "./skills/productivity/wrap"
   ]

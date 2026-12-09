@@ -209,21 +209,21 @@ you say nothing matched.
 
 Once work on the ticket starts in this session (status `no PR`):
 
-<!-- shared:session-name -->
+<!-- shared:rename-suggest -->
 - **Suggest a session name in the fixed format.** Parallel sessions are found
   by name, so after this step the name should say the work and its state:
   `<Project> - <TICKET> <task> (<status>)`, for example
   `shop-api - ABC-123 fix login redirect (draft PR #42)`. Status is one of
   `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, `PR #N closed`;
-  leave the ticket out when there is none. If the `session-name` skill is
-  installed, build the name with its script (`session_name.py suggest --task
+  leave the ticket out when there is none. If the `rename-suggest` skill is
+  installed, build the name with its script (`rename_suggest.py suggest --task
   "<2-5 words>"`) instead of typing it, and run `apply` only when the user
   says yes. Otherwise write the line by hand. Claude cannot run `/rename`:
   end the reply with one line the user can copy, such as "Rename this
   session? `/rename shop-api - ABC-123 fix login redirect (draft PR #42)`".
   Skip it when the current name already ends with this status. Suggest it
   once per status; do not repeat it when ignored.
-<!-- /shared:session-name -->
+<!-- /shared:rename-suggest -->
 
 In Linear, "not started" means a status of type backlog, unstarted or triage.
 Read the issue with `get_issue`, then call `list_issue_statuses` for its team

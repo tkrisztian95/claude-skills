@@ -129,8 +129,8 @@ fails CI when a PR forgets. After the merge, installed users run
 | [pr-quiz](./skills/productivity/pr-quiz/SKILL.md) | Check that you understand a PR before you mark it ready or approve it: a "3 truths and 1 lie" quiz built from the diff, the PR body, the linked ticket, the review threads and the session's decisions. Each round focuses on one change and asks about its behaviour, scope and risk, decisions, and verification; lies start as clear mistakes and get closer only after right picks. Each statement points to the file and function to read, the lie's position is sealed by a script so it never shows before you pick, and a read-only subagent verifies every statement before you see it. The reveal teaches: why each statement is true or false, the evidence, and a takeaway; a wrong pick is named as yours and brings a follow-up on the same change at the same level. A per-repo gate (off / soft / hard, with rules on size, paths and labels) offers or requires it; results go to a local log that `session-retro` reads. Never posted. |
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | Review someone else's PR and follow through: shows findings and draft comments for approval before posting anything (drafts only from findings `pr-findings` re-checked at confidence 80 or more), attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Surfaces what bots and reviewers already flagged (a SonarCloud gate that passed with new issues, CodeRabbit/Copilot threads) without re-posting it. Shows the PR's technical and business impact. For findings under 80, lets you verify them with agents that run a probe in a throwaway worktree, or approve without digging deeper. On an approval after fixes, adds a 👍 to the author's thank-you or fix-summary comment as a read marker. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
 | [recap](./skills/productivity/recap/SKILL.md) | Recap one Claude Code session, this one or a past one found by id, title words or "yesterday": what it was about, what got done (commits, PRs, pushes), what is still open (an unanswered question, a needs-input marker, deferred "later" items), the next step, and the command to resume it. Reads the local transcripts with a standard-library scanner, says whether the session is still running, and changes nothing. |
+| [rename-suggest](./skills/productivity/rename-suggest/SKILL.md) | Name the session in one format so parallel sessions stay apart: `<Project> - <TICKET> <task> (<status>)`, e.g. `shop-api - ABC-123 fix login redirect (draft PR #42)`. Reads the project, ticket key and PR status (no PR, draft, in review, merged, closed) from git and `gh`; you only give the task words. Suggests the `/rename` line, or applies the name when you ask. A hook (on by default) suggests it when a branch starts or a PR is opened, marked ready, merged or closed. |
 | [self-review](./skills/productivity/self-review/SKILL.md) | Harden your own PR, usually a fresh draft, before a human reviews it: runs `pr-findings` on it, then offers to verify the lower-confidence findings, to fix the shown ones on your branch (red before, green after, ask before pushing), or to rebase onto the base and resolve merge conflicts when the PR has them, and to run again on the new commits; after 2–3 rounds it recommends a `second-opinion` from another model. `open-pr` offers it after opening a draft, and `address-review` offers a re-run after each round of fixes. Posts nothing. |
-| [session-name](./skills/productivity/session-name/SKILL.md) | Name the session in one format so parallel sessions stay apart: `<Project> - <TICKET> <task> (<status>)`, e.g. `shop-api - ABC-123 fix login redirect (draft PR #42)`. Reads the project, ticket key and PR status (no PR, draft, in review, merged, closed) from git and `gh`; you only give the task words. Suggests the `/rename` line, or applies the name when you ask. A hook (on by default) suggests it when a branch starts or a PR is opened, marked ready, merged or closed. |
 | [session-retro](./skills/productivity/session-retro/SKILL.md) | Run a retrospective on your last N days of Claude Code sessions from the local transcripts: scores your interactions 1–5 on an 8-dimension rubric with evidence (consent on outward actions, steering, verification, loop closure, and more), finds what slipped, lists learnings, proposes fixes (memory, rules, hooks, skills), and tracks the trend across retros. Report stays local. |
 | [wrap](./skills/productivity/wrap/SKILL.md) | End-of-day finish-line sweep: a read-only scanner reports your open PRs (stale drafts, conflicts, failing checks, unresolved threads, approved but unmerged), unpushed/behind branches, worktrees whose PR merged or closed, uncommitted work and stashes, and merged PRs whose test plan has unticked post-merge items not tracked in any ticket; Claude adds the session's untracked "later"/handoff items, today's other sessions that are still running or wait on your answer (through `recap`), and, if a Linear/Jira tool is present, merged-PR tickets not done. Proposes one action each and applies only the ones you pick. |
 
@@ -380,7 +380,7 @@ The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
 symlink install must copy its three `PostToolUse` entries into its own
 `settings.json`, as for the gates above.
 
-### Session name (on by default)
+### Rename suggest (on by default)
 
 A `PostToolUse` hook for one failure: several sessions run in parallel, and
 their names (an automatic title, or one set hours ago) no longer say which
@@ -396,21 +396,21 @@ with one line you can copy:
 ```
 
 Status is `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged` or
-`PR #N closed`. Say yes and Claude runs the `session-name` skill's `apply`,
+`PR #N closed`. Say yes and Claude runs the `rename-suggest` skill's `apply`,
 which writes the name the way `/rename` does. It stays quiet when the name
 already ends with that status. On a new branch it stays quiet when the name
 already follows the format. It needs `python3` and `git`.
 
 It is on by default because it only adds context. **Disable** it with
-`TKRISZTIAN95_SESSION_NAME=0` in `env` of `~/.claude/settings.json`.
+`TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of `~/.claude/settings.json`.
 
 **Failure.** The hook never blocks. An error shows
-`session-name hook: <reason>, hint is OFF for this call`; a missing script
-shows `session-name hook: script not found at <path>, hint is OFF`. Run
-`/session-name` to get the name at any time.
+`rename-suggest hook: <reason>, hint is OFF for this call`; a missing script
+shows `rename-suggest hook: script not found at <path>, hint is OFF`. Run
+`/rename-suggest` to get the name at any time.
 
 The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
-[`session_name.py`](./skills/productivity/session-name/scripts/session_name.py).
+[`rename_suggest.py`](./skills/productivity/rename-suggest/scripts/rename_suggest.py).
 A `link-skills.sh` symlink install must copy its two `PostToolUse` entries
 into its own `settings.json`, as for the gates above.
 

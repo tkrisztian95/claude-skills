@@ -1,7 +1,9 @@
 ---
-name: session-name
+name: rename-suggest
 description: >-
-  Name the current Claude Code session in one fixed format, so parallel
+  Companion to Claude Code's built-in `/rename`: `/rename` sets a name you
+  type, `/rename-suggest` builds it for you. Names the session in one fixed
+  format, so parallel
   sessions stay easy to tell apart in `claude --resume`, `/recap` and the
   session list: `<Project> - <TICKET> <task> (<status>)`, for example
   `shop-api - ABC-123 fix login redirect (draft PR #42)`. Reads the project,
@@ -9,15 +11,19 @@ description: >-
   and `gh`, so the format is never typed by hand. Suggests the `/rename` line,
   or applies the name directly when asked. A bundled hook suggests it on its
   own when a branch starts or a PR is opened, marked ready, merged or closed.
-  Use when the user says "/session-name", "name this session", "rename this
+  Use when the user says "/rename-suggest", "name this session", "rename this
   session", "suggest a session name", "what should I call this session",
   "update the session name", "rename it to the PR status", or "I'm lost
   between my sessions".
 argument-hint: "[apply] [task words]"
-allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/session_name.py *)
+allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py *)
 ---
 
-# Session name: one format for every session
+# Rename suggest: one name format for every session
+
+The built-in `/rename <name>` sets whatever name you type. `/rename-suggest`
+is its companion: it builds the name in a fixed format and gives you the
+`/rename` line to run, or sets the name itself with `apply`.
 
 Several sessions run in parallel, each on its own ticket or PR. Their names
 only help when they say which work each one holds and how far it got. This
@@ -53,7 +59,7 @@ dotfiles - zsh startup cleanup (PR #9 in review)
 2. **Build the name.**
 
    ```bash
-   python3 ${CLAUDE_SKILL_DIR}/scripts/session_name.py suggest --task "<task words>"
+   python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --task "<task words>"
    ```
 
    It prints JSON: `name`, `rename` (the line to copy), the parts it found,
@@ -63,10 +69,10 @@ dotfiles - zsh startup cleanup (PR #9 in review)
    title do not name. `gh` missing or not signed in means status `no PR`; say
    so when a PR exists.
 3. **Suggest or apply.**
-   - Default (`/session-name`): show the `rename` line in one line the user
+   - Default (`/rename-suggest`): show the `rename` line in one line the user
      can copy, for example "Rename this session? `/rename shop-api - ABC-123
      fix login redirect (draft PR #42)`".
-   - When the user asked to apply it (`/session-name apply`, "rename it",
+   - When the user asked to apply it (`/rename-suggest apply`, "rename it",
      "yes" to a suggestion), run the same command with `apply` in place of
      `suggest`. It appends the name to this session's transcript, the same
      record `/rename` writes, so `claude --resume`, `/recap` and the session
@@ -87,13 +93,13 @@ dotfiles - zsh startup cleanup (PR #9 in review)
 
 ## The hook (on by default)
 
-`hooks/hooks.json` runs `session_name.py hook` after Bash, `EnterWorktree` and
+`hooks/hooks.json` runs `rename_suggest.py hook` after Bash, `EnterWorktree` and
 MCP pull-request tools. When a branch or worktree starts (`no PR`), or a PR is
 opened, marked ready, merged or closed (`gh pr`, `glab mr`, or an MCP
 `create_pull_request` / `update_pull_request` / `merge_pull_request`), it asks
 Claude to end its reply with the `/rename` line for the new status, and to run
 `apply` if the user says yes. It stays quiet when the current name already
 ends with that status, and on a new branch when the name already follows the
-format. Turn it off with `TKRISZTIAN95_SESSION_NAME=0` in `env` of
+format. Turn it off with `TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of
 `~/.claude/settings.json`. It never blocks; an error shows
-`session-name hook: <reason>, hint is OFF for this call`.
+`rename-suggest hook: <reason>, hint is OFF for this call`.

@@ -149,7 +149,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_SESSION_NAME\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *\"gh pr \"*|*\"glab mr \"*|*checkout*|*switch*|*worktree*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/session-name/scripts/session_name.py\"; if [ ! -f \"$f\" ]; then echo \"session-name hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\" hook",
+            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *\"gh pr \"*|*\"glab mr \"*|*checkout*|*switch*|*worktree*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\" hook",
             "timeout": 10
           }
         ]
@@ -159,7 +159,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_SESSION_NAME\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/session-name/scripts/session_name.py\"; if [ ! -f \"$f\" ]; then echo \"session-name hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook",
+            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook",
             "timeout": 10
           }
         ]

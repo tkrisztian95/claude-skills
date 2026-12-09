@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Session names in one format, so parallel sessions stay easy to tell apart.
 
-    python3 session_name.py suggest --task "<2-5 words>" [--cwd DIR]
-    python3 session_name.py apply   --task "<2-5 words>" [--cwd DIR] [--session ID]
-    python3 session_name.py hook    (PostToolUse hook: reads the hook payload on stdin)
+    python3 rename_suggest.py suggest --task "<2-5 words>" [--cwd DIR]
+    python3 rename_suggest.py apply   --task "<2-5 words>" [--cwd DIR] [--session ID]
+    python3 rename_suggest.py hook    (PostToolUse hook: reads the hook payload on stdin)
 
 `suggest` prints JSON: the name, its parts, and the `/rename` line. `apply` also
 writes the name to the session's transcript, the record `/rename` writes, so
@@ -41,7 +41,7 @@ Claude Code cannot rename a session from a tool call, so this only adds context.
 It stays quiet when the current name (the last `/rename`, read from the
 transcript) already ends with the new status.
 
-Off with TKRISZTIAN95_SESSION_NAME=0. Never blocks: any error prints one line to
+Off with TKRISZTIAN95_RENAME_SUGGEST=0. Never blocks: any error prints one line to
 stderr and exits 1, which Claude Code shows as a non-blocking hook error.
 """
 
@@ -51,7 +51,7 @@ import re
 import subprocess
 import sys
 
-ENV_VAR = "TKRISZTIAN95_SESSION_NAME"
+ENV_VAR = "TKRISZTIAN95_RENAME_SUGGEST"
 
 KEY_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9})-([1-9][0-9]{0,6})(?![0-9])")
 # Ticket-shaped words that are standards, hashes or CVEs, not tickets.
@@ -324,7 +324,7 @@ def hint(payload):
             "out of date."
         )
     return (
-        f"[session-name] This session's work changed state ({new_status}). {have} The user runs several "
+        f"[rename-suggest] This session's work changed state ({new_status}). {have} The user runs several "
         "sessions in parallel and finds them by name. At the end of your reply, add one line they can copy: "
         f"`{suggestion}`. Replace <task> with 2-5 words on what the session does, from the PR title, the "
         "ticket or the conversation."
@@ -348,7 +348,7 @@ def hook_main():
         payload = json.load(sys.stdin)
         text = hint(payload)
     except Exception as exc:  # noqa: BLE001 - a hint hook must never break the session
-        sys.stderr.write(f"session-name hook: {type(exc).__name__}: {exc}, hint is OFF for this call\n")
+        sys.stderr.write(f"rename-suggest hook: {type(exc).__name__}: {exc}, hint is OFF for this call\n")
         return 1
     if text:
         print(
@@ -451,7 +451,9 @@ def transcript_for(session_id):
 def apply_name(name, session_id):
     path = transcript_for(session_id)
     if not path:
-        raise SystemExit(f"session-name: no transcript found for session {session_id!r}; use the /rename line instead")
+        raise SystemExit(
+            f"rename-suggest: no transcript found for session {session_id!r}; use the /rename line instead"
+        )
     rec = {"type": "custom-title", "customTitle": name, "sessionId": session_id}
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -485,10 +487,10 @@ def main(argv=None):
     out["up_to_date"] = out["current"] == out["name"]
     if args.cmd == "apply":
         if out["needs_task"]:
-            raise SystemExit('session-name: no task words; pass --task "<2-5 words>"')
+            raise SystemExit('rename-suggest: no task words; pass --task "<2-5 words>"')
         if not args.session:
             raise SystemExit(
-                "session-name: no session id (CLAUDE_CODE_SESSION_ID is unset); use the /rename line instead"
+                "rename-suggest: no session id (CLAUDE_CODE_SESSION_ID is unset); use the /rename line instead"
             )
         out["previous"] = out["current"]
         out["applied_to"] = apply_name(out["name"], args.session)
