@@ -48,11 +48,13 @@ flowchart LR
   selfrev -->|"no-ask"| findings["pr-findings<br/>report only, any PR"]
   openpr -.->|"quiz gate, before you mark ready"| quiz["/pr-quiz"]
   quiz --> ready["you mark ready"]
+  ready -.->|"Slack ask for the batch"| ask["/pr-ask-review<br/>stack + standalone, intent first"]
 
   Q -->|"my PR is done"| ship["/ship-stack<br/>personal, not shipped"]
   ship -->|"no-ask, per PR"| findings
   ship -->|"quiz gate"| quiz
   Q -->|"findings only, no comments"| findings
+  Q -->|"ask the team to review"| ask
 
   Q -->|"review feedback landed"| addr["/address-review"]
   addr -.->|"offers a re-run after fixes"| selfrev
@@ -165,6 +167,7 @@ stateDiagram-v2
   state "Self-review" as SelfReview
   state "Quiz gate" as Quiz
   state "Ready for review" as Ready
+  state "Review asked" as Asked
   state "Review feedback" as Feedback
   state "Approved" as Approved
   state "Merged" as Merged
@@ -182,7 +185,8 @@ stateDiagram-v2
   SelfReview --> Draft : fix on your yes, then offers a re-run
   SelfReview --> Quiz : pr-quiz gate before ready (open-pr, ship-stack rule)
   Quiz --> Ready : YOU mark ready
-  Ready --> Feedback : reviewers comment
+  Ready --> Asked : pr-ask-review, YOU post the Slack ask
+  Asked --> Feedback : reviewers comment
   Feedback --> Ready : address-review, YOU approve the replies
   Feedback --> SelfReview : re-run offered after fixes
   Ready --> Approved : reviewers approve
@@ -256,6 +260,7 @@ flowchart LR
     pm["pre-mortem"]
     prrev["pr-review"]
     selfrev["self-review"]
+    askrev["pr-ask-review"]
     findings["pr-findings"]
     addr["address-review"]
     postmerge["post-merge<br/>when you say merged"]
@@ -287,6 +292,9 @@ flowchart LR
   setup -.->|"env var, on your yes"| consent
 
   openpr -.->|"risky change"| pm
+  openpr -.->|"points to, after ready"| askrev
+  selfrev -.->|"points to, after ready"| askrev
+  ship -.->|"offers, after ready"| askrev
   openpr -.->|"screenshot"| imgup
   ship -.->|"screenshots"| imgup
   openpr -.-> qrule
@@ -411,6 +419,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "/focus", "what am I working on", "I lost track" | `focus` | losing the thread across sessions, repos and PRs; drifting off-topic in one session; follow-ups that branch off and get forgotten | `~/.claude/focus/config.json` (buckets by folder, hint level), or `CLAUDE_FOCUS_DIR`; `TKRISZTIAN95_FOCUS=1` for the hooks |
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks, sessions left waiting on you | none |
 | "merged", "merged, clean up", "merged, what now?" | `post-merge` | a leftover remote branch, worktree or local branch; discarded uncommitted work; a ticket left In Review; post-merge checks nobody tracks; an installed plugin that never got the change | none; needs `gh`; reads `~/.claude/plugins` (or `CLAUDE_CONFIG_DIR`) for the installed marketplace |
+| "give me a slack to ask review for the stack", "short slack for PR 123" | `pr-ask-review` | a review ask with no "why", a stack listed out of order, PRs from a related session forgotten, a draft nobody is notified about, a message posted without your word | none; needs `gh`; reads `~/.claude/projects` and, when used, `~/.claude/focus` |
 | "/recap", "what was that session about", "where did I leave off" | `recap` | forgetting what a session was for, resuming a session that is still running, a recap that leaves your machine | none; reads `~/.claude/projects` and `~/.claude/sessions` |
 | "/rename-suggest", "name this session", "rename it" | `rename-suggest` | look-alike session names, a hand-typed name in the wrong format, a name that still says draft after the merge | `TKRISZTIAN95_RENAME_SUGGEST=0` turns the hook off; needs `git`, and `gh` for PR status |
 | "/ship-stack" (you only) | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |

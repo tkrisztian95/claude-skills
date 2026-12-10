@@ -121,7 +121,8 @@ Skip the question only when there is nothing to fix, nothing under 80,
 on the PR" section has nothing open (no open Sonar issue, unanswered thread
 or `CHANGES_REQUESTED`).
 Then say the PR looks ready for human review, and remind the user that marking
-it ready is their step. When findings are clear but something else is open,
+it ready is their step. If `pr-ask-review` is installed, name the step after
+it in the same line: "Once it is ready, `/pr-ask-review` writes the Slack ask. A statement, not a question. When findings are clear but something else is open,
 name what is left instead of calling it ready.
 
 ## 4. Fix on your branch

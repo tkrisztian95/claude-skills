@@ -340,6 +340,12 @@ Write temporary body files to the session scratchpad, not to the repo.
 
    If the list is empty, say so and ask who to add. Never guess a reviewer.
 
+7. **Slack ask.** When `pr-ask-review` is installed and at least one PR is now
+   ready, offer it once, as the last question of this step: "Write the Slack
+   message asking for review of this stack?" On yes, run it with one `--pr`
+   per PR of the stack, so it does not have to guess the batch. It prints the
+   text to paste and posts nothing.
+
 ## Step 4: Track (optional)
 
 Skip this step when the config has no status page target and the user did not

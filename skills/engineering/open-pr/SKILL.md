@@ -457,7 +457,11 @@ final review.
 Return the PR URL and say it is a draft, with the command to mark it ready:
 `gh pr ready <n>`. If `pr-quiz` is installed, remind the user to run
 `/pr-quiz <n>` before they mark it ready (a statement, not a question; the
-rule in "After opening" applies when they mark it ready). Then write the approved ticket edits or issues and link them (see
+rule in "After opening" applies when they mark it ready). If `pr-ask-review`
+is installed, add in the same statement that once the PR (or the whole stack)
+is ready, `/pr-ask-review` writes the Slack message that asks the team to
+review it. GitHub doesn't notify reviewers about a draft, so the ask comes
+after ready, not before. Then write the approved ticket edits or issues and link them (see
 "Post-merge checks get tracked").
 
 ## Adding a screenshot through the browser
@@ -518,7 +522,8 @@ is author-added, leave it.
 ## After opening
 
 - **Close the report in this order:** the PR URL and `gh pr ready <n>` (with
-  the pr-quiz reminder, when the quiz rule applies, as a statement), then the
+  the pr-quiz reminder, when the quiz rule applies, and the `pr-ask-review`
+  pointer, both as statements), then the
   rename line below if there is one, then one question: the self-review offer.
   Never end with two questions.
 <!-- shared:rename-suggest -->
