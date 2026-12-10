@@ -1,4 +1,4 @@
-"""Unit tests for review_request_scan.py. Run: python3 -m unittest discover -s <this dir> -v"""
+"""Unit tests for pr_ask_review_scan.py. Run: python3 -m unittest discover -s <this dir> -v"""
 
 import contextlib
 import io
@@ -11,7 +11,7 @@ from datetime import timedelta
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import review_request_scan as rr  # noqa: E402
+import pr_ask_review_scan as rr  # noqa: E402
 
 
 def iso(hours_ago: float) -> str:

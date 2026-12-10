@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Read-only PR collector for the `review-request` skill.
+"""Read-only PR collector for the `pr-ask-review` skill.
 
-Finds the pull requests that belong in one review-request message: the PRs of
+Finds the pull requests that belong in one pr-ask-review message: the PRs of
 this session (or of named sessions, PRs or a focus topic), the PRs of related
 sessions, and the rest of every stack they sit in. Then reads each PR with
 `gh` and orders stacks bottom-up. Prints JSON Lines, one record per line:
@@ -16,7 +16,7 @@ sessions, and the rest of every stack they sit in. Then reads each PR with
   summary   counts, so "nothing found" is distinguishable from "not run"
 
 Usage:
-  review_request_scan.py collect [--session current|<id or prefix>]...
+  pr_ask_review_scan.py collect [--session current|<id or prefix>]...
                                  [--pr <owner/repo#N | PR URL>]...
                                  [--topic <focus topic slug>]
                                  [--related] [--since 14d]

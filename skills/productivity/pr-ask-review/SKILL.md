@@ -1,5 +1,5 @@
 ---
-name: review-request
+name: pr-ask-review
 description: >-
   Write the Slack message that asks your team to review a batch of PRs: one
   stack, a stack plus standalone PRs, or a single PR, around one topic or work
@@ -13,17 +13,28 @@ description: >-
   Slack only when you name the channel and say "post". Use when the user says
   "give me a slack", "slack to ask review", "slack for my PR stack", "write a
   review request", "request review message", "ping the team to review these
-  PRs", "short slack for PR 123", or "give me a slack like: <opener>".
+  PRs", "short slack for PR 123", or "give me a slack like: <opener>". Comes
+  after the PRs are marked ready; `open-pr` and `self-review` point to it.
 argument-hint: "[short] [related] [PR refs...] [like: <opener>]"
-allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/review_request_scan.py *)
+allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/pr_ask_review_scan.py *)
 ---
 
-# Review request: one Slack message for a batch of PRs
+# PR ask review: one Slack message for a batch of PRs
 
 You finished a batch of work: a stack of PRs, maybe some standalone ones next
 to it, all around one topic. Reviewers need one message that says what the
 batch is for, in what order to read it, and what each PR does. This skill
 collects the PRs, checks their live state and writes that message.
+
+## Where it fits
+
+`open-pr` opens the drafts, `self-review` hardens them, `pr-quiz` checks you
+understand them, you mark them ready, then this skill writes the ask. GitHub
+doesn't notify reviewers about a draft, so the ask belongs after ready.
+`open-pr` and `self-review` point here in their closing line, and `ship-stack`
+offers it after it marks a stack ready. Asked for while PRs are still drafts,
+write the message anyway and put "mark #N ready before you post" first in the
+notes under it.
 
 ## Ground rules
 
@@ -55,7 +66,7 @@ not summarize one away.
 ## 1. Collect the PRs
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/review_request_scan.py collect --related
+python3 ${CLAUDE_SKILL_DIR}/scripts/pr_ask_review_scan.py collect --related
 ```
 
 Keep this form: it matches the skill's `allowed-tools` rule. Add arguments as
