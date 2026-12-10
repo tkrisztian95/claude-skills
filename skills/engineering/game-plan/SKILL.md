@@ -8,7 +8,10 @@ description: >-
   splits the problem on what gates each part (a sign-off, another team, a host
   fix, nothing), sweeps the neighbours that could break, and orders the steps so
   the ungated ones ship first, each behind the flag pattern the repo already
-  uses. Adds a side track for gaps outside the goal, a failure plan per step,
+  uses. Raises the sharp questions itself (was this asked for before, is
+  "done" really done, what about the neighbours) and asks the decisions (gate,
+  rollout, scope, which gaps to file, which release) in question dialogs.
+  Adds a side track for gaps outside the goal, a failure plan per step,
   numbered decisions, ticket drafts with relations (created only on an explicit
   yes), a lane map of the path and one handoff per ticket. Writes a plan file
   that `focus` imports to track the execution. Plans only; changes nothing
@@ -56,6 +59,42 @@ worked through one session at a time.
   already established (tickets found, code read, decisions made) and reuse
   it. Still re-check ticket and PR states in stage 1, because they change
   while you work.
+
+## Driving questions
+
+A good plan comes from a few sharp questions asked at the right stage. Ask
+them yourself; do not wait for the user to think of them. There are two kinds.
+
+**Probes: you answer them from the code and the tracker,** and show the
+answer with its evidence. Ask the user only when the evidence runs out.
+
+| Stage | Probe | What a good answer shows |
+|---|---|---|
+| 1 | Was this asked for before? | An earlier ticket, its follow-ups and notes, found in every project, not only the current one |
+| 1 | Is "done" really done? | Each Done or In Review ticket checked against its spec or design doc: a part the spec calls a placeholder or a stand-in is not done |
+| 1 | Which PR actually ships which ticket? | Read from each PR's diff and paths, not its title. A PR that names one ticket can carry another's scope |
+| 2 | What can ship with nobody's sign-off? | The ungated parts, named, so they go first |
+| 3 | What about the neighbours? | Hosts, plugins, lookups, stored data, other services: what each does with the change, and how loudly it fails |
+| 3 | What identifies "the same thing" across sessions or hosts? | The key the feature stores or matches on (document id, user, tenant), and where it is empty, unstable or shared |
+
+**Decisions: the user answers them.** Ask them in a question dialog when the
+tool is available (up to four per dialog, your recommendation first and
+marked "(Recommended)", one line on what each option costs), else as a
+numbered list with your default. Ask each at its stage, not all up front,
+and only the ones the plan needs.
+
+| Stage | Decision | Typical options |
+|---|---|---|
+| 0 | What is the end state, in one sentence? | Only when the goal is vague |
+| 4 | How is each step gated? | The switch pattern the repo already has (name it, `path:line`) · a new one, only if none fits |
+| 4 | How does it roll out? | One switch for everyone, with a hard skip for unsafe neighbours · an allowlist per host, tenant or platform |
+| 4 | Which variants are in scope? | All modes, platforms or review types · only the one in the reference design |
+| 5 | Which side-track gaps get a ticket? | Multi-select, one option per gap; an unpicked gap is recorded as "not needed" |
+| 7 | Which project or release does each new ticket go in? | The goal's release · the backlog project where its related tickets live |
+| 8 | Show the path as a map? | A private artifact · a local HTML file · no map |
+
+An answer can change the path. Redo the stage it affects before you go on,
+and say what changed.
 
 ## Stage 0. Target
 
@@ -116,15 +155,15 @@ Put each external gate (a sign-off, another team) on the path as its own
 point, before the step it holds back. Show the path in one line:
 `step 1 → step 2 → step 3 → [sign-off] → step 4`.
 
-Then list the **decisions** the path depends on, numbered, each with your
-default. Ask them and wait. The answers can change the path; redo stage 4 if
-they do.
+Then ask the stage 4 decisions from "Driving questions" (gate, rollout,
+variants) and any others this path depends on. Wait for the answers. They can
+change the path; redo stage 4 if they do.
 
 ## Stage 5. Side track
 
 Gaps from stages 1 and 3 that the goal does not need: one line each with why
-it matters later and which step it would unblock. The user picks which to
-file; "not needed" is a valid answer and gets recorded.
+it matters later and which step it would unblock. Ask which to file as one
+multi-select question; an unpicked gap is recorded as "not needed".
 
 ## Stage 6. Failure
 
