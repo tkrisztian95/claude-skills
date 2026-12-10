@@ -40,6 +40,14 @@ Who has to say yes before a part ships.
   **reorder** so ungated parts ship first.
 - Who gives the sign-off, and when? Is there a ticket to track it?
   → **new ticket** for the gate, or a **blocker** on the existing one.
+- Must the sign-off come before the build, or can it be the last step? When
+  every step hides behind a switch that is off in production, the sign-off
+  can be the final ticket: "sign off and turn on by default". Reviewers then
+  judge the real thing on dev and staging. Cost: a late condition (encryption,
+  an opt-out) lands as rework at the end, so show the reviewers what is built
+  and stored early, informally.
+  → **gate** before the gated part, or a final **new ticket** blocked by
+  every step it turns on.
 - Does a part need a review by another team or code owner?
   → **blocker**, and time for it on the path.
 
@@ -51,6 +59,13 @@ How the change reaches users, and how it is taken back.
   parameter, a dev toggle, a remote flag)? Can every step hide behind it?
   → **guard**. A step that cannot hide behind it gets **split** into an
   additive part and a part behind the switch.
+- Is the switch its own step? When several steps hide behind it, add the
+  switch (and its dev toggle) first, as a small step that changes nothing,
+  so the steps after it only read it.
+  → **new ticket** first on the path, a **blocker** on every step behind it.
+- One switch for the whole goal, or one per part? One is simpler; several
+  let a part go live while another waits for its gate.
+  → one **guard**, or a **split** per switch.
 - One switch for everyone, or an allowlist per platform, host, tenant or
   user group? A percentage, a beta group?
   → per-target **new tickets** to turn it on, or a **guard** that skips the
@@ -92,6 +107,11 @@ What the product needs, and when.
 - Must it match a reference (another app, a design) exactly, or behaviour
   only?
   → **split** a design pass from the behaviour.
+- Is there new UI? Build it first as a display-only component with stories
+  or a preview, fed by fixtures, with no data or API behind it. Design review
+  is often the slowest part; this step has no blockers and runs in parallel.
+  A later step wires it to real data.
+  → **split** look from wiring, **reorder** the look first.
 
 ## 6. Dependencies
 
@@ -109,11 +129,17 @@ What must exist first, and who owns it.
 
 What is stored, for how long, and what happens to old data.
 
-- Does the change store new data? Where, keyed on what, for how long?
-- Does it need clearing on sign-out, account switch or a reset?
+- Does the change store new data? Which store (small and synchronous, or
+  large and asynchronous), keyed on what (user, account, tenant, device)?
+- How long is it kept: an age limit, a count cap, or both? Which entry is the
+  index, so related data goes when it goes?
+- What clears it: sign-out (for every account, finished before any
+  redirect), a different user signing in, an account switch, a reset, the
+  switch turned off, a change of format?
 - Does old data need migrating, or can it be dropped?
-  → **split** the storage step from the step that reads it, **new ticket**
-  for a migration, **gate** when stored content needs a privacy sign-off.
+  → **split** the storage step from the step that reads it, **guard** for the
+  cleanup rules, **new ticket** for a migration, **gate** when stored
+  content needs a privacy sign-off.
 
 ## 8. Size
 
