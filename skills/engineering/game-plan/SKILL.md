@@ -8,11 +8,11 @@ description: >-
   splits the problem on what gates each part (a sign-off, another team, a host
   fix, nothing), sweeps the neighbours that could break, and orders the steps so
   the ungated ones ship first, each behind the flag pattern the repo already
-  uses. Raises the sharp questions itself (was this asked for before, is
-  "done" really done, what about the neighbours) and asks the decisions (gate,
-  rollout, scope, which gaps to file, which release) in question dialogs.
-  Adds a side track for gaps outside the goal, a failure plan per step,
-  numbered decisions, ticket drafts with relations (created only on an explicit
+  uses. Guides you through lenses (history, gatekeeping, rollout, technical
+  and product constraints, dependencies, data, size): answers what it can
+  from the code, asks the few questions that change the work items, and shows
+  which steps split, gain a blocker, reorder or get cut. Adds a side track for gaps outside the goal, a failure plan per step,
+  ticket drafts with relations (created only on an explicit
   yes), a lane map of the path and one handoff per ticket. Writes a plan file
   that `focus` imports to track the execution. Plans only; changes nothing
   until approved. Use for "break this down", "how do we get there
@@ -60,41 +60,43 @@ worked through one session at a time.
   it. Still re-check ticket and PR states in stage 1, because they change
   while you work.
 
-## Driving questions
+## Lenses
 
-A good plan comes from a few sharp questions asked at the right stage. Ask
-them yourself; do not wait for the user to think of them. There are two kinds.
+A plan is only as good as the questions behind it. Look at the goal through
+each lens and ask its questions yourself; do not wait for the user to think
+of them. The full questions per lens, and what each answer does to the plan,
+are in [references/lenses.md](references/lenses.md).
 
-**Probes: you answer them from the code and the tracker,** and show the
-answer with its evidence. Ask the user only when the evidence runs out.
-
-| Stage | Probe | What a good answer shows |
+| Lens | The question with the biggest impact | Typical effect on the plan |
 |---|---|---|
-| 1 | Was this asked for before? | An earlier ticket, its follow-ups and notes, found in every project, not only the current one |
-| 1 | Is "done" really done? | Each Done or In Review ticket checked against its spec or design doc: a part the spec calls a placeholder or a stand-in is not done |
-| 1 | Which PR actually ships which ticket? | Read from each PR's diff and paths, not its title. A PR that names one ticket can carry another's scope |
-| 2 | What can ship with nobody's sign-off? | The ungated parts, named, so they go first |
-| 3 | What about the neighbours? | Hosts, plugins, lookups, stored data, other services: what each does with the change, and how loudly it fails |
-| 3 | What identifies "the same thing" across sessions or hosts? | The key the feature stores or matches on (document id, user, tenant), and where it is empty, unstable or shared |
+| History | Was this asked for before, and is what is marked done really done? | reuse a ticket, reopen one, fix drift |
+| Gatekeeping | Who must say yes before a part ships (security, privacy, legal, product, design, another team)? | a gate on the path; the gated part split off; ungated parts first |
+| Rollout | Which switch does the repo already use, and does it turn on for everyone or per platform, tenant or group? | a guard per step; per-target tickets to turn it on |
+| Technical constraints | Which platforms behave differently, and does a shared contract (API, schema, SDK) change? | split per platform; the contract change as its own PR ahead of its consumers |
+| Product constraints | Which variants are in scope, and what is a must-have for which release? | split per variant; a cut line between release and backlog |
+| Dependencies | What must exist first (another team, repo, service, design, data), and who owns it? | blocked-by relations; tickets in another team's tracker |
+| Data | What is stored, keyed on what, for how long, and who must approve storing it? | the storage step split from the step that reads it; a migration ticket |
+| Size | Does each step merge as one PR that one reviewer reads in one sitting? | split until each step has one gate, one repo, one visible result |
 
-**Decisions: the user answers them.** Ask them in a question dialog when the
-tool is available (up to four per dialog, your recommendation first and
-marked "(Recommended)", one line on what each option costs), else as a
-numbered list with your default. Ask each at its stage, not all up front,
-and only the ones the plan needs.
+How to run them:
 
-| Stage | Decision | Typical options |
-|---|---|---|
-| 0 | What is the end state, in one sentence? | Only when the goal is vague |
-| 4 | How is each step gated? | The switch pattern the repo already has (name it, `path:line`) · a new one, only if none fits |
-| 4 | How does it roll out? | One switch for everyone, with a hard skip for unsafe neighbours · an allowlist per host, tenant or platform |
-| 4 | Which variants are in scope? | All modes, platforms or review types · only the one in the reference design |
-| 5 | Which side-track gaps get a ticket? | Multi-select, one option per gap; an unpicked gap is recorded as "not needed" |
-| 7 | Which project or release does each new ticket go in? | The goal's release · the backlog project where its related tickets live |
-| 8 | Show the path as a map? | A private artifact · a local HTML file · no map |
+1. **Answer first, ask second.** Answer each question from the code, the
+   tracker and the docs, with `path:line` or a ticket key. Ask the user only
+   what the evidence cannot settle.
+2. **Ask only what changes a work item.** Skip a lens that changes nothing
+   for this goal, and say so in one line. Ask the open questions with the
+   biggest effect first.
+3. **Ask in a question dialog** when the tool is available: up to four
+   questions per dialog, your recommendation first and marked
+   "(Recommended)", one line on what each option does to the plan. Without
+   the tool, ask a numbered list with your default for each.
+4. **Show the effect.** After the answers, list what changed in the plan:
+   steps split, gates added, relations added, steps reordered or cut, new
+   tickets. Then redo the stage that the change affects.
 
-An answer can change the path. Redo the stage it affects before you go on,
-and say what changed.
+Lenses are asked where they fit: history in stage 1, gatekeeping and
+dependencies in stage 2, technical constraints and data in stage 3, rollout,
+product constraints and size in stage 4.
 
 ## Stage 0. Target
 
@@ -115,6 +117,7 @@ Find what exists before you propose anything new:
   the code, the PRs and the spec. Flag drift (a merged PR on a Backlog ticket,
   a Done ticket whose spec calls the shipped part a placeholder, a stale
   blocker) in a table. Do not fix drift here; list it for stage 7.
+- Run the history lens.
 
 ## Stage 2. Parts
 
@@ -126,7 +129,8 @@ Split the goal into parts and put them in a table:
 The **Gated by** column is the key split. Typical gates: a sign-off (security,
 legal, product), another team's work, a fix in a host, plugin or dependency, a
 data migration, nothing. Parts gated by nothing ship first. Name the split in
-one sentence ("the timestamp needs no sign-off; the stored findings do").
+one sentence ("the timestamp needs no sign-off; the stored content does").
+The gatekeeping and dependencies lenses fill this column.
 
 ## Stage 3. Neighbours
 
@@ -138,7 +142,8 @@ plugins, other services, stored data, SDKs, jobs. For each:
 
 A quiet, unsafe failure (wrong data, wrong target, no error) is the worst row.
 It needs either a guard in a step or a side-track ticket. Read the neighbour's
-code when you can and say when you could not.
+code when you can and say when you could not. Run the technical-constraints
+and data lenses here.
 
 ## Stage 4. Path
 
@@ -155,9 +160,9 @@ Put each external gate (a sign-off, another team) on the path as its own
 point, before the step it holds back. Show the path in one line:
 `step 1 → step 2 → step 3 → [sign-off] → step 4`.
 
-Then ask the stage 4 decisions from "Driving questions" (gate, rollout,
-variants) and any others this path depends on. Wait for the answers. They can
-change the path; redo stage 4 if they do.
+Then run the rollout, product-constraints and size lenses on the path. Ask
+the open questions and wait for the answers. They can split, reorder or cut
+steps; redo stage 4 if they do.
 
 ## Stage 5. Side track
 
