@@ -16,7 +16,7 @@ description: >-
   "make an artifact of my PRs", "start a topic for X", "link this PR to the
   topic", "park this", "add a follow-up", "what's still open on this topic",
   "am I drifting", "which session was doing Y".
-argument-hint: "[new <name> | join <slug> | add-pr <url> | add-branch | park <subject> | item ... | list | done]"
+argument-hint: "[new <name> | join <slug> | add-pr <url> | add-branch | park <subject> | item ... | import-plan <file> | list | done]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/focus.py *)
 ---
 
@@ -172,6 +172,18 @@ this topic.
   `focus.py item-move <slug> <id> --under <id>` (refuses a move under the
   item's own descendant). `focus.py items <slug>` lists the stored items.
   Parents are `root`, a PR node `pr~<owner>~<repo>~<N>`, or an item id.
+- **`import-plan <file>`**: track a plan from the `game-plan` skill on
+  this topic's board. `focus.py import-plan <slug> <file>`, then refresh. It
+  adds one `plan` node with the steps as `todo` items in path order (each
+  links its ticket), gates as `waiting`, open decisions as `question` and
+  side-track tickets as `followup`. A step is blocked until the step before it
+  and its gates are done, so the "needs you" queue shows only the next step,
+  and the tree marks the rest "blocked". The board header links the plan map.
+  Mark a step done with `✓ Done: <id>` or `item-status` when its PR merges.
+  After a replan, import the file again: items are matched by plan id, so
+  statuses stay, changed titles and links update, and open steps no longer in
+  the plan become `moved`. Repeat the `created`, `updated` and `retired`
+  counts it prints.
 - **`list`**: `focus.py list` (or `--all` for done topics), shown as a short
   table with the URLs.
 - **`edit`**: `focus.py edit <slug> --goal ... --in ... --out ...` (each

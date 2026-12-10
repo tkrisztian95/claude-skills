@@ -267,7 +267,7 @@ def pr_doc_id(pr):
 
 # --- topic tree items ----------------------------------------------------------
 
-ITEM_KINDS = ("followup", "branch", "parked", "question", "todo", "waiting")
+ITEM_KINDS = ("followup", "branch", "parked", "question", "todo", "waiting", "plan")
 ITEM_STATUSES = ("open", "done", "moved", "parked")
 MARKER_KIND = {"follow-up": "followup", "branch": "branch", "parked": "parked", "waiting": "waiting"}
 MARKER_RE = re.compile(
@@ -308,6 +308,131 @@ class Items:
             d = self.load()
             yield d
             write_json(self.path, d)
+
+
+PLAN_VERSION = 1
+
+
+def load_plan(path):
+    """Read and check a plan file written by the game-plan skill."""
+    try:
+        with open(path) as f:
+            plan = json.load(f)
+    except OSError as e:
+        raise FocusError(f"cannot read plan {path}: {e}") from e
+    except json.JSONDecodeError as e:
+        raise FocusError(f"cannot parse plan {path}: {e}") from e
+    if not isinstance(plan, dict) or plan.get("version") != PLAN_VERSION:
+        raise FocusError(f"plan {path}: 'version' must be {PLAN_VERSION}")
+    steps = plan.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise FocusError(f"plan {path}: 'steps' must be a non-empty list")
+    ids = set()
+    for kind in ("steps", "gates"):
+        for e in plan.get(kind) or []:
+            if not isinstance(e, dict) or not e.get("id") or not e.get("title"):
+                raise FocusError(f"plan {path}: every entry in '{kind}' needs an 'id' and a 'title'")
+            if e["id"] in ids:
+                raise FocusError(f"plan {path}: id '{e['id']}' is used twice")
+            ids.add(e["id"])
+    step_ids = {e["id"] for e in steps}
+    for e in steps:
+        for b in e.get("blocked_by") or []:
+            if b not in ids:
+                raise FocusError(f"plan {path}: step '{e['id']}' is blocked by unknown id '{b}'")
+    for g in plan.get("gates") or []:
+        if g.get("before") not in step_ids:
+            raise FocusError(f"plan {path}: gate '{g['id']}' needs 'before' set to a step id")
+    for e in plan.get("decisions") or []:
+        if not isinstance(e, dict) or not e.get("question"):
+            raise FocusError(f"plan {path}: every entry in 'decisions' needs a 'question'")
+    for e in plan.get("side_track") or []:
+        if not isinstance(e, dict) or not e.get("title"):
+            raise FocusError(f"plan {path}: every entry in 'side_track' needs a 'title'")
+    return plan
+
+
+def import_plan(d, plan):
+    """Seed or update the topic tree from a plan. Idempotent: entries are keyed, so a replan updates in place.
+
+    Steps become `todo` items in order, gates `waiting`, decisions `question`, side-track tickets `followup`,
+    all under one `plan` node. A step is blocked by the previous step unless it names its own `blocked_by`,
+    and by every gate placed before it. Statuses the user set are kept; open entries gone from the plan are
+    marked `moved`.
+    """
+    keys = d.setdefault("plan_keys", {})
+    seen, created, updated = set(), [], []
+
+    def upsert(key, kind, title, parent, order, link="", ticket=""):
+        seen.add(key)
+        iid = keys.get(key)
+        if iid in d["items"]:
+            it = d["items"][iid]
+            before = (it["kind"], it["title"], it.get("link", ""), it.get("ticket", ""), it["parent"])
+            it.update(kind=kind, title=short(title, 200), link=link, ticket=ticket, parent=parent, order=order)
+            if it.get("status") == "moved":
+                it["status"] = "open"
+            if before != (kind, it["title"], link, ticket, parent):
+                updated.append(iid)
+        else:
+            iid = new_item(d, kind, title, parent, link=link, source="plan")
+            d["items"][iid].update(ticket=ticket, order=order, blocked_by=[])
+            keys[key] = iid
+            created.append(iid)
+        return iid
+
+    title = plan.get("title") or plan.get("goal") or "path"
+    root = upsert("plan", "plan", "Plan: " + title, "root", 0, link=plan.get("map_url", ""))
+    gates = plan.get("gates") or []
+    order = 0
+    ids = {}
+    for s in plan["steps"]:
+        order += 1
+        ids[s["id"]] = upsert(
+            "step:" + s["id"], "todo", s["title"], root, order, link=s.get("link", ""), ticket=s.get("ticket", "")
+        )
+    for g in gates:
+        # A gate sorts just before the step it holds back.
+        before = d["items"][ids[g["before"]]]["order"] - 0.5
+        ids[g["id"]] = upsert("gate:" + g["id"], "waiting", "Gate: " + g["title"], root, before, link=g.get("link", ""))
+    prev = None
+    for s in plan["steps"]:
+        deps = list(s["blocked_by"]) if s.get("blocked_by") is not None else ([prev] if prev else [])
+        deps += [g["id"] for g in gates if g["before"] == s["id"]]
+        it = d["items"][ids[s["id"]]]
+        new = [ids[x] for x in dict.fromkeys(deps)]
+        if it.get("blocked_by") != new and ids[s["id"]] not in created:
+            updated.append(ids[s["id"]])
+        it["blocked_by"] = new
+        prev = s["id"]
+    for n, q in enumerate(plan.get("decisions") or [], start=1):
+        order += 1
+        text = q["question"] + (f" (default: {q['default']})" if q.get("default") else "")
+        upsert(f"decision:{q.get('id') or n}", "question", text, root, order)
+    for n, e in enumerate(plan.get("side_track") or [], start=1):
+        order += 1
+        upsert(
+            f"side:{e.get('id') or e.get('ticket') or n}",
+            "followup",
+            "Side track: " + e["title"],
+            root,
+            order,
+            link=e.get("link", ""),
+            ticket=e.get("ticket", ""),
+        )
+
+    retired = []
+    for key, iid in keys.items():
+        it = d["items"].get(iid)
+        if key not in seen and it and it.get("status") == "open":
+            it["status"] = "moved"
+            retired.append(iid)
+    return {"plan_item": root, "created": created, "updated": list(dict.fromkeys(updated)), "retired": retired}
+
+
+def is_blocked(items, it):
+    """An item waits while any item it is blocked by is still open or parked."""
+    return any(items.get(b, {}).get("status") in ("open", "parked") for b in it.get("blocked_by") or [])
 
 
 def pr_node_id(pr):
@@ -1043,6 +1168,7 @@ def topic_doc(slug, t, bucket):
         "branches": t.get("branches", []),
         "prs": t.get("prs", []),
         "tickets": t.get("tickets", []),
+        "plan": t.get("plan", {}),
         "created": t.get("created", ""),
         "updated": iso(),
     }
@@ -1217,9 +1343,9 @@ def build_queue(pr_rows, items):
             add(waiting, 1, f"Checks running on #{n}", "", link, ref, o)
 
     for i in items.values():
-        if i.get("status") != "open":
+        if i.get("status") != "open" or is_blocked(items, i):
             continue
-        o = (0, 0, i.get("at", ""))
+        o = (0, i.get("order", 0), i.get("at", ""))
         if i.get("kind") == "question":
             add(needs, 6, f"Decide: {i['title']}", i["id"], i.get("link", ""), i["id"], o)
         elif i.get("kind") in ("followup", "todo"):
@@ -1356,6 +1482,9 @@ def main(argv=None):
     im.add_argument("id")
     im.add_argument("--under", required=True)
     sub.add_parser("items").add_argument("slug")
+    pl = sub.add_parser("import-plan")
+    pl.add_argument("slug")
+    pl.add_argument("file")
     ex = sub.add_parser("export")
     ex.add_argument("slug")
     ex.add_argument("--no-gh", action="store_true")
@@ -1444,6 +1573,20 @@ def run(a):
         sess["topic"] = None
         reg.save_session(a.session, sess)
         out({"session": a.session, "topic": None})
+        return 0
+
+    if a.cmd == "import-plan":
+        path = os.path.abspath(os.path.expanduser(a.file))
+        plan = load_plan(path)
+        topic_or_die(reg.load(), a.slug)
+        with Items(reg, a.slug).edit() as d:
+            result = import_plan(d, plan)
+        with reg.edit() as data:
+            t = topic_or_die(data, a.slug)
+            t["plan"] = {"file": path, "map_url": plan.get("map_url", ""), "imported": iso()}
+            tickets = [e.get("ticket") for e in plan["steps"] + (plan.get("side_track") or []) if e.get("ticket")]
+            t["tickets"] = list(dict.fromkeys(t.get("tickets", []) + tickets))
+        out({"slug": a.slug, "plan": path, **result})
         return 0
 
     if a.cmd in ("item-add", "item-status", "item-move", "items"):

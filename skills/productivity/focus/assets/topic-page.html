@@ -272,7 +272,14 @@
     if (t.slug) bits.push("slug " + t.slug);
     if (t.branches && t.branches.length) bits.push(t.branches.length + " branch" + (t.branches.length > 1 ? "es" : ""));
     if (t.updated) bits.push("board updated " + ago(t.updated));
-    document.getElementById("meta").textContent = bits.join(" · ");
+    var meta = document.getElementById("meta");
+    meta.textContent = bits.join(" · ");
+    if (t.plan && t.plan.map_url) {
+      if (bits.length) meta.appendChild(document.createTextNode(" · "));
+      var pm = el("a", "", "plan map");
+      pm.href = t.plan.map_url; pm.target = "_blank"; pm.rel = "noopener";
+      meta.appendChild(pm);
+    }
     if (document.title !== (t.title || document.title)) document.title = t.title;
   }
 
@@ -433,8 +440,14 @@
   function parkedCount() {
     return state.items.filter(function (i) { return i.status === "parked"; }).length + state.parked.length;
   }
-  var GLYPH = { root: "◉", pr: "⇄", followup: "↳", branch: "⑂", parked: "⏸", question: "?", todo: "☐" };
-  var KIND = { root: "topic", pr: "PR", followup: "follow-up", branch: "branched off", parked: "parked", question: "question", todo: "to do" };
+  var GLYPH = { root: "◉", pr: "⇄", followup: "↳", branch: "⑂", parked: "⏸", question: "?", todo: "☐", waiting: "⏳", plan: "⇢" };
+  var KIND = { root: "topic", pr: "PR", followup: "follow-up", branch: "branched off", parked: "parked", question: "question", todo: "to do", waiting: "waiting", plan: "plan" };
+  function itemBlocked(n) {
+    return (n.blocked_by || []).some(function (b) {
+      var x = state.items.filter(function (i) { return i.id === b; })[0];
+      return x && (x.status === "open" || x.status === "parked");
+    });
+  }
 
   function renderTree() {
     var box = document.getElementById("tree");
@@ -470,8 +483,11 @@
         d.appendChild(pill((p.state || "").toLowerCase() || "unknown",
           k === "done" ? "plain" : k === "bad" ? "bad" : k === "warn" ? "warn" : "ok"));
       } else if (n.kind !== "root" && n.kind !== "pr") {
-        var sk = { open: n.kind === "followup" ? "warn" : "", done: "ok", parked: "warn", moved: "plain" }[n.status];
-        d.appendChild(pill(n.status || "open", sk == null ? "plain" : sk));
+        if (n.status === "open" && itemBlocked(n)) d.appendChild(pill("blocked", "plain"));
+        else {
+          var sk = { open: n.kind === "followup" ? "warn" : "", done: "ok", parked: "warn", moved: "plain" }[n.status];
+          d.appendChild(pill(n.status || "open", sk == null ? "plain" : sk));
+        }
       }
       if (/^i\d+$/.test(n.id)) d.appendChild(el("span", "id", n.id));
       if (n.ticket) d.appendChild(el("span", "id", n.ticket));
@@ -481,7 +497,8 @@
       var li = el("li");
       shown++;
       var children = (kids[n.id] || []).slice().sort(function (a, b) {
-        return (isDone(a) - isDone(b)) || String(a.at || "").localeCompare(String(b.at || ""));
+        var byOrder = (a.order != null && b.order != null) ? a.order - b.order : 0;
+        return (isDone(a) - isDone(b)) || byOrder || String(a.at || "").localeCompare(String(b.at || ""));
       }).filter(function (c) {
         if (showDone || hasOpen(c)) return true;
         hidden++; return false;

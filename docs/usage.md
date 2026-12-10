@@ -73,6 +73,8 @@ flowchart LR
   Q -->|"'take a note'"| memo["/memo<br/>personal, not shipped"]
   Q -->|"new repo agent guidance"| initagents["/init-agents"]
   Q -->|"new project"| kickoff["/kickoff<br/>charter, ADRs, first slice"]
+  Q -->|"big goal, what to build when"| gameplan["/game-plan<br/>releasable steps, tickets, map"]
+  gameplan -.->|"import-plan, tracks the path"| focus
   kickoff -->|"writes AGENTS.md"| initagents
 
   classDef personal stroke-dasharray: 5 5
@@ -369,6 +371,8 @@ The calls, with their source:
 | `ci-triage` | `open-pr` | after your OK, for a confirmed fix: the triage report is the PR's summary, and `open-pr` pushes the branch and writes the rest of the body; `gh pr create --draft` when `open-pr` is not installed | `ci-triage` section 7 |
 | `pre-mortem` | `jira` | reads the release epic, if there is one | `pre-mortem` step 1 |
 | `pr-quiz` | `jira` or Linear | when the target is a ticket key | `pr-quiz` section 2 |
+| `game-plan` | `linear`, `jira` or `gh issue` | finds existing tickets; creates drafts after your yes | `game-plan` stages 1 and 7 |
+| `game-plan` | `focus` | offers `import-plan` so a topic board tracks the path | `game-plan` stage 8 |
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
 | `session-retro` | quiz log | pass rate, skips, ready or approve with no quiz | `session-retro` section 1 |
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
@@ -425,6 +429,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "/ship-stack" (you only) | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |
 | "init agents", "/init-agents" | `init-agents` | agent guidance that drifts from repo to repo | none |
+| "break this down", "what to build when", "/game-plan <goal>" | `game-plan` | a big-bang PR, a step that leaves main unreleasable, a part blocked by a sign-off shipped first, stale tickets trusted without reading the code, out-of-scope gaps folded into a step, tickets created before you agree to the path | none; the tracker skill you use (`linear`, `jira`, `gh issue`) and its `.claude/` file; writes `~/.claude/game-plan/<slug>/` |
 | "start a new project", "kick off", "/kickoff" | `kickoff` | projects that start differently every time, code before decisions, a project with no written purpose or owners | `init-agents` (same plugin); `openspec` CLI only for the optional feature track, and `openspecui` (run with `npx`) to review its specs |
 
 New skill? Add it to a diagram or this table. `scripts/check-manifest.sh`

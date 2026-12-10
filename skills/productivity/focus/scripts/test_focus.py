@@ -868,6 +868,110 @@ class QueueWiring(FocusCase):
             self.assertEqual(json.load(f)["reviewers"], ["alice", "core"])
 
 
+PLAN = {
+    "version": 1,
+    "title": "Remember the last review",
+    "goal": "A reloaded app says when a document was last reviewed",
+    "map_url": "https://claude.ai/artifact/map",
+    "steps": [
+        {"id": "s1", "title": "Show the time in session", "ticket": "ABC-1", "link": "https://t/ABC-1"},
+        {"id": "s2", "title": "Store the time", "ticket": "ABC-2"},
+        {"id": "s3", "title": "Restore findings", "ticket": "ABC-3"},
+    ],
+    "gates": [{"id": "g1", "title": "Security sign-off on stored text", "before": "s3"}],
+    "decisions": [{"question": "In this release?", "default": "yes"}],
+    "side_track": [{"title": "Host id is the file name", "ticket": "ABC-9"}],
+}
+
+
+class PlanImport(FocusCase):
+    def setUp(self):
+        super().setUp()
+        self.r = self.repo(self.work, "api", "feat/x")
+        self.ok(self.r, "new", "t1", "--title", "A", "--goal", "g")
+
+    def write_plan(self, plan):
+        path = os.path.join(self.base, "plan.json")
+        with open(path, "w") as f:
+            json.dump(plan, f)
+        return path
+
+    def items(self):
+        return {i["title"]: i for i in self.ok(self.r, "items", "t1")["items"]}
+
+    def queue(self):
+        reg = focus.Registry("work")
+        reg.dir = os.path.join(self.focus_dir, "work")
+        d = focus.Items(reg, "t1").load()
+        return focus.build_queue({}, d["items"])
+
+    def test_import_builds_ordered_blocked_path(self):
+        res = self.ok(self.r, "import-plan", "t1", self.write_plan(PLAN))
+        self.assertEqual(len(res["created"]), 7)
+        got = self.items()
+        plan = got["Plan: Remember the last review"]
+        self.assertEqual((plan["kind"], plan["link"]), ("plan", "https://claude.ai/artifact/map"))
+        s1, s2, s3 = got["Show the time in session"], got["Store the time"], got["Restore findings"]
+        gate = got["Gate: Security sign-off on stored text"]
+        self.assertEqual({s1["parent"], s2["parent"], s3["parent"], gate["parent"]}, {plan["id"]})
+        self.assertEqual((s1["kind"], s1["ticket"], s1["link"]), ("todo", "ABC-1", "https://t/ABC-1"))
+        self.assertEqual(s1["blocked_by"], [])
+        self.assertEqual(s2["blocked_by"], [s1["id"]])
+        self.assertEqual(s3["blocked_by"], [s2["id"], gate["id"]])
+        self.assertEqual(gate["kind"], "waiting")
+        self.assertTrue(s2["order"] < gate["order"] < s3["order"])
+        self.assertEqual(got["In this release? (default: yes)"]["kind"], "question")
+        self.assertEqual(got["Side track: Host id is the file name"]["ticket"], "ABC-9")
+        topic = self.ok(self.r, "show", "t1")
+        self.assertEqual(topic["plan"]["map_url"], "https://claude.ai/artifact/map")
+        self.assertEqual(topic["tickets"], ["ABC-1", "ABC-2", "ABC-3", "ABC-9"])
+
+    def test_queue_shows_only_the_unblocked_step(self):
+        self.ok(self.r, "import-plan", "t1", self.write_plan(PLAN))
+        leads = [e["lead"] for e in self.queue()["needs_you"]]
+        self.assertIn("Show the time in session", leads)
+        self.assertNotIn("Store the time", leads)
+        self.assertNotIn("Restore findings", leads)
+        s1 = self.items()["Show the time in session"]["id"]
+        self.ok(self.r, "item-status", "t1", s1, "done")
+        leads = [e["lead"] for e in self.queue()["needs_you"]]
+        self.assertIn("Store the time", leads)
+        self.assertNotIn("Restore findings", leads)
+        self.assertEqual([e["lead"] for e in self.queue()["waiting"]], ["Gate: Security sign-off on stored text"])
+
+    def test_reimport_keeps_status_updates_and_retires(self):
+        self.ok(self.r, "import-plan", "t1", self.write_plan(PLAN))
+        s1 = self.items()["Show the time in session"]["id"]
+        self.ok(self.r, "item-status", "t1", s1, "done")
+        replan = json.loads(json.dumps(PLAN))
+        replan["steps"][1]["title"] = "Store the time and type"
+        del replan["steps"][2]
+        del replan["gates"]
+        res = self.ok(self.r, "import-plan", "t1", self.write_plan(replan))
+        self.assertEqual(res["created"], [])
+        got = {i["id"]: i for i in self.ok(self.r, "items", "t1")["items"]}
+        self.assertEqual(got[s1]["status"], "done")
+        self.assertIn("Store the time and type", [i["title"] for i in got.values()])
+        self.assertEqual(len(res["retired"]), 2)
+        self.assertTrue(all(got[i]["status"] == "moved" for i in res["retired"]))
+        self.assertEqual(len(got), 7)
+
+    def test_bad_plans_are_refused(self):
+        cases = [
+            ({"version": 2, "steps": [{"id": "a", "title": "x"}]}, "'version' must be 1"),
+            ({"version": 1, "steps": []}, "non-empty"),
+            ({"version": 1, "steps": [{"id": "a", "title": "x"}, {"id": "a", "title": "y"}]}, "used twice"),
+            ({"version": 1, "steps": [{"id": "a", "title": "x", "blocked_by": ["zz"]}]}, "unknown id 'zz'"),
+            ({"version": 1, "steps": [{"id": "a", "title": "x"}], "gates": [{"id": "g", "title": "y"}]}, "'before'"),
+        ]
+        for plan, msg in cases:
+            res = self.run_focus(self.r, "import-plan", "t1", self.write_plan(plan))
+            self.assertEqual(res.returncode, 1, msg)
+            self.assertIn(msg, res.stderr)
+        missing = self.run_focus(self.r, "import-plan", "nope", self.write_plan(PLAN))
+        self.assertIn("no topic 'nope'", missing.stderr)
+
+
 RESOLVE_MUTATION = "resolve" + "ReviewThread"  # split so the repo's review-reply gate ignores this file
 
 
