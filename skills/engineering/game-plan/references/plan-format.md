@@ -18,7 +18,9 @@ rules below and says which rule.
       "link": "https://tracker.example/ABC-101",
       "ships": "The start page shows when the last review finished",
       "gate": "additive",
-      "seam": "One reader function for the time, so step 2 swaps its source"
+      "seam": "One reader function for the time, so step 2 swaps its source",
+      "status": "Done",
+      "prs": [{ "url": "https://git.example/org/app/pull/41", "state": "merged" }]
     },
     {
       "id": "s2",
@@ -42,7 +44,8 @@ rules below and says which rule.
   ],
   "side_track": [
     { "title": "Plugin X identifies a file by its name", "ticket": "ABC-110", "link": "https://tracker.example/ABC-110" }
-  ]
+  ],
+  "watch": { "how": "loop", "interval": "1h", "last_checked": "2026-12-11T09:00:00Z" }
 }
 ```
 
@@ -60,11 +63,18 @@ rules below and says which rule.
 | `steps[].ticket`, `link` | no | Ticket key and URL. |
 | `steps[].blocked_by` | no | Step or gate ids. Left out: the previous step. `[]`: blocked by nothing (a parallel step). |
 | `steps[].ships`, `gate`, `seam` | no | Stage 4 notes. Kept in the file for the map and handoffs; `focus` ignores them. |
+| `steps[].status` | no | The ticket status at the last watch pass, as the tracker names it. |
+| `steps[].prs` | no | PRs linked to the step: `url` and `state` (`open`, `draft`, `merged`, `closed`) at the last watch pass. |
 | `gates` | no | External gates on the path. |
 | `gates[].id`, `title` | yes | As for steps. Ids must not repeat across steps and gates. |
 | `gates[].before` | yes | The step id the gate holds back. That step is also blocked by the gate. |
+| `gates[].status` | no | The status of the ticket or sign-off that holds the gate, at the last watch pass. |
 | `decisions[].question` | yes | An open decision. `default` is optional. Remove it once decided. |
 | `side_track[].title` | yes | A gap outside the goal. `ticket`, `link` and `id` are optional. |
+| `watch` | no | Set when the user chose to watch: `how` (`loop`, `scheduled`, `manual`), `interval`, `last_checked` (ISO time). Removed when watching stops. |
+
+`status`, `prs` and `watch` are written by a watch pass. `focus` ignores
+them; it keeps its own statuses.
 
 ## What `focus` makes of it
 

@@ -1,6 +1,6 @@
 {
   "name": "tkrisztian95-skills",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "description": "Agent skills for daily engineering and review work: opening and reviewing PRs, Slack review asks for PR stacks, addressing review feedback, Sonar fixes, CI triage, Jira and Linear, starting a project (charter, ADRs, agent guidance), breaking a goal into releasable steps, pre-mortems, second opinions, and server audits.",
   "author": {
     "name": "Krisztian Toth",

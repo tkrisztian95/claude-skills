@@ -3,25 +3,26 @@ name: game-plan
 description: >-
   Break an end goal or a big task into small steps that each ship to main on
   their own, keep main releasable, and can be worked through one at a time.
-  Starts from the target (a design, a screenshot, a spec, "feature A"), finds
-  the tickets that already cover parts of it and checks them against the code,
-  splits the problem on what gates each part (a sign-off, another team, a host
-  fix, nothing), sweeps the neighbours that could break, and orders the steps so
-  the ungated ones ship first, each behind the flag pattern the repo already
-  uses. Guides you through lenses (history, gatekeeping, rollout, technical
-  and product constraints, dependencies, data, size): answers what it can
-  from the code, asks the few questions that change the work items, and shows
-  which steps split, gain a blocker, reorder or get cut. Adds a side track for gaps outside the goal, a failure plan per step,
-  ticket drafts with relations (created only on an explicit
-  yes) and a lane map of the path. Writes a plan file that `focus` imports to
-  track the execution. Then asks how to start the work (background agents in
-  worktrees, separate sessions, a mix, or one step at a time) and writes one
-  shared handoff or one per step, with the gates where each must stop. Plans only; changes nothing
-  until approved. Use for "break this down", "how do we get there
-  incrementally", "what to build when", "organize these tickets", "plan the
-  path to ship X", "slice this feature", "we can't do this yet, what first",
-  or a design screenshot with a question about how to get there.
-argument-hint: "<goal, ticket key or design reference>"
+  Starts from the target (a design, a screenshot, a spec, "feature A"), checks
+  the tickets that already cover parts of it against the code, splits the
+  problem on what gates each part (a sign-off, another team, a host fix,
+  nothing), sweeps the neighbours that could break, and orders the steps so the
+  ungated ones ship first, behind the flag pattern the repo already uses.
+  Guides you through lenses (history, gatekeeping, rollout, constraints,
+  dependencies, data, size), answers what it can from the code and asks only
+  the questions that change the work items. Adds a side track, a failure plan
+  per step, ticket drafts with relations (created only on an explicit yes) and
+  a lane map. Writes a plan file that `focus` imports, and asks whether to
+  watch ticket, PR and gate statuses so the map stays up to date (a recurring
+  `/game-plan watch <slug>` pass, in session or scheduled). Then asks how to
+  start the work (background agents in worktrees, separate sessions, a mix, or
+  one step at a time) and writes the handoffs, with the gates where each must
+  stop. Plans only; changes nothing until approved. Use for "break this down",
+  "how do we get there incrementally", "what to build when", "organize these
+  tickets", "plan the path to ship X", "slice this feature", "we can't do this
+  yet, what first", "keep the plan map up to date", or a design screenshot with
+  a question about how to get there.
+argument-hint: "<goal, ticket key or design reference> | watch <slug>"
 ---
 
 # Game plan
@@ -35,7 +36,9 @@ worked through one session at a time.
 
 - **Plan first.** Stages 0 to 6 read and propose; they create, change and post
   nothing. Writes to a tracker, an artifact or a file the user shares happen
-  only in stages 7 to 9, after an explicit yes that names the action.
+  only in stages 7 to 9, after an explicit yes that names the action. A watch
+  pass (see Watch) only reads the tracker; it writes the plan file and the map
+  the user agreed to watch, and nothing else.
 - **Every step leaves main releasable.** A step is additive, or hidden behind a
   switch that is off in production. A step that cannot ship alone is not a
   step: merge it with its neighbour or split it again.
@@ -62,6 +65,8 @@ worked through one session at a time.
   already established (tickets found, code read, decisions made) and reuse
   it. Still re-check ticket and PR states in stage 1, because they change
   while you work.
+- **Watch pass:** `/game-plan watch <slug>`. Skip the stages; run one pass of
+  the Watch section on an existing plan.
 
 ## Lenses
 
@@ -228,6 +233,22 @@ Ticket bodies follow these rules:
    The board then shows only the next unblocked step as "needs you", the
    gates as "waiting", and PRs as they land. Without `focus`, the plan file
    and the map are the record.
+4. **Watch the statuses.** A map drawn once goes stale as tickets move and
+   PRs merge. Skip this when no map was made. Otherwise ask, in one question
+   dialog with your recommendation first, whether to keep it current:
+   - **Watch in this session:** a recurring watch pass while this session
+     stays open, for example `/loop 1h /game-plan watch <slug>` where the
+     host has a loop command. Ends when the session closes.
+   - **Scheduled task:** a recurring pass that runs without this session,
+     for example the host's `schedule` command. Offer it only when the
+     scheduled run can read the plan file and reach the tracker and the map;
+     say which of them it cannot reach.
+   - **By hand:** no recurring pass; the user runs `/game-plan watch <slug>`
+     when they want the map refreshed.
+   Ask the interval too (default 1 hour; a plan whose steps take days needs
+   no more than a few passes a day). Record the choice as `watch` in the plan
+   file. Start a loop or create a scheduled task only after a yes that names
+   it, then run the first pass right away so the user sees what a pass does.
 
 ## Stage 9. Start the work
 
@@ -264,6 +285,37 @@ when the user says to start them now.
 5. **End with the start line** the user pastes into the new session or
    sessions, for example:
    `Read ~/.claude/game-plan/<slug>/handoff-ABC-101.md and start ABC-101`.
+
+## Watch
+
+One watch pass brings the plan file and the map up to date with the tracker.
+It reads; it never moves a ticket, posts, or starts work.
+
+1. **Read the plan file** `~/.claude/game-plan/<slug>/plan.json`. If it is
+   missing, say so and stop.
+2. **Fetch the statuses.** For each step: its ticket status and the PRs
+   linked to it (open, draft, merged, closed). For each gate: the ticket or
+   sign-off that holds it. Use the same tracker skill as stage 1. A read that
+   fails is reported as "could not check", never guessed.
+3. **Compare** with the `status` and `prs` already in the file. When nothing
+   changed, update `watch.last_checked`, publish nothing, and say "no change"
+   in one line.
+4. **Update** the changed steps and gates in the plan file, then the map:
+   colour each ticket by status, mark merged PRs, mark the next unblocked
+   step, and show "checked at <time>". For an artifact, read its live version
+   first and republish on that version, keeping who it is shared with; for a
+   local HTML file, rewrite it. If the republish conflicts (someone edited
+   the page), re-read once and retry, else stop and report it.
+5. **Report** one line per change: `ABC-102 In Progress → Done (PR merged)`.
+   If `focus` tracks the plan, say `/focus` refreshes the board.
+6. **Flag a replan** when a change moves the path: a step shipped, a gate
+   opened or closed, a ticket was cancelled, or a step is blocked longer than
+   its neighbours. Say which, and suggest a replan. Do not replan inside a
+   watch pass: a replan changes handoffs and tickets and needs the user.
+7. **Stop watching** when every step is done or cancelled, when the plan
+   file or the map is gone, or when the user says stop. Stop the loop or
+   delete the scheduled task you created, clear `watch` in the plan file,
+   and say so.
 
 ## Replan
 
