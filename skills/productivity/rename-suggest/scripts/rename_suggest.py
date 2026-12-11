@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Session names in one format, so parallel sessions stay easy to tell apart.
 
-    python3 rename_suggest.py suggest --task "<2-5 words>" [--cwd DIR]
-    python3 rename_suggest.py apply   --task "<2-5 words>" [--cwd DIR] [--session ID]
+    python3 rename_suggest.py suggest --task "<2-6 words>" [--kind K] [--pr N] [--cwd DIR]
+    python3 rename_suggest.py apply   --task "<2-6 words>" [--kind K] [--pr N] [--cwd DIR] [--session ID]
     python3 rename_suggest.py hook    (PostToolUse hook: reads the hook payload on stdin)
 
 `suggest` prints JSON: the name, its parts, and the `/rename` line. `apply` also
@@ -15,15 +15,25 @@ no longer say which is which or how far each got. `claude --resume`, `/recap`
 and the session list then show a row of look-alike names.
 
 When a milestone happens it asks Claude to end its reply with one line the user
-can copy:
+can copy. One format per kind of session:
 
-    /rename <Project> - <TICKET> <task> (<status>)
+  work         /rename <Project> - <TICKET> <task> (<status>)
+  review       /rename <Project> - review <TICKET> <task> (<review status>)
+  investigate  /rename <Project> - <TICKET> <task> (investigating | done)
 
   Project   the repo name (the main checkout's folder, also from a worktree)
   TICKET    the ticket key from the branch name or PR title (ABC-123, or #42
             for a GitHub issue); left out when there is none
-  task      2-5 words on what the session does; Claude writes it
+  task      2-6 words on what the session does; Claude writes it
   status    no PR | draft PR #N | PR #N in review | PR #N merged | PR #N closed
+  review status
+            reviewing PR #N | commented on PR #N | changes requested on PR #N |
+            approved PR #N | PR #N merged | PR #N closed
+
+`work` is your own branch and PR. `review` is someone else's PR: the status is
+your review of it, not a PR of yours. `investigate` is a session with no PR
+planned (debugging, a question, a plan). `--kind auto` (the default) picks
+`review` when the PR's author is not the signed-in `gh` user, else `work`.
 
 The hook adds context when a milestone happens. Milestones it watches:
 
@@ -36,6 +46,9 @@ The hook adds context when a milestone happens. Milestones it watches:
   PR merged    `gh pr merge`, `glab mr merge`, an MCP merge_pull_request.
   PR closed    `gh pr close`, `glab mr close`, an MCP update_pull_request with
                state: closed.
+  PR reviewed  `gh pr review N --approve | --request-changes | --comment`, an MCP
+               create_pull_request_review, pull_request_review_write or
+               submit_pending_pull_request_review with an event: a `review` name.
 
 Claude Code cannot rename a session from a tool call, so this only adds context.
 It stays quiet when the current name (the last `/rename`, read from the
@@ -82,7 +95,13 @@ NOT_TICKETS = {
 NOT_KEY_PREFIXES = {"FIX", "FEAT", "FEATURE", "ISSUE", "ISSUES", "PR", "MR", "V", "BUG", "HOTFIX", "CHORE", "WIP"}
 GH_ISSUE_BRANCH_RE = re.compile(r"(?:^|[/_-])(?:issue|issues|gh)[-_/]?(\d{1,7})(?![0-9])", re.I)
 PR_URL_RE = re.compile(r"https?://\S+?/(?:pull|merge_requests)/(\d+)")
-STATUS_SUFFIX_RE = re.compile(r"\((?:no PR|draft PR #\d+|PR #\d+ (?:in review|merged|closed))\)\s*$")
+WORK_STATUS = r"no PR|draft PR #\d+|PR #\d+ (?:in review|merged|closed)"
+REVIEW_STATUS = r"reviewing(?: PR #\d+)?|commented on PR #\d+|changes requested on PR #\d+|approved PR #\d+"
+INVESTIGATE_STATUS = r"investigating|done"
+STATUS_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS})\)\s*$")
+WORK_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS})\)\s*$")
+REVIEW_NAME_RE = re.compile(r"^.+? - review\b")
+KINDS = ("auto", "work", "review", "investigate")
 
 HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
@@ -92,9 +111,15 @@ _ENV = r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*"
 _GIT = _ENV + r"git(?:\s+-C\s+\S+|\s+-c\s+\S+)*\s+"
 BRANCH_RE = re.compile(_GIT + r"(?:checkout\s+-[bB]|switch\s+-[cC]|switch\s+--create)\s+(\S+)")
 WORKTREE_RE = re.compile(_GIT + r"worktree\s+add\b(.*)$")
-PR_CMD_RE = re.compile(_ENV + r"(gh\s+pr|glab\s+mr)\s+(create|ready|merge|close)\b(.*)$", re.S)
+PR_CMD_RE = re.compile(_ENV + r"(gh\s+pr|glab\s+mr)\s+(create|ready|merge|close|review)\b(.*)$", re.S)
 NOOP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h|--dry-run)(?=$|\s)")
 UNDO_FLAG_RE = re.compile(r"(?:^|\s)(?:--undo|--disable-auto|--auto)(?=$|\s)")
+REVIEW_FLAGS = (
+    ("approved", re.compile(r"(?:^|\s)(?:--approve|-a)(?=$|\s)")),
+    ("changes", re.compile(r"(?:^|\s)(?:--request-changes|-r)(?=$|\s)")),
+    ("commented", re.compile(r"(?:^|\s)(?:--comment|-c)(?=$|\s)")),
+)
+REVIEW_EVENTS = {"APPROVE": "approved", "REQUEST_CHANGES": "changes", "COMMENT": "commented"}
 NUMBER_ARG_RE = re.compile(r"(?:^|\s)#?(\d+)(?=$|\s)")
 
 
@@ -217,6 +242,10 @@ def events(payload):
                 out.append(("merged", num, ""))
             elif verb == "close":
                 out.append(("closed", num, ""))
+            elif verb == "review" and m.group(1).startswith("gh"):
+                state = next((st for st, rx in REVIEW_FLAGS if rx.search(rest)), None)
+                if state:  # no flag: interactive, nothing submitted yet
+                    out.append((state, num, ""))
         return out
     if name == "EnterWorktree":
         return [("no PR", None, json.dumps(tin))]
@@ -241,6 +270,11 @@ def events(payload):
             out.append(("review", num, ""))
         elif tin.get("draft") is True:
             out.append(("draft", num, ""))
+    elif tool in ("createpullrequestreview", "pullrequestreviewwrite", "submitpendingpullrequestreview"):
+        method = str(tin.get("method") or "").lower()
+        state = REVIEW_EVENTS.get(str(tin.get("event") or "").upper())
+        if state and method in ("", "create", "submitpending", "submit_pending"):
+            out.append((state, num, ""))
     return out
 
 
@@ -252,7 +286,14 @@ def status_text(status, num):
         "review": f"PR {n} in review",
         "merged": f"PR {n} merged",
         "closed": f"PR {n} closed",
+        "reviewing": f"reviewing PR {n}" if num else "reviewing",
+        "commented": f"commented on PR {n}",
+        "changes": f"changes requested on PR {n}",
+        "approved": f"approved PR {n}",
     }[status]
+
+
+REVIEW_STATES = ("reviewing", "commented", "changes", "approved")
 
 
 # --- context ------------------------------------------------------------------------
@@ -303,18 +344,23 @@ def hint(payload):
     cwd = payload.get("cwd") or os.getcwd()
     name = current_name(payload.get("transcript_path"))
     new_status = status_text(status, num)
-    if status == "no PR" and name and STATUS_SUFFIX_RE.search(name):
-        return ""  # a new branch in a session that already has a pattern name: leave it
+    if status == "no PR" and name and WORK_SUFFIX_RE.search(name):
+        return ""  # a new branch in a session that already has a work-pattern name: leave it
     if name and name.rstrip().endswith(f"({new_status})"):
         return ""
+    review = status in REVIEW_STATES or (status in ("merged", "closed") and bool(name and REVIEW_NAME_RE.search(name)))
     if status == "no PR":
         text = text or ""
         branch = text
+    elif review:
+        branch = ""  # the local branch is not the reviewed PR's branch
     else:
         branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-    key = ticket_key(branch, text)
+    key = ticket_key(branch, text) or (ticket_key(STATUS_SUFFIX_RE.sub("", name)) if review and name else None)
     project = project_name(cwd)
     middle = f"{key} <task>" if key else "<task>"
+    if review:
+        middle = "review " + middle
     suggestion = f"/rename {project} - {middle} ({new_status})"
     have = f'The current name is "{name}".' if name else "The session has no name the user set."
     keep = ""
@@ -326,7 +372,7 @@ def hint(payload):
     return (
         f"[rename-suggest] This session's work changed state ({new_status}). {have} The user runs several "
         "sessions in parallel and finds them by name. At the end of your reply, add one line they can copy: "
-        f"`{suggestion}`. Replace <task> with 2-5 words on what the session does, from the PR title, the "
+        f"`{suggestion}`. Replace <task> with 2-6 words on what the session does, from the PR title, the "
         "ticket or the conversation."
         + (
             ""
@@ -336,8 +382,9 @@ def hint(payload):
         + (" Replace #N with the PR number." if "#N" in new_status else "")
         + keep
         + " Suggest it once; do not repeat it if ignored. If the user answers yes or asks you to rename, run "
-        f'`python3 {os.path.abspath(__file__)} apply --task "<task>"`, which writes the same name the way '
-        "`/rename` does, and report the name it printed."
+        f'`python3 {os.path.abspath(__file__)} apply --task "<task>"'
+        + (f' --kind review --status "{new_status}"' if review else "")
+        + "`, which writes the same name the way `/rename` does, and report the name it printed."
     )
 
 
@@ -365,11 +412,19 @@ TASK_MAX_WORDS = 6
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{8,64}$")
 
 
-def gh_pr(cwd):
-    """{number, state, isDraft, title, headRefName} of the current branch's PR, or None."""
+def gh_pr(cwd, num=None):
+    """{number, state, isDraft, title, headRefName, author, reviews} of PR `num` (default: the current branch's), or None."""
+    cmd = [
+        "gh",
+        "pr",
+        "view",
+        *([str(num)] if num else []),
+        "--json",
+        "number,state,isDraft,title,headRefName,author,reviews",
+    ]
     try:
         r = subprocess.run(
-            ["gh", "pr", "view", "--json", "number,state,isDraft,title,headRefName"],
+            cmd,
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -386,6 +441,49 @@ def gh_pr(cwd):
     return obj if isinstance(obj, dict) and obj.get("number") else None
 
 
+def gh_login(cwd):
+    """The signed-in gh user's login, or None."""
+    try:
+        r = subprocess.run(["gh", "api", "user", "--jq", ".login"], cwd=cwd, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.strip() or None if r.returncode == 0 else None
+
+
+def login_of(obj):
+    return str((obj or {}).get("login") or "").lower() or None
+
+
+def review_status(pr, num, me):
+    """reviewing / commented on / changes requested on / approved PR #N, or PR #N merged / closed.
+
+    Mirrors GitHub: your latest approval or change request counts, a dismissal resets it, and a plain
+    comment only counts when there is neither.
+    """
+    if not pr:
+        return status_text("reviewing", num)
+    n = pr["number"]
+    state = str(pr.get("state") or "").upper()
+    if state == "MERGED":
+        return status_text("merged", n)
+    if state == "CLOSED":
+        return status_text("closed", n)
+    verdict, commented = None, False
+    for rv in pr.get("reviews") or []:
+        if me and login_of(rv.get("author")) != me:
+            continue
+        st = str(rv.get("state") or "").upper()
+        if st in ("APPROVED", "CHANGES_REQUESTED"):
+            verdict = "approved" if st == "APPROVED" else "changes"
+        elif st == "DISMISSED":
+            verdict = None
+        elif st == "COMMENTED":
+            commented = True
+    if not me:
+        return status_text("reviewing", n)  # cannot tell whose reviews these are
+    return status_text(verdict or ("commented" if commented else "reviewing"), n)
+
+
 def pr_status(pr):
     if not pr:
         return "no PR"
@@ -398,10 +496,13 @@ def pr_status(pr):
     return status_text("draft" if pr.get("isDraft") else "review", n)
 
 
-def clean_task(task, key):
-    """2-6 plain words: no ticket key, no status, no conventional-commit prefix, one space between words."""
+def clean_task(task, key, kind="work"):
+    """2-6 plain words: no ticket key, PR number, status or conventional-commit prefix, one space between words."""
     t = STATUS_SUFFIX_RE.sub("", task or "")
     t = re.sub(r"^\s*[a-z]+(?:\([^)]*\))?!?:\s*", "", t)  # feat(x): ...
+    t = re.sub(r"(?<![A-Za-z0-9])(?:PR|MR)\s*#?\d+(?![0-9])", " ", t, flags=re.I)  # the status names the PR
+    if kind == "review":
+        t = re.sub(r"^\s*review(?:ing)?\b\s*:?", "", t, flags=re.I)  # the name adds "review"
     if key:
         t = re.sub(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![0-9])[\s:,-]*", "", t, flags=re.I)
     t = re.sub(r"[\s\-\u2013\u2014:|]+$", "", re.sub(r"^[\s\-\u2013\u2014:|]+", "", t))
@@ -409,26 +510,46 @@ def clean_task(task, key):
     return " ".join(words[:TASK_MAX_WORDS])
 
 
-def build(cwd, task, key=None, status=None):
+def build(cwd, task, key=None, status=None, kind="auto", num=None):
     cwd = os.path.abspath(cwd or os.getcwd())
     branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-    pr = gh_pr(cwd) if status is None else None
-    status = status or pr_status(pr)
-    key = key or ticket_key(branch, (pr or {}).get("title", ""))
-    task = clean_task(task or (pr or {}).get("title", ""), key)
+    pr = me = None
+    if kind != "investigate" and (status is None or num):
+        pr = gh_pr(cwd, num)
+    if pr and kind in ("auto", "review"):
+        me = gh_login(cwd)
+    if kind == "auto":
+        author = login_of((pr or {}).get("author"))
+        if num:  # --pr names a PR the branch does not hold: a review, unless it is your own
+            kind = "work" if me and author == me else "review"
+        else:
+            kind = "review" if me and author and author != me else "work"
+    if kind == "review":
+        status = status or review_status(pr, num or (pr or {}).get("number"), me)
+        key = key or ticket_key((pr or {}).get("headRefName", ""), (pr or {}).get("title", ""))
+    elif kind == "investigate":
+        status = status or "investigating"
+        key = key or ticket_key(branch)
+    else:
+        status = status or pr_status(pr)
+        key = key or ticket_key((pr or {}).get("headRefName") or branch, (pr or {}).get("title", ""))
+    # Task words that only repeated the kind, key or PR number fall back to the PR title.
+    task = clean_task(task, key, kind) or clean_task((pr or {}).get("title", ""), key, kind)
     project = project_name(cwd)
-    middle = " ".join(x for x in (key, task) if x)
+    middle = " ".join(x for x in ("review" if kind == "review" else "", key, task) if x)
     name = f"{project} - {middle} ({status})" if middle else f"{project} ({status})"
     return {
         "name": name,
         "rename": f"/rename {name}",
+        "kind": kind,
         "project": project,
         "ticket": key,
         "task": task,
         "status": status,
         "branch": branch,
-        "pr": (pr or {}).get("number"),
+        "pr": (pr or {}).get("number") or (int(num) if num else None),
         "pr_title": (pr or {}).get("title"),
+        "pr_author": login_of((pr or {}).get("author")),
         "needs_task": not task,
     }
 
@@ -463,7 +584,9 @@ def apply_name(name, session_id):
 def main(argv=None):
     import argparse
 
-    ap = argparse.ArgumentParser(description="Session names in one format: <Project> - <TICKET> <task> (<status>)")
+    ap = argparse.ArgumentParser(
+        description="Session names in one format: <Project> - [review] <TICKET> <task> (<status>)"
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("hook", help="PostToolUse hook; reads the payload on stdin")
     for c in ("suggest", "apply"):
@@ -471,6 +594,14 @@ def main(argv=None):
         p.add_argument("--task", default="", help="2-6 words on what the session does")
         p.add_argument("--ticket", default=None, help="ticket key, when the branch and PR title name none")
         p.add_argument("--status", default=None, help="override the status read from gh")
+        p.add_argument(
+            "--kind",
+            default="auto",
+            choices=KINDS,
+            help="work: your branch and PR; review: someone else's PR; investigate: no PR planned; "
+            "auto (default): review when the PR's author is not you, else work",
+        )
+        p.add_argument("--pr", default=None, type=int, help="the PR the session is about, when it is not the branch's")
         p.add_argument("--cwd", default=None)
         if c == "apply":
             p.add_argument(
@@ -479,7 +610,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "hook":
         return hook_main()
-    out = build(args.cwd, args.task, args.ticket, args.status)
+    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr)
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID")
     if args.cmd == "apply":
         sid = args.session
@@ -487,7 +618,7 @@ def main(argv=None):
     out["up_to_date"] = out["current"] == out["name"]
     if args.cmd == "apply":
         if out["needs_task"]:
-            raise SystemExit('rename-suggest: no task words; pass --task "<2-5 words>"')
+            raise SystemExit('rename-suggest: no task words; pass --task "<2-6 words>"')
         if not args.session:
             raise SystemExit(
                 "rename-suggest: no session id (CLAUDE_CODE_SESSION_ID is unset); use the /rename line instead"
