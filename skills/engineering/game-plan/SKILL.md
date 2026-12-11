@@ -13,8 +13,10 @@ description: >-
   from the code, asks the few questions that change the work items, and shows
   which steps split, gain a blocker, reorder or get cut. Adds a side track for gaps outside the goal, a failure plan per step,
   ticket drafts with relations (created only on an explicit
-  yes), a lane map of the path and one handoff per ticket. Writes a plan file
-  that `focus` imports to track the execution. Plans only; changes nothing
+  yes) and a lane map of the path. Writes a plan file that `focus` imports to
+  track the execution. Then asks how to start the work (background agents in
+  worktrees, separate sessions, a mix, or one step at a time) and writes one
+  shared handoff or one per step, with the gates where each must stop. Plans only; changes nothing
   until approved. Use for "break this down", "how do we get there
   incrementally", "what to build when", "organize these tickets", "plan the
   path to ship X", "slice this feature", "we can't do this yet, what first",
@@ -33,7 +35,7 @@ worked through one session at a time.
 
 - **Plan first.** Stages 0 to 6 read and propose; they create, change and post
   nothing. Writes to a tracker, an artifact or a file the user shares happen
-  only in stages 7 and 8, after an explicit yes that names the action.
+  only in stages 7 to 9, after an explicit yes that names the action.
 - **Every step leaves main releasable.** A step is additive, or hidden behind a
   switch that is off in production. A step that cannot ship alone is not a
   step: merge it with its neighbour or split it again.
@@ -50,7 +52,8 @@ worked through one session at a time.
   not need becomes a separate ticket, related to the goal, never folded into a
   step. Fold it in only when a step cannot work without it, and say so.
 - **One ticket per session.** The plan is its own piece of work. Each step is
-  built in a fresh session from its handoff.
+  built in a fresh session or agent from a handoff (stage 9), never from the
+  planning session.
 
 ## Two ways in
 
@@ -70,12 +73,12 @@ are in [references/lenses.md](references/lenses.md).
 | Lens | The question with the biggest impact | Typical effect on the plan |
 |---|---|---|
 | History | Was this asked for before, and is what is marked done really done? | reuse a ticket, reopen one, fix drift |
-| Gatekeeping | Who must say yes before a part ships (security, privacy, legal, product, design, another team)? | a gate on the path; the gated part split off; ungated parts first |
-| Rollout | Which switch does the repo already use, and does it turn on for everyone or per platform, tenant or group? | a guard per step; per-target tickets to turn it on |
+| Gatekeeping | Who must say yes before a part ships (security, privacy, legal, product, design, another team), and must it come before the build or can it be the last step? | a gate on the path, or a final "sign off and turn on" step; ungated parts first |
+| Rollout | Which switch does the repo already use, is it its own first step, and does it turn on for everyone or per platform, tenant or group? | a switch step first; a guard per step; per-target tickets to turn it on |
 | Technical constraints | Which platforms behave differently, and does a shared contract (API, schema, SDK) change? | split per platform; the contract change as its own PR ahead of its consumers |
-| Product constraints | Which variants are in scope, and what is a must-have for which release? | split per variant; a cut line between release and backlog |
+| Product constraints | Which variants are in scope, what is a must-have for which release, and can new UI be built first as a display-only component? | split per variant; look split from wiring; a cut line between release and backlog |
 | Dependencies | What must exist first (another team, repo, service, design, data), and who owns it? | blocked-by relations; tickets in another team's tracker |
-| Data | What is stored, keyed on what, for how long, and who must approve storing it? | the storage step split from the step that reads it; a migration ticket |
+| Data | What is stored, keyed on what, kept how long, and cleared by what (sign-out, user switch, switch off)? | the storage step split from the step that reads it; cleanup rules; a migration ticket |
 | Size | Does each step merge as one PR that one reviewer reads in one sitting? | split until each step has one gate, one repo, one visible result |
 
 How to run them:
@@ -205,7 +208,7 @@ Ticket bodies follow these rules:
 - A comment posted under the user's account says it was written by Claude
   Code.
 
-## Stage 8. Plan file, map and handoffs
+## Stage 8. Plan file, map and tracking
 
 1. **Plan file.** Write the path to
    `~/.claude/game-plan/<slug>/plan.json` in the format in
@@ -216,25 +219,58 @@ Ticket bodies follow these rules:
    tickets in it, solid arrows for "blocks", dashed for "related", the path in
    one line, the gates, and the side track. If the Artifact tool is
    available, build it as an artifact (private by default) after a yes to
-   publish. Otherwise write a local HTML file. Put its URL in the plan file as
-   `map_url`.
+   publish. Otherwise write a local HTML file. Title it after the goal. Put
+   its URL in the plan file as `map_url`, and keep the page source beside the
+   plan file so a later republish has it.
 3. **Tracking.** If the `focus` skill is installed, offer to track the plan
    on a topic board: `/focus new <name>` (or the current topic), then
    `focus.py import-plan <slug> ~/.claude/game-plan/<slug>/plan.json`.
    The board then shows only the next unblocked step as "needs you", the
    gates as "waiting", and PRs as they land. Without `focus`, the plan file
    and the map are the record.
-4. **Handoffs.** For the first step (and others on request) write
-   `~/.claude/game-plan/<slug>/handoff-<ticket>.md`: the ticket and its
-   criteria, the code to read (`path:line` at a commit), what must not
-   regress, the gate and seam, and the failure plan. The user starts the step
-   in a fresh session, in a worktree, from that file.
+
+## Stage 9. Start the work
+
+The plan is done; the build starts elsewhere. Do not start it from the
+planning session: a long planning session carries stale context, and the
+user picks how the work runs. Spawn agents or create worktrees from here only
+when the user says to start them now.
+
+1. **What can start now.** List the steps with no open blocker. For two or
+   more, add a file-overlap table (step, branch, files it touches) and say
+   whether they can merge in any order. Steps that edit the same files are not
+   parallel: order them, or move the shared edit into its own step.
+2. **Ask the approach,** in one question dialog with your recommendation
+   first:
+   - **One session, background agents:** one worktree and one background
+     agent per step. Fast to start, but an agent cannot ask the user anything
+     and usually cannot post, so each one only gets to its first gate.
+   - **Separate sessions:** one fresh session per step, each in its own
+     worktree. Slower to start; each session can ask, get a spec approved and
+     open its own PR. Matches "one ticket per session".
+   - **Mix:** background agents to the first gate, then a session per
+     worktree to carry each step through review.
+   - **One at a time:** only the first step now; the rest after it merges.
+3. **Ask the handoff shape:** one handoff for the whole start (shared
+   decisions written once, a section per step), or one handoff per step (each
+   session reads only its own). Recommend one per step for separate sessions,
+   one shared handoff for background agents.
+4. **Write the handoffs** to `~/.claude/game-plan/<slug>/`, as
+   `handoff.md` (shared) or `handoff-<ticket>.md` (per step), or where the
+   user keeps handoffs if they say so. Use the layout in
+   [references/handoff.md](references/handoff.md). Each one carries the
+   approach, the exact commands or start prompts for it, and the gates where
+   each agent or session must stop.
+5. **End with the start line** the user pastes into the new session or
+   sessions, for example:
+   `Read ~/.claude/game-plan/<slug>/handoff-ABC-101.md and start ABC-101`.
 
 ## Replan
 
 When a step ships, a decision changes, or a gate opens or closes: re-read the
 plan file, redo stages 1 and 4 for the steps not yet done, update the plan
-file and the map, and import it again into `focus`. Items keep their status;
+file, the map and any handoff not yet started, and import it again into
+`focus`. Items keep their status;
 steps dropped from the plan are marked `moved`.
 
 ## Output shape
