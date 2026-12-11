@@ -259,8 +259,12 @@ def scan(path: str) -> dict:
                 msg = o.get("message")
                 if kind == "human" and not o.get("isMeta") and isinstance(msg, dict):
                     c = msg.get("content")
-                    text = c if isinstance(c, str) else " ".join(
-                        x.get("text") or "" for x in c or [] if isinstance(x, dict) and x.get("type") == "text"
+                    text = (
+                        c
+                        if isinstance(c, str)
+                        else " ".join(
+                            x.get("text") or "" for x in c or [] if isinstance(x, dict) and x.get("type") == "text"
+                        )
                     )
                     text = re.sub(r"<([a-z-]+)>.*?</\1>", "", text, flags=re.DOTALL).strip()
                     if text:
@@ -345,8 +349,19 @@ def gh_pr(ref: str) -> tuple[dict | None, str | None]:
 
 def gh_open_prs(repo: str) -> tuple[list[dict], str | None]:
     code, out, err = run(
-        ["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "300",
-         "--json", "number,title,headRefName,baseRefName"]
+        [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            repo,
+            "--state",
+            "open",
+            "--limit",
+            "300",
+            "--json",
+            "number,title,headRefName,baseRefName",
+        ]
     )
     if code != 0:
         return [], first_line(err) or "gh pr list failed"
@@ -448,14 +463,27 @@ def cmd_collect(args) -> int:
     for q in sessions:
         if q == "current":
             if not current:
-                emit(dict(kind="status", check="current", ok=False,
-                          reason="CLAUDE_CODE_SESSION_ID is not set; name the session by id, or pass --pr"))
+                emit(
+                    dict(
+                        kind="status",
+                        check="current",
+                        ok=False,
+                        reason="CLAUDE_CODE_SESSION_ID is not set; name the session by id, or pass --pr",
+                    )
+                )
                 continue
             q = current
         paths = find_session(projects, q)
         if len(paths) != 1:
-            emit(dict(kind="status", check="session", ok=False, query=q,
-                      reason=f"{len(paths)} transcripts match {q!r}; give a longer id prefix"))
+            emit(
+                dict(
+                    kind="status",
+                    check="session",
+                    ok=False,
+                    query=q,
+                    reason=f"{len(paths)} transcripts match {q!r}; give a longer id prefix",
+                )
+            )
             continue
         s = scan(paths[0])
         seeds[s["id"]] = s
@@ -476,8 +504,16 @@ def cmd_collect(args) -> int:
         if args.topic in topics:
             seed_topics.add(args.topic)
         else:
-            emit(dict(kind="status", check="topic", ok=False, value=args.topic,
-                      reason="no focus topic with this slug", known=sorted(topics)[:20]))
+            emit(
+                dict(
+                    kind="status",
+                    check="topic",
+                    ok=False,
+                    value=args.topic,
+                    reason="no focus topic with this slug",
+                    known=sorted(topics)[:20],
+                )
+            )
     for sid in seeds:
         if sid in sess_topic:
             seed_topics.add(sess_topic[sid])
@@ -575,20 +611,45 @@ def cmd_collect(args) -> int:
                 for ref, _ in cands:
                     add_pr(ref, f"session:{sid[:8]}:linked")
 
-    emit(dict(kind="status", check="scan", ok=True, since=since.isoformat(timespec="minutes"),
-              scope=args.scope, scope_root=root, gh=gh_reason, seeds=len(seeds), related=len(related),
-              topics=sorted(seed_topics)))
+    emit(
+        dict(
+            kind="status",
+            check="scan",
+            ok=True,
+            since=since.isoformat(timespec="minutes"),
+            scope=args.scope,
+            scope_root=root,
+            gh=gh_reason,
+            seeds=len(seeds),
+            related=len(related),
+            topics=sorted(seed_topics),
+        )
+    )
     if not ok:
-        emit(dict(kind="status", check="gh", ok=False,
-                  reason=f"{gh_reason}: PR titles, states and stacks are not read"))
+        emit(
+            dict(kind="status", check="gh", ok=False, reason=f"{gh_reason}: PR titles, states and stacks are not read")
+        )
 
     for s in list(seeds.values()) + related:
-        emit(dict(kind="session", id=s["id"], seed=s["id"] in seeds, title=s["title"], cwd=s["cwd"],
-                  branches=s["branches"], tickets=s["tickets"], end=s["end"],
-                  state="running" if s["id"] in live else "ended", current=s["id"] == current,
-                  first_prompt=s["first_prompt"], why=s.get("why"), linked=s["linked"],
-                  open_linked=s.get("open_linked"),
-                  mentioned=s["mentioned"]))
+        emit(
+            dict(
+                kind="session",
+                id=s["id"],
+                seed=s["id"] in seeds,
+                title=s["title"],
+                cwd=s["cwd"],
+                branches=s["branches"],
+                tickets=s["tickets"],
+                end=s["end"],
+                state="running" if s["id"] in live else "ended",
+                current=s["id"] == current,
+                first_prompt=s["first_prompt"],
+                why=s.get("why"),
+                linked=s["linked"],
+                open_linked=s.get("open_linked"),
+                mentioned=s["mentioned"],
+            )
+        )
 
     if ok:
         for ref in list(pr_sources):
@@ -605,8 +666,9 @@ def cmd_collect(args) -> int:
     for ref in pr_sources:
         p = prs.get(ref)
         if p is None:
-            rows[ref] = dict(ref=ref, url=f"https://github.com/{split_ref(ref)[0]}/pull/{split_ref(ref)[1]}",
-                             read=False)
+            rows[ref] = dict(
+                ref=ref, url=f"https://github.com/{split_ref(ref)[0]}/pull/{split_ref(ref)[1]}", read=False
+            )
             continue
         reqs = [r.get("login") or r.get("name") or r.get("slug") for r in p.get("reviewRequests") or []]
         rows[ref] = dict(
@@ -643,9 +705,18 @@ def cmd_collect(args) -> int:
     for ref in ordered:
         emit(dict(kind="pr", **rows[ref]))
     states = [rows[r].get("state") for r in rows]
-    emit(dict(kind="summary", prs=len(rows), open=states.count("OPEN"), merged=states.count("MERGED"),
-              closed=states.count("CLOSED"), unread=sum(1 for r in rows.values() if not r["read"]),
-              stacks=len(stacks), related_sessions=len(related)))
+    emit(
+        dict(
+            kind="summary",
+            prs=len(rows),
+            open=states.count("OPEN"),
+            merged=states.count("MERGED"),
+            closed=states.count("CLOSED"),
+            unread=sum(1 for r in rows.values() if not r["read"]),
+            stacks=len(stacks),
+            related_sessions=len(related),
+        )
+    )
     return 0
 
 
