@@ -176,8 +176,14 @@ Layout:
   PR"), merge or deploy order across repos ("#12 must be deployed before
   #45 merges"), PRs already merged, PRs coming next, open decisions that need
   the reviewer.
-- **Length:** 5 to 15 lines. `short` means opener + intent in one sentence
-  and one line per PR, no footer.
+- **Length:** 5 to 15 lines.
+- **`short`:** no opener, no headers, no intent paragraph. One PR is one
+  line: `Please review <url> (<TICKET>): <what it adds or changes, with its
+  default and how to turn it on>. <what the user sees, in one sentence>.`
+  The last sentence is the one footer fact that matters most, often "No
+  visible change yet." when the PR only lays groundwork behind a flag.
+  Several PRs: `Please review in this order:` then one such line per PR
+  (numbered for a stack, `•` for standalone), and at most one closing line.
 - **Format:** Slack mrkdwn: `*bold*` (single asterisks), `•` or `1.` lists, no
   `#` headings, no Markdown tables. Emoji: none, or one at most.
 
@@ -195,6 +201,12 @@ Next batch for the export feature is ready for review. Together these let a user
 • https://github.com/acme/app/pull/45 (PROJ-15): fixes the date column format in the report table
 
 All behind the `report-export` flag. Screenshots and test plan in each PR.
+```
+
+Example, `short` for one PR:
+
+```
+Please review https://github.com/acme/app/pull/52 (PROJ-21): adds the auto-save setting, off by default, with a toggle in the dev settings. No visible change yet.
 ```
 
 ## 5. Deliver
