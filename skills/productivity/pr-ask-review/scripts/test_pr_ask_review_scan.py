@@ -40,8 +40,13 @@ def assistant(text, h, cwd="/w/bucket/repo", branch="main"):
 
 
 def pr_link(repo, n, h):
-    return {"type": "pr-link", "prNumber": n, "prRepository": repo,
-            "prUrl": f"https://github.com/{repo}/pull/{n}", "timestamp": iso(h)}
+    return {
+        "type": "pr-link",
+        "prNumber": n,
+        "prRepository": repo,
+        "prUrl": f"https://github.com/{repo}/pull/{n}",
+        "timestamp": iso(h),
+    }
 
 
 class Fixture:
@@ -84,8 +89,21 @@ class Fixture:
         with mock.patch.dict(os.environ, env, clear=False), contextlib.redirect_stdout(out):
             if not env_session:
                 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
-            rr.main(["collect", "--no-gh", "--scope", "all", "--projects-root", self.projects,
-                     "--focus-dir", self.focus, "--sessions-dir", self.sessions, *argv])
+            rr.main(
+                [
+                    "collect",
+                    "--no-gh",
+                    "--scope",
+                    "all",
+                    "--projects-root",
+                    self.projects,
+                    "--focus-dir",
+                    self.focus,
+                    "--sessions-dir",
+                    self.sessions,
+                    *argv,
+                ]
+            )
         return [json.loads(ln) for ln in out.getvalue().splitlines()]
 
     def close(self):
@@ -104,7 +122,9 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(rr.ticket_keys("feat/abc-12-login", "UTF-8 and PROJ-3"), ["ABC-12", "PROJ-3"])
 
     def test_summary_prefers_summary_section(self):
-        body = "<!-- template -->\n## Summary\n\nAdds the login redirect.\nKeeps the return URL.\n\n## Test plan\n- [ ] x"
+        body = (
+            "<!-- template -->\n## Summary\n\nAdds the login redirect.\nKeeps the return URL.\n\n## Test plan\n- [ ] x"
+        )
         self.assertEqual(rr.summary_of(body), "Adds the login redirect. Keeps the return URL.")
 
     def test_summary_falls_back_to_first_paragraph(self):
@@ -142,12 +162,14 @@ class StackTests(unittest.TestCase):
         self.assertEqual(rr.build_stacks(prs), [])
 
     def test_closure_walks_up_and_down(self):
-        open_prs = {"o/r": [
-            {"number": 1, "baseRefName": "main", "headRefName": "a"},
-            {"number": 2, "baseRefName": "a", "headRefName": "b"},
-            {"number": 3, "baseRefName": "b", "headRefName": "c"},
-            {"number": 9, "baseRefName": "main", "headRefName": "z"},
-        ]}
+        open_prs = {
+            "o/r": [
+                {"number": 1, "baseRefName": "main", "headRefName": "a"},
+                {"number": 2, "baseRefName": "a", "headRefName": "b"},
+                {"number": 3, "baseRefName": "b", "headRefName": "c"},
+                {"number": 9, "baseRefName": "main", "headRefName": "z"},
+            ]
+        }
         self.assertEqual(sorted(rr.stack_closure(["o/r#2"], open_prs)), ["o/r#1", "o/r#3"])
         self.assertEqual(rr.stack_closure(["o/r#9"], open_prs), [])
 
@@ -163,11 +185,14 @@ class CollectTests(unittest.TestCase):
         return [r for r in recs if r["kind"] == kind]
 
     def test_current_session_linked_and_mentioned(self):
-        self.f.transcript("aaaa1111", [
-            human("open the PRs", 2, branch="feat/a"),
-            pr_link("o/r", 1, 1.9),
-            assistant("Opened https://github.com/o/r/pull/1, builds on https://github.com/o/r/pull/5", 1.8),
-        ])
+        self.f.transcript(
+            "aaaa1111",
+            [
+                human("open the PRs", 2, branch="feat/a"),
+                pr_link("o/r", 1, 1.9),
+                assistant("Opened https://github.com/o/r/pull/1, builds on https://github.com/o/r/pull/5", 1.8),
+            ],
+        )
         recs = self.f.run(env_session="aaaa1111")
         prs = {p["ref"]: p for p in self.kinds(recs, "pr")}
         self.assertFalse(prs["o/r#1"]["mentioned_only"])
@@ -224,12 +249,33 @@ class CollectTests(unittest.TestCase):
         # Open PR with the same ticket in its title: matches.
         self.f.transcript("ticket04", [human("z", 2, branch="feat/z"), pr_link("o/r", 3, 1.9)])
         views = {
-            1: dict(number=1, title="PROJ-5 login", state="OPEN", isDraft=False, baseRefName="main",
-                    headRefName="feat/a", body="## Summary\nLogin fix."),
-            3: dict(number=3, title="PROJ-5 docs", state="OPEN", isDraft=True, baseRefName="main",
-                    headRefName="feat/z", body=""),
-            2: dict(number=2, title="on top", state="OPEN", isDraft=False, baseRefName="feat/a",
-                    headRefName="feat/b", body=""),
+            1: dict(
+                number=1,
+                title="PROJ-5 login",
+                state="OPEN",
+                isDraft=False,
+                baseRefName="main",
+                headRefName="feat/a",
+                body="## Summary\nLogin fix.",
+            ),
+            3: dict(
+                number=3,
+                title="PROJ-5 docs",
+                state="OPEN",
+                isDraft=True,
+                baseRefName="main",
+                headRefName="feat/z",
+                body="",
+            ),
+            2: dict(
+                number=2,
+                title="on top",
+                state="OPEN",
+                isDraft=False,
+                baseRefName="feat/a",
+                headRefName="feat/b",
+                body="",
+            ),
         }
         open_list = [
             dict(number=1, title="PROJ-5 login", baseRefName="main", headRefName="feat/a"),
@@ -243,13 +289,27 @@ class CollectTests(unittest.TestCase):
             return (views[n], None) if n in views else (None, "not found")
 
         out = io.StringIO()
-        with mock.patch.object(rr, "gh_ready", return_value=(True, "ok")), \
-                mock.patch.object(rr, "gh_pr", side_effect=fake_pr), \
-                mock.patch.object(rr, "gh_open_prs", return_value=(open_list, None)), \
-                mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "seed0001"}), \
-                contextlib.redirect_stdout(out):
-            rr.main(["collect", "--related", "--scope", "all", "--projects-root", self.f.projects,
-                     "--focus-dir", self.f.focus, "--sessions-dir", self.f.sessions])
+        with (
+            mock.patch.object(rr, "gh_ready", return_value=(True, "ok")),
+            mock.patch.object(rr, "gh_pr", side_effect=fake_pr),
+            mock.patch.object(rr, "gh_open_prs", return_value=(open_list, None)),
+            mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "seed0001"}),
+            contextlib.redirect_stdout(out),
+        ):
+            rr.main(
+                [
+                    "collect",
+                    "--related",
+                    "--scope",
+                    "all",
+                    "--projects-root",
+                    self.f.projects,
+                    "--focus-dir",
+                    self.f.focus,
+                    "--sessions-dir",
+                    self.f.sessions,
+                ]
+            )
         recs = [json.loads(ln) for ln in out.getvalue().splitlines()]
         related = {s["id"]: s["why"] for s in self.kinds(recs, "session") if not s["seed"]}
         self.assertNotIn("noise002", related)
