@@ -373,6 +373,7 @@ The calls, with their source:
 | `pr-quiz` | `jira` or Linear | when the target is a ticket key | `pr-quiz` section 2 |
 | `game-plan` | `linear`, `jira` or `gh issue` | finds existing tickets; creates drafts after your yes | `game-plan` stages 1 and 7 |
 | `game-plan` | `focus` | offers `import-plan` so a topic board tracks the path | `game-plan` stage 8 |
+| `game-plan` | a loop or `schedule` command, if the host has one | runs `/game-plan watch <slug>` on an interval so the map follows ticket and PR statuses | `game-plan` stage 8 and Watch |
 | `game-plan` | a `/worktree`-style skill, if you have one | its start commands in the handoff, when you pick background agents | `game-plan` stage 9 |
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
 | `session-retro` | quiz log | pass rate, skips, ready or approve with no quiz | `session-retro` section 1 |
