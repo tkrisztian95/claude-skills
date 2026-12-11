@@ -4,7 +4,8 @@
 Each test builds a throwaway git repo (so the project name and branch are known)
 and a fake transcript, then runs the script as a subprocess: `hook` with a
 PostToolUse payload on stdin, or `suggest` / `apply` with --status so no `gh`
-call is made.
+call is made. Review tests put a fake `gh` first on PATH; it answers
+`gh pr view` from FAKE_GH_PR and `gh api user` from FAKE_GH_LOGIN.
 """
 
 import json
@@ -17,6 +18,16 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "rename_suggest.py")
 SID = "0f0e0d0c-1111-2222-3333-444455556666"
+FAKE_GH = """#!/usr/bin/env python3
+import os, sys
+args = sys.argv[1:]
+if args[:2] == ["pr", "view"] and os.environ.get("FAKE_GH_PR"):
+    print(os.environ["FAKE_GH_PR"])
+elif args[:2] == ["api", "user"] and os.environ.get("FAKE_GH_LOGIN"):
+    print(os.environ["FAKE_GH_LOGIN"])
+else:
+    sys.exit(1)
+"""
 
 
 def bash(command, stdout=""):
@@ -165,6 +176,51 @@ class HookTest(Base):
         self.assertIn("hint is OFF for this call", proc.stderr)
 
 
+class ReviewHookTest(Base):
+    def test_gh_pr_review_flags_give_review_status(self):
+        self.assertIn(
+            "`/rename shop-api - review <task> (approved PR #88)`", self.hook(bash("gh pr review 88 --approve"))
+        )
+        self.assertIn("(changes requested on PR #88)", self.hook(bash("gh pr review 88 -r -b 'see notes'")))
+        self.assertIn("(commented on PR #88)", self.hook(bash("gh pr review 88 --comment --body x")))
+
+    def test_hint_apply_command_keeps_review_kind(self):
+        hint = self.hook(bash("gh pr review 88 --approve"))
+        self.assertIn('--kind review --status "approved PR #88"', hint)
+
+    def test_interactive_gh_pr_review_is_quiet(self):
+        self.assertEqual(self.hook(bash("gh pr review 88")), "")
+
+    def test_mcp_review_tools(self):
+        write = {
+            "tool_name": "mcp__github__pull_request_review_write",
+            "tool_input": {"method": "create", "pullNumber": 88, "event": "REQUEST_CHANGES"},
+            "tool_response": [],
+        }
+        self.assertIn("- review <task> (changes requested on PR #88)", self.hook(write))
+        pending = dict(write, tool_input={"method": "create", "pullNumber": 88})
+        self.assertEqual(self.hook(pending), "")  # a pending review is not submitted yet
+        submit = {
+            "tool_name": "mcp__github__submit_pending_pull_request_review",
+            "tool_input": {"pullNumber": 88, "event": "APPROVE"},
+            "tool_response": [],
+        }
+        self.assertIn("(approved PR #88)", self.hook(submit))
+
+    def test_merge_in_a_review_session_keeps_review_word(self):
+        self.set_name("shop-api - review ABC-7 cart totals (approved PR #88)")
+        hint = self.hook(bash("gh pr merge 88"))
+        self.assertIn("`/rename shop-api - review ABC-7 <task> (PR #88 merged)`", hint)
+
+    def test_branch_start_after_investigation_suggests_work_name(self):
+        self.set_name("shop-api - slow checkout (investigating)")
+        self.assertIn("(no PR)", self.hook(bash("git checkout -b abc-9-fix-checkout")))
+
+    def test_branch_start_after_review_suggests_work_name(self):
+        self.set_name("shop-api - review cart totals (approved PR #88)")
+        self.assertIn("(no PR)", self.hook(bash("git switch -c abc-9-follow-up")))
+
+
 class SuggestApplyTest(Base):
     def suggest(self, *args):
         proc = self.run_script("suggest", "--cwd", self.repo, *args)
@@ -220,10 +276,91 @@ class SuggestApplyTest(Base):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("no session id", proc.stderr)
 
+    def test_investigate_kind(self):
+        self.git("checkout", "-q", "-b", "abc-40-slow-checkout")
+        out = self.suggest("--kind", "investigate", "--task", "why checkout is slow")
+        self.assertEqual(out["name"], "shop-api - ABC-40 why checkout is slow (investigating)")
+        out = self.suggest("--kind", "investigate", "--task", "why checkout is slow", "--status", "done")
+        self.assertEqual(out["name"], "shop-api - ABC-40 why checkout is slow (done)")
+
+    def test_review_kind_with_status_override_needs_no_gh(self):
+        out = self.suggest("--kind", "review", "--task", "Review PR #88: cart totals", "--status", "reviewing PR #88")
+        self.assertEqual(out["name"], "shop-api - review cart totals (reviewing PR #88)")
+
     def test_apply_refuses_odd_session_id(self):
         proc = self.run_script("apply", "--cwd", self.repo, "--task", "x", "--status", "no PR", "--session", "../etc")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("no transcript found", proc.stderr)
+
+
+class ReviewSuggestTest(Base):
+    """`suggest` against a fake gh: someone else's PR names a review session."""
+
+    def setUp(self):
+        super().setUp()
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.env = dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""), FAKE_GH_LOGIN="me")
+
+    def pr(self, author="alice", state="OPEN", reviews=(), **extra):
+        pr = {
+            "number": 512,
+            "state": state,
+            "isDraft": False,
+            "title": "ABC-61 resize the image grid",
+            "headRefName": "alice/abc-61-image-grid",
+            "author": {"login": author},
+            "reviews": [{"author": {"login": who}, "state": st} for who, st in reviews],
+        }
+        pr.update(extra)
+        self.env["FAKE_GH_PR"] = json.dumps(pr)
+
+    def suggest(self, *args):
+        proc = self.run_script("suggest", "--cwd", self.repo, *args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_pr_arg_on_main_is_a_review_not_no_pr(self):
+        self.pr()
+        out = self.suggest("--pr", "512", "--task", "review PR 512")
+        self.assertEqual(out["kind"], "review")
+        self.assertEqual(out["name"], "shop-api - review ABC-61 resize the image grid (reviewing PR #512)")
+
+    def test_review_status_follows_my_latest_verdict(self):
+        cases = [
+            ([("me", "COMMENTED")], "commented on PR #512"),
+            ([("me", "CHANGES_REQUESTED"), ("me", "COMMENTED")], "changes requested on PR #512"),
+            ([("me", "CHANGES_REQUESTED"), ("me", "APPROVED")], "approved PR #512"),
+            ([("me", "APPROVED"), ("me", "DISMISSED")], "reviewing PR #512"),
+            ([("bob", "APPROVED")], "reviewing PR #512"),
+        ]
+        for reviews, status in cases:
+            with self.subTest(reviews=reviews):
+                self.pr(reviews=reviews)
+                self.assertEqual(self.suggest("--pr", "512", "--task", "image grid")["status"], status)
+
+    def test_merged_review_target(self):
+        self.pr(state="MERGED", reviews=[("me", "APPROVED")])
+        self.assertEqual(self.suggest("--pr", "512", "--task", "image grid")["status"], "PR #512 merged")
+
+    def test_checked_out_pr_of_someone_else_is_a_review(self):
+        self.pr()
+        out = self.suggest("--task", "image grid resize")
+        self.assertEqual(out["name"], "shop-api - review ABC-61 image grid resize (reviewing PR #512)")
+
+    def test_own_pr_stays_work(self):
+        self.pr(author="me", isDraft=True)
+        out = self.suggest("--task", "image grid resize")
+        self.assertEqual(out["kind"], "work")
+        self.assertEqual(out["name"], "shop-api - ABC-61 image grid resize (draft PR #512)")
+
+    def test_review_without_gh_falls_back_to_reviewing(self):
+        self.env.pop("FAKE_GH_PR", None)
+        out = self.suggest("--pr", "512", "--task", "image grid resize")
+        self.assertEqual(out["name"], "shop-api - review image grid resize (reviewing PR #512)")
 
 
 if __name__ == "__main__":

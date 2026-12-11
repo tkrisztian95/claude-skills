@@ -2,20 +2,23 @@
 name: rename-suggest
 description: >-
   Companion to Claude Code's built-in `/rename`: `/rename` sets a name you
-  type, `/rename-suggest` builds it for you. Names the session in one fixed
-  format, so parallel
-  sessions stay easy to tell apart in `claude --resume`, `/recap` and the
-  session list: `<Project> - <TICKET> <task> (<status>)`, for example
-  `shop-api - ABC-123 fix login redirect (draft PR #42)`. Reads the project,
-  ticket key and PR status (no PR, draft, in review, merged, closed) from git
-  and `gh`, so the format is never typed by hand. Suggests the `/rename` line,
-  or applies the name directly when asked. A bundled hook suggests it on its
-  own when a branch starts or a PR is opened, marked ready, merged or closed.
-  Use when the user says "/rename-suggest", "name this session", "rename this
-  session", "suggest a session name", "what should I call this session",
-  "update the session name", "rename it to the PR status", or "I'm lost
-  between my sessions".
-argument-hint: "[apply] [task words]"
+  type, `/rename-suggest` builds it for you. Names the session in a fixed
+  format per kind of session, so parallel sessions stay easy to tell apart in
+  `claude --resume`, `/recap` and the session list. Your own work:
+  `<Project> - <TICKET> <task> (<status>)`, for example `shop-api - ABC-123
+  fix login redirect (draft PR #42)`. Reviewing someone else's PR:
+  `shop-api - review ABC-77 cart totals (approved PR #88)`. Investigating with
+  no PR planned: `shop-api - slow checkout (investigating)`. Reads the
+  project, ticket key, PR status and your own review state (reviewing,
+  commented, changes requested, approved) from git and `gh`, so the format is
+  never typed by hand. Suggests the `/rename` line, or applies the name
+  directly when asked. A bundled hook suggests it on its own when a branch
+  starts, a PR is opened, marked ready, merged or closed, or you submit a
+  review. Use when the user says "/rename-suggest", "name this session",
+  "rename this session", "suggest a session name", "what should I call this
+  session", "update the session name", "rename it to the PR status", "name
+  this review session", or "I'm lost between my sessions".
+argument-hint: "[apply] [review <PR> | investigate] [task words]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py *)
 ---
 
@@ -29,18 +32,24 @@ Several sessions run in parallel, each on its own ticket or PR. Their names
 only help when they say which work each one holds and how far it got. This
 skill builds the name from git and `gh`, so the format is always the same.
 
-## The format
+## The formats
 
-```
-<Project> - <TICKET> <task> (<status>)
-```
+Not every session ships a PR of its own. The name follows what the session
+does:
+
+| Kind | Format | When |
+|---|---|---|
+| work | `<Project> - <TICKET> <task> (<status>)` | Your own branch and PR. The default. |
+| review | `<Project> - review <TICKET> <task> (<review status>)` | Someone else's PR: reviewing, testing or quizzing it. |
+| investigate | `<Project> - <TICKET> <task> (investigating)` | No PR planned: debugging, a question, a spike, a plan. `(done)` when finished. |
 
 | Part | Where it comes from |
 |---|---|
 | Project | The repo's folder name (the main checkout, also from a worktree). |
-| TICKET | The ticket key in the branch name or the PR title (`ABC-123`, or `#42` for a GitHub issue). Left out when there is none. |
-| task | 2-6 words on what the session does. You write them. |
+| TICKET | The ticket key in the branch name or the PR title (`ABC-123`, or `#42` for a GitHub issue). For a review, the reviewed PR's branch and title. Left out when there is none. |
+| task | 2-6 words on what the session does. You write them. For a review, the PR title when you give none. |
 | status | `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, or `PR #N closed`, from `gh pr view` on the current branch. |
+| review status | `reviewing PR #N`, `commented on PR #N`, `changes requested on PR #N`, `approved PR #N`, then `PR #N merged` or `PR #N closed`. Your own latest verdict counts, as on GitHub: an approval or change request wins over a later comment, a dismissal resets it. |
 
 Examples:
 
@@ -49,32 +58,50 @@ shop-api - ABC-123 fix login redirect (draft PR #42)
 shop-api - ABC-130 rate limit webhooks (no PR)
 docs-site - #17 dark mode toggle (PR #18 merged)
 dotfiles - zsh startup cleanup (PR #9 in review)
+shop-api - review ABC-77 cart totals (reviewing PR #88)
+shop-api - review ABC-77 cart totals (changes requested on PR #88)
+shop-api - ABC-140 why checkout is slow (investigating)
 ```
 
 ## Steps
 
-1. **Pick the task words.** 2-6 plain words on what this session does, from
+1. **Pick the kind.** From the conversation:
+   - **review**: the session reads someone else's PR (a review, findings, a
+     quiz, a local test of their branch). Note its number.
+   - **investigate**: the session debugs, answers a question, or plans, and
+     no branch or PR of its own is planned yet.
+   - **work**: anything else. When unsure, leave the kind out: `--kind auto`
+     (the default) picks `review` when the PR's author is not the signed-in
+     `gh` user, else `work`.
+2. **Pick the task words.** 2-6 plain words on what this session does, from
    the user's argument, the PR title, the ticket or the conversation. No ticket
-   key, no status, no `feat:` prefix: the script adds or strips those.
-2. **Build the name.**
+   key, no PR number, no status, no `review` word, no `feat:` prefix: the
+   script adds or strips those. For a review you may leave them out; the PR
+   title is used.
+3. **Build the name.**
 
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --task "<task words>"
+   python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --pr <N> --task "<task words>"
+   python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind investigate --task "<task words>"
    ```
 
-   It prints JSON: `name`, `rename` (the line to copy), the parts it found,
-   `current` (the name set with `/rename`, or null) and `up_to_date`. When
-   `up_to_date` is true, say the name already fits and stop.
+   Pass `--pr <N>` for a review whose PR is not the checked-out branch's: the
+   kind is then `review` unless you wrote the PR. It prints JSON: `name`,
+   `kind`, `rename` (the line to copy), the parts it found, `current` (the name
+   set with `/rename`, or null) and `up_to_date`. When `up_to_date` is true,
+   say the name already fits and stop.
    Pass `--ticket ABC-123` when the work has a ticket that the branch and PR
-   title do not name. `gh` missing or not signed in means status `no PR`; say
-   so when a PR exists.
-3. **Suggest or apply.**
+   title do not name, and `--status done` to close an investigation. `gh`
+   missing or not signed in means status `no PR` for work and `reviewing PR
+   #N` for a review; say so when that is wrong.
+4. **Suggest or apply.**
    - Default (`/rename-suggest`): show the `rename` line in one line the user
      can copy, for example "Rename this session? `/rename shop-api - ABC-123
      fix login redirect (draft PR #42)`".
    - When the user asked to apply it (`/rename-suggest apply`, "rename it",
      "yes" to a suggestion), run the same command with `apply` in place of
-     `suggest`. It appends the name to this session's transcript, the same
+     `suggest` and the same flags. It appends the name to this session's transcript, the same
      record `/rename` writes, so `claude --resume`, `/recap` and the session
      list show it. Report the name in one line. The running session's own
      title may keep the old name until it is resumed; if the user wants it
@@ -89,6 +116,9 @@ dotfiles - zsh startup cleanup (PR #9 in review)
   a yes; do not repeat it in the same session for the same status.
 - Keep the user's own words. When the current name already has task words or
   a ticket key that still fit, reuse them and change only the status.
+- Never give a review session a work status. `(no PR)` on a session that
+  reviews PR #88 reads as "my own work, not started". Use `--pr 88` or
+  `--kind review`.
 - Never put secrets or customer names in a session name.
 
 ## The hook (on by default)
@@ -98,8 +128,13 @@ MCP pull-request tools. When a branch or worktree starts (`no PR`), or a PR is
 opened, marked ready, merged or closed (`gh pr`, `glab mr`, or an MCP
 `create_pull_request` / `update_pull_request` / `merge_pull_request`), it asks
 Claude to end its reply with the `/rename` line for the new status, and to run
-`apply` if the user says yes. It stays quiet when the current name already
-ends with that status, and on a new branch when the name already follows the
-format. Turn it off with `TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of
+`apply` if the user says yes. A submitted review (`gh pr review N --approve`,
+`--request-changes` or `--comment`, or an MCP `create_pull_request_review`,
+`pull_request_review_write` or `submit_pending_pull_request_review` with an
+event) gets a `review` name with the review status; a merge or close in a
+session whose name starts with `review` keeps that word. It stays quiet when
+the current name already ends with that status, and on a new branch when the
+name already follows the work format. A new branch after a review or an
+investigation does get a suggestion: the session now holds work of its own. Turn it off with `TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of
 `~/.claude/settings.json`. It never blocks; an error shows
 `rename-suggest hook: <reason>, hint is OFF for this call`.
