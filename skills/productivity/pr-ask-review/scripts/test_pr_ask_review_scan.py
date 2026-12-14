@@ -160,6 +160,24 @@ class StackTests(unittest.TestCase):
             p = dict(state=state, isDraft=True, reviewRequests=[], latestReviews=[])
             self.assertEqual(rr.attention_of(p), [])
 
+    def test_openspec_changes_skip_archive_and_find_nested_roots(self):
+        paths = [
+            "openspec/changes/add-login/tasks.md",
+            "openspec/changes/add-login/specs/auth/spec.md",
+            "openspec/changes/archive/2026-01-02-old/tasks.md",
+            "web/openspec/changes/fix-nav/proposal.md",
+            "src/openspec_changes.py",
+        ]
+        self.assertEqual(
+            rr.openspec_changes(paths),
+            {"add-login": "openspec/changes/add-login", "fix-nav": "web/openspec/changes/fix-nav"},
+        )
+
+    def test_tasks_progress_counts_checkboxes(self):
+        text = "## 1. Setup\n- [x] 1.1 a\n- [X] 1.2 b\n  * [ ] 1.3 c\nnot - [ ] a task\n"
+        self.assertEqual(rr.tasks_progress(text), (2, 3))
+        self.assertEqual(rr.tasks_progress("no tasks"), (0, 0))
+
     def test_linear_stack_bottom_first(self):
         prs = self.rows((3, "feat/b", "feat/c"), (1, "main", "feat/a"), (2, "feat/a", "feat/b"))
         stacks = rr.build_stacks(prs)
@@ -279,6 +297,8 @@ class CollectTests(unittest.TestCase):
                 headRefName="feat/a",
                 body="## Summary\nLogin fix.",
                 reviewRequests=[{"login": "ana"}],
+                headRefOid="sha1",
+                files=[{"path": "openspec/changes/add-login/tasks.md"}, {"path": "src/login.py"}],
             ),
             3: dict(
                 number=3,
@@ -288,6 +308,8 @@ class CollectTests(unittest.TestCase):
                 baseRefName="main",
                 headRefName="feat/z",
                 body="",
+                headRefOid="sha3",
+                files=[{"path": "openspec/changes/archive/2026-01-02-docs/tasks.md"}],
             ),
             2: dict(
                 number=2,
@@ -297,6 +319,8 @@ class CollectTests(unittest.TestCase):
                 baseRefName="feat/a",
                 headRefName="feat/b",
                 body="",
+                headRefOid="sha2",
+                files=[{"path": "openspec/changes/add-logout/proposal.md"}],
             ),
         }
         open_list = [
@@ -310,11 +334,20 @@ class CollectTests(unittest.TestCase):
             n = rr.split_ref(ref)[1]
             return (views[n], None) if n in views else (None, "not found")
 
+        tasks = {
+            ("sha1", "openspec/changes/add-login/tasks.md"): "- [x] 1.1 a\n- [x] 1.2 b\n",
+            ("sha2", "openspec/changes/add-logout/tasks.md"): "- [x] 1.1 a\n- [ ] 1.2 b\n",
+        }
+
+        def fake_file(repo, path, ref):
+            return tasks.get((ref, path)), None
+
         out = io.StringIO()
         with (
             mock.patch.object(rr, "gh_ready", return_value=(True, "ok")),
             mock.patch.object(rr, "gh_pr", side_effect=fake_pr),
             mock.patch.object(rr, "gh_open_prs", return_value=(open_list, None)),
+            mock.patch.object(rr, "gh_file", side_effect=fake_file),
             mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "seed0001"}),
             contextlib.redirect_stdout(out),
         ):
@@ -341,11 +374,18 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(set(prs), {"o/r#1", "o/r#2", "o/r#3"})  # #2 joins as the stack above #1
         self.assertIn("stack", prs["o/r#2"]["sources"])
         self.assertEqual(prs["o/r#3"]["attention"], ["draft", "no_reviewers"])
-        self.assertEqual(prs["o/r#1"]["attention"], [])
+        self.assertEqual(prs["o/r#1"]["attention"], ["spec_not_archived"])
+        self.assertEqual(
+            prs["o/r#1"]["openspec"],
+            [{"change": "add-login", "dir": "openspec/changes/add-login", "done": 2, "total": 2}],
+        )
+        self.assertEqual(prs["o/r#2"]["attention"], ["no_reviewers"])  # 1 of 2 tasks done
+        self.assertEqual(prs["o/r#3"]["openspec"], [])  # already archived
         self.assertEqual(prs["o/r#1"]["reviewers"], ["ana"])
         summary = self.kinds(recs, "summary")[0]
         self.assertEqual(summary["drafts"], ["o/r#3"])
         self.assertEqual(summary["no_reviewers"], ["o/r#2", "o/r#3"])
+        self.assertEqual(summary["spec_not_archived"], ["o/r#1"])
         self.assertEqual((prs["o/r#1"]["stack_pos"], prs["o/r#2"]["stack_pos"]), (1, 2))
         self.assertEqual(prs["o/r#1"]["summary"], "Login fix.")
         self.assertNotIn("stack", prs["o/r#3"])

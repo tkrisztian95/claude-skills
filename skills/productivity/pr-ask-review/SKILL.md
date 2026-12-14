@@ -9,7 +9,7 @@ description: >-
   stack (numbered, review order bottom-up) and standalone PRs (any order), leads
   with what the batch is for and why it is in this order, gives one line per PR
   (link, ticket, what it changes), and flags drafts, PRs with no reviewer
-  assigned, merged PRs, failing checks and PRs that touch the same files. Prints the message ready to paste; posts to
+  assigned, finished OpenSpec changes not yet archived, merged PRs, failing checks and PRs that touch the same files. Prints the message ready to paste; posts to
   Slack only when you name the channel and say "post". Use when the user says
   "give me a slack", "slack to ask review", "slack for my PR stack", "write a
   review request", "request review message", "ping the team to review these
@@ -32,8 +32,8 @@ collects the PRs, checks their live state and writes that message.
 understand them, you mark them ready, then this skill writes the ask. GitHub
 doesn't notify reviewers about a draft, so the ask belongs after ready.
 `open-pr` and `self-review` point here in their closing line, and `ship-stack`
-offers it after it marks a stack ready. Asked for while PRs are still drafts
-or have no reviewer, write the message anyway and put a **Before you post**
+offers it after it marks a stack ready. Asked for while PRs are still drafts,
+have no reviewer or carry a finished but unarchived OpenSpec change, write the message anyway and put a **Before you post**
 note above it (step 5).
 
 ## Ground rules
@@ -87,8 +87,10 @@ The output is JSON Lines:
   PR, same branch, same ticket, same topic).
 - `pr`: `ref`, `url`, `title`, `state`, `draft`, `base`, `head`, size,
   `review_decision`, `requested`, `reviewers` (requested users and teams
-  plus anyone who already reviewed, minus the author), `attention` (`draft`,
-  `no_reviewers`; open PRs only), `tickets`, `summary` (first paragraph of
+  plus anyone who already reviewed, minus the author), `openspec` (each
+  active OpenSpec change the PR touches, with `change`, `dir`, `done` and
+  `total` tasks from its `tasks.md` at the PR head), `attention` (`draft`,
+  `no_reviewers`, `spec_not_archived`; open PRs only), `tickets`, `summary` (first paragraph of
   the body), `sources` (`session:<id>:linked`, `:mentioned`, `named`,
   `topic:<slug>`, `stack`), `mentioned_only`, and `stack` / `stack_pos` /
   `stack_len`.
@@ -136,8 +138,16 @@ From the `pr` records, flag (don't fix):
   reviewed it, so GitHub notifies no one and the PR shows in no one's review
   queue. Say "#45 has no reviewer: request one on GitHub before you post".
   Don't request reviewers yourself; who reviews is the user's call.
-- Check every open PR in the message for both, including the PRs a stack
-  pulled in. Never drop either flag because the message itself looks done.
+- **OpenSpec change not archived** (`attention` has `spec_not_archived`,
+  also listed in `summary.spec_not_archived`). The PR touches an OpenSpec
+  change under `openspec/changes/<id>/` whose `tasks.md` has every box
+  ticked, but the change is not moved to `openspec/changes/archive/`. Say
+  "#41: all tasks of `add-login` are done but the change is not archived:
+  run `openspec archive add-login` and push". Name the change from
+  `openspec[].change`. Don't archive it yourself. A change with open tasks
+  is work in progress, not a flag.
+- Check every open PR in the message for all three, including the PRs a
+  stack pulled in. Never drop a flag because the message itself looks done.
 - **Stack shape.** A `forked` stack, or a standalone PR whose base is another
   PR's head, makes the order unclear. Describe it as it is. Retargeting is
   the user's call.
@@ -221,7 +231,8 @@ Please review https://github.com/acme/app/pull/52 (PROJ-21): adds the auto-save 
 
 ## 5. Deliver
 
-When any PR in the message is a draft or has no reviewer, start with a
+When any PR in the message is a draft, has no reviewer or has a finished
+OpenSpec change that is not archived, start with a
 **Before you post** note, above the message, so it is the first thing the
 user reads. One line per PR, with its URL and what to do:
 
@@ -229,9 +240,10 @@ user reads. One line per PR, with its URL and what to do:
 *Before you post:*
 - https://github.com/acme/app/pull/42 is still a draft: mark it ready.
 - https://github.com/acme/app/pull/45 has no reviewer: request one on GitHub.
+- https://github.com/acme/app/pull/41: all tasks of `add-export` are done but the change is not archived: run `openspec archive add-export` and push.
 ```
 
-When both apply to one PR, say both on its line. When no PR needs either,
+When more than one applies to a PR, say all of them on its line. When no PR needs either,
 leave the note out; don't write "all clear".
 
 Then print the message in one fenced block so the user can copy it. Under it,
