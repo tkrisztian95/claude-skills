@@ -17,8 +17,9 @@ description: >-
   says "/wrap", "wrap up", "let's wrap", "end of day", "before I log off", "what's
   left open", "loose ends", "finish line", "what did I forget", "close the
   loops", or "clean up before I stop" — even without the word "wrap". Not a
-  handoff note: `nightowl:roost` saves a summary to resume tomorrow, `wrap`
-  closes loops; `recap` summarizes one session.
+  handoff note: `nightowl:roost` saves a summary to resume tomorrow,
+  `handoff` writes a file per task for an independent agent, `wrap` closes
+  loops; `recap` summarizes one session.
 allowed-tools:
   - Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py *)
   - Bash(python3 ${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py *)
@@ -32,7 +33,9 @@ ticket, a force-push handed to the user that never happened. `wrap` finds those
 and proposes one action per item. **It changes nothing on its own.**
 
 `nightowl:roost` (if installed) writes a handoff so tomorrow can resume.
-`wrap` closes loops so there is less to hand off. Run `wrap` first.
+`handoff` writes one file per unfinished task so an independent agent can
+pick it up. `wrap` closes loops so there is less to hand off. Run `wrap`
+first.
 `recap` tells the story of one session (what it was for, where it stopped);
 `wrap` sweeps across all of them. `post-merge` closes out one PR right after
 it merges; `wrap` catches the ones that were never closed out.
@@ -287,4 +290,5 @@ fixes that are real work (resolving conflicts, addressing review), start the
 work or hand off to a matching skill if one is installed (for example
 `address-review`, `open-pr`). Finish with one line per item: done, refused
 (with git's message), or skipped. Then list what is still open, so a handoff
-can carry it.
+can carry it, and offer `handoff` (if installed) for items another agent or a
+fresh session should finish.

@@ -98,6 +98,7 @@ flowchart TB
   R -->|"back to an old session"| recap["/recap<br/>what it was, where it stopped"]
   R -->|"lost between parallel sessions"| sname["/rename-suggest<br/>Project - [review | game plan] TICKET task (status)"]
   wrappm -.->|"optional handoff"| roost["nightowl:roost<br/>external plugin"]
+  wrappm -.->|"work another agent finishes"| handoff["/handoff<br/>one file per task, one kickoff line each"]
   R -->|"weekly"| retro["/session-retro"]
   R -->|"first-time setup"| setup["/tkrisztian95-skills-setup"]
 
@@ -151,6 +152,10 @@ Notes on the branches:
 - **End of day.** `wrap` scans PRs, local git and this session's conversation.
   `nightowl:roost` (another plugin, if installed) saves a handoff note; `wrap`
   says to run `wrap` first.
+- **Handing work to another agent.** `/handoff` writes one file per ticket to
+  `~/.claude/handoffs/<repo>/` and replies with one kickoff line each, to paste
+  into the agents view or a fresh session. `game-plan` stage 9 writes its
+  handoffs to the same folder.
 - **Without `ship-stack`.** Run `self-review` and `/pr-quiz` yourself, then mark
   the PR ready.
 
@@ -378,6 +383,7 @@ The calls, with their source:
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
 | `session-retro` | quiz log | pass rate, skips, ready or approve with no quiz | `session-retro` section 1 |
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
+| `wrap` | `handoff` | offers it for open items another agent or a fresh session should finish | `wrap` section 6 |
 | `wrap` | `recap` | lists today's other sessions with `recap`'s scanner; one FYI line when `recap` is not installed | `wrap` section 2 |
 | `focus` | `wrap` | `/focus done` runs `wrap` first, if installed | `focus` "Other commands" |
 | `post-merge` | `jira`, `linear` or `gh issue` | moves the linked ticket to Done and tracks untracked post-merge checks, each on your yes | `post-merge` section 6 |
@@ -431,7 +437,8 @@ review-reply gate is part of the skill, so it works for both installs.
 | "/ship-stack" (you only) | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |
 | "init agents", "/init-agents" | `init-agents` | agent guidance that drifts from repo to repo | none |
-| "break this down", "what to build when", "/game-plan <goal>" | `game-plan` | a big-bang PR, a step that leaves main unreleasable, building from the long planning session, parallel steps that edit the same files, a part blocked by a sign-off shipped first, stale tickets trusted without reading the code, out-of-scope gaps folded into a step, tickets created before you agree to the path | none; the tracker skill you use (`linear`, `jira`, `gh issue`) and its `.claude/` file; writes `~/.claude/game-plan/<slug>/` |
+| "break this down", "what to build when", "/game-plan <goal>" | `game-plan` | a big-bang PR, a step that leaves main unreleasable, building from the long planning session, parallel steps that edit the same files, a part blocked by a sign-off shipped first, stale tickets trusted without reading the code, out-of-scope gaps folded into a step, tickets created before you agree to the path | none; the tracker skill you use (`linear`, `jira`, `gh issue`) and its `.claude/` file; writes `~/.claude/game-plan/<slug>/`, and handoffs to `~/.claude/handoffs/<repo>/` |
+| "handoff", "give me 3 handoffs", "hand this off to an agent" | `handoff` | a handoff pasted into chat, a file that says "as discussed", a decision the agent reopens, uncommitted work a new worktree cannot see, two agents editing the same file unawares, an agent that pushes or opens a PR without your OK | `CLAUDE_HANDOFF_DIR` (default `~/.claude/handoffs`) |
 | "start a new project", "kick off", "/kickoff" | `kickoff` | projects that start differently every time, code before decisions, a project with no written purpose or owners | `init-agents` (same plugin); `openspec` CLI only for the optional feature track, and `openspecui` (run with `npx`) to review its specs |
 
 New skill? Add it to a diagram or this table. `scripts/check-manifest.sh`

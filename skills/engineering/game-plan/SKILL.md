@@ -289,15 +289,21 @@ when the user says to start them now.
    decisions written once, a section per step), or one handoff per step (each
    session reads only its own). Recommend one per step for separate sessions,
    one shared handoff for background agents.
-4. **Write the handoffs** to `~/.claude/game-plan/<slug>/`, as
-   `handoff.md` (shared) or `handoff-<ticket>.md` (per step), or where the
-   user keeps handoffs if they say so. Use the layout in
+4. **Write the handoffs** to `~/.claude/handoffs/<repo>/` (or
+   `$CLAUDE_HANDOFF_DIR/<repo>/`), outside the repo so `git add -A` never
+   picks them up: `<ticket>.md` per step, in the repo that step changes, or
+   `<slug>.md` for one shared handoff, or where the user keeps handoffs if
+   they say so. Use the layout in
    [references/handoff.md](references/handoff.md). Each one carries the
    approach, the exact commands or start prompts for it, and the gates where
-   each agent or session must stop.
-5. **End with the start line** the user pastes into the new session or
-   sessions, for example:
-   `Read ~/.claude/game-plan/<slug>/handoff-ABC-101.md and start ABC-101`.
+   each agent or session must stop. Create a missing worktree now, or make
+   its `git worktree add` command the first step.
+5. **Reply with the start lines only,** one per agent or session, and do not
+   paste the handoff text into the chat:
+   `Work in <worktree>: follow ~/.claude/handoffs/<repo>/ABC-101.md`.
+   Add one line only for something the user must know before starting (a
+   file overlap, a worktree you created). For a handoff later, outside a
+   plan, the `handoff` skill writes the same files.
 
 ## Watch
 
