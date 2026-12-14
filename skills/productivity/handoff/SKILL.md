@@ -6,15 +6,19 @@ description: >-
   `~/.claude/handoffs/<repo>/<ticket>.md` (outside the repo, so `git add -A`
   never sweeps it in): worktree and branch, identity check, state, exact
   steps, decisions already made, what not to do now, finish checks and where
-  to stop. Replies with only one kickoff line per handoff to paste into the
-  agents view or a new session, never the handoff text. Flags files that two
+  to stop. Then, as you choose: replies with only one kickoff line per
+  handoff to paste into the agents view (manual), or starts one named
+  background session per handoff with `claude --bg`, confirms it in
+  `claude agents`, and gives the attach command (automatic). Never pastes the
+  handoff text. Finds the existing ticket for untracked work. Flags files that two
   parallel handoffs both touch, and uncommitted work a new worktree cannot
   see. Use when the user says "handoff", "write a handoff", "give me 3
   handoffs", "hand this off", "split this across agents", "I'll kick these off
-  from the agents view", "prep this for a background agent", "continue this
-  in a fresh session", or before `/clear` on unfinished work. To break a goal
+  from the agents view", "start agents for these", "hand off and start it",
+  "prep this for a background agent", "continue this in a fresh session", or
+  before `/clear` on unfinished work. To break a goal
   into steps first, use `game-plan`.
-argument-hint: "[ticket or task …]"
+argument-hint: "[auto] [ticket or task …]"
 ---
 
 # Handoff: let an independent agent pick up the work
@@ -47,6 +51,8 @@ an approach they rejected. Write for that reader.
   credentials in a handoff file.
 - **Local only.** Writing handoffs creates files under the handoff folder and,
   if needed, local worktrees (step 3). It pushes, posts and moves nothing.
+  Starting background sessions (step 8) happens only in automatic mode, which
+  the user picks.
 
 ## 1. Pick the handoffs
 
@@ -55,6 +61,16 @@ per ticket or independent task. Two tasks that must land in one commit or
 PR are one handoff. When the split is unclear, show the list in one line per
 handoff and ask before writing.
 
+Then settle the mode. `auto` in the arguments, or words like "start them" or
+"kick them off for me", mean automatic. Otherwise ask once, in the same
+question as the split when there is one:
+
+- **Manual** (default): write the files and reply with the kickoff lines. The
+  user starts each session from the agents view or a terminal.
+- **Automatic:** write the files, then start one named background session
+  per handoff (step 8). Each one runs on its own and spends tokens until it
+  reaches its stop point.
+
 ## 2. Gather the facts per handoff
 
 Read them now; do not write from memory of the conversation.
@@ -62,6 +78,11 @@ Read them now; do not write from memory of the conversation.
 - **Where:** repo (`gh repo view --json nameWithOwner` or the remote URL),
   worktree path and branch (`git worktree list`), base branch, ticket key or
   link, PR link if any (`gh pr view --json url,isDraft,state`).
+- **Ticket:** when the conversation, branch name and commits carry no ticket
+  key, search the tracker before writing "no ticket": the repo's configured
+  tracker (a `.claude/` file, a `CONTRIBUTING.md` or `AGENTS.md` rule), else
+  `gh issue list --state all --search "<2-4 words from the task>"`. Put a
+  match in the file and say so in the reply. Do not create a ticket here.
 - **State:** `git status --short`, staged files, last commit
   (`git log -1 --format='%h %s'`), whether the branch is pushed, files that
   must stay out of commits (a lockfile changed by an unrelated install, local
@@ -170,4 +191,48 @@ Work in <worktree>: follow ~/.claude/handoffs/<repo>/<TICKET>.md
 ```
 
 When a worktree was created in step 3, or a commit is still owed, say so in
-one line under the kickoff lines.
+one line under the kickoff lines. In automatic mode, go on to step 8 instead
+of giving the kickoff lines.
+
+## 8. Start the sessions (automatic mode)
+
+Run these per handoff, one at a time.
+
+1. **Check the skills it will need.** For each skill the handoff's steps name,
+   find its `SKILL.md` (the plugin cache under `~/.claude/plugins`, or
+   `~/.claude/skills`, or the repo's `.claude/skills`). A skill whose
+   frontmatter has `allowed-tools` does not load in a background session
+   unless `permissions.allow` holds `Skill(<plugin>:<skill>)` (or
+   `Skill(<skill>)` for one that is not in a plugin). It fails with
+   `Execute skill: <plugin>:<skill>`. List the missing rules. Add them to
+   `~/.claude/settings.json` only on the user's yes. Otherwise reword the step
+   so it does not need the skill, or keep that handoff manual.
+2. **Name it** so it can be found among parallel sessions:
+   `<repo> - <TICKET> <task> (<status>)`, with status `no PR` or
+   `draft PR #N`, and the ticket left out when there is none. The name must
+   not match one already in `claude agents --json`.
+3. **Start it** from the worktree:
+
+   ```bash
+   cd <worktree> && claude --bg --name "<name>" \
+     "Work in <worktree>: follow <handoff file>"
+   ```
+
+   Add no permission flag (`--permission-mode`,
+   `--dangerously-skip-permissions`): the session runs under the user's own
+   settings. `claude --bg` prints the short id; keep it.
+4. **Confirm it is listed.** `claude agents --json` must hold an entry with
+   that `id`, the `name` and `cwd` set to the worktree. If it is missing, or
+   the command failed, quote the output and fall back to the kickoff line for
+   that handoff.
+
+Reply with one line per started session, then the shared commands once:
+
+```
+<name> · id <id> · <state> · claude attach <id>
+Logs: claude logs <id> · Stop: claude stop <id>
+```
+
+A `blocked` state means the session waits on a permission or an answer:
+`claude attach <id>` to give it. Never stop or remove a session you did not
+start.
