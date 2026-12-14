@@ -20,6 +20,7 @@ can copy. One format per kind of session:
   work         /rename <Project> - <TICKET> <task> (<status>)
   review       /rename <Project> - review <TICKET> <task> (<review status>)
   investigate  /rename <Project> - <TICKET> <task> (investigating | done)
+  plan         /rename <Project> - game plan <TICKET> <task> (<plan status>)
 
   Project   the repo name (the main checkout's folder, also from a worktree)
   TICKET    the ticket key from the branch name or PR title (ABC-123, or #42
@@ -29,11 +30,17 @@ can copy. One format per kind of session:
   review status
             reviewing PR #N | commented on PR #N | changes requested on PR #N |
             approved PR #N | PR #N merged | PR #N closed
+  plan status
+            planning | plan published | watching | done
 
 `work` is your own branch and PR. `review` is someone else's PR: the status is
 your review of it, not a PR of yours. `investigate` is a session with no PR
-planned (debugging, a question, a plan). `--kind auto` (the default) picks
-`review` when the PR's author is not the signed-in `gh` user, else `work`.
+planned (debugging, a question, a spike). `plan` is a planning session (the
+`game-plan` skill): it breaks a goal into steps, maybe publishes a map as an
+artifact, and builds nothing itself; the `game plan` words make it stand out
+from the work sessions it hands off to. `--kind auto` (the default) picks
+`review` when the PR's author is not the signed-in `gh` user, `plan` when the
+session already has a plan name and the branch has no PR, else `work`.
 
 The hook adds context when a milestone happens. Milestones it watches:
 
@@ -49,6 +56,10 @@ The hook adds context when a milestone happens. Milestones it watches:
   PR reviewed  `gh pr review N --approve | --request-changes | --comment`, an MCP
                create_pull_request_review, pull_request_review_write or
                submit_pending_pull_request_review with an event: a `review` name.
+  plan start   the Skill tool loads `game-plan` (not `game-plan watch`): a
+               `plan` name with status `planning`, unless the name already is one.
+  map out      an MCP publish_version or publish_files (an artifact) in a
+               session whose name is a `plan` name: status `plan published`.
 
 Claude Code cannot rename a session from a tool call, so this only adds context.
 It stays quiet when the current name (the last `/rename`, read from the
@@ -98,10 +109,16 @@ PR_URL_RE = re.compile(r"https?://\S+?/(?:pull|merge_requests)/(\d+)")
 WORK_STATUS = r"no PR|draft PR #\d+|PR #\d+ (?:in review|merged|closed)"
 REVIEW_STATUS = r"reviewing(?: PR #\d+)?|commented on PR #\d+|changes requested on PR #\d+|approved PR #\d+"
 INVESTIGATE_STATUS = r"investigating|done"
-STATUS_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS})\)\s*$")
+PLAN_STATUS = r"planning|plan published|watching|done"
+STATUS_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS})\)\s*$")
 WORK_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS})\)\s*$")
 REVIEW_NAME_RE = re.compile(r"^.+? - review\b")
-KINDS = ("auto", "work", "review", "investigate")
+PLAN_WORDS = "game plan"
+PLAN_NAME_RE = re.compile(rf"^.+? - {PLAN_WORDS}\b")
+PLAN_SUFFIX_RE = re.compile(rf"\(({PLAN_STATUS})\)\s*$")
+PLAN_SKILL_RE = re.compile(r"(?:^|:)game-plan$")
+PUBLISH_TOOLS = ("publishversion", "publishfiles")
+KINDS = ("auto", "work", "review", "investigate", "plan")
 
 HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
@@ -249,6 +266,11 @@ def events(payload):
         return out
     if name == "EnterWorktree":
         return [("no PR", None, json.dumps(tin))]
+    if name == "Skill":
+        args = str(tin.get("args") or "").strip()
+        if PLAN_SKILL_RE.search(str(tin.get("skill") or "")) and not re.match(r"watch\b", args):
+            return [("planning", None, args)]
+        return out
     tool = mcp_tool(name)
     if not tool:
         return out
@@ -270,6 +292,8 @@ def events(payload):
             out.append(("review", num, ""))
         elif tin.get("draft") is True:
             out.append(("draft", num, ""))
+    elif tool in PUBLISH_TOOLS:
+        out.append(("published", None, ""))
     elif tool in ("createpullrequestreview", "pullrequestreviewwrite", "submitpendingpullrequestreview"):
         method = str(tin.get("method") or "").lower()
         state = REVIEW_EVENTS.get(str(tin.get("event") or "").upper())
@@ -290,10 +314,13 @@ def status_text(status, num):
         "commented": f"commented on PR {n}",
         "changes": f"changes requested on PR {n}",
         "approved": f"approved PR {n}",
+        "planning": "planning",
+        "published": "plan published",
     }[status]
 
 
 REVIEW_STATES = ("reviewing", "commented", "changes", "approved")
+PLAN_STATES = ("planning", "published")
 
 
 # --- context ------------------------------------------------------------------------
@@ -344,23 +371,31 @@ def hint(payload):
     cwd = payload.get("cwd") or os.getcwd()
     name = current_name(payload.get("transcript_path"))
     new_status = status_text(status, num)
+    is_plan_name = bool(name and PLAN_NAME_RE.search(name))
+    if status == "planning" and is_plan_name:
+        return ""  # already a plan name; the later statuses come from the map and the watch
+    if status == "published" and not is_plan_name:
+        return ""  # an artifact outside a planning session says nothing about the session
     if status == "no PR" and name and WORK_SUFFIX_RE.search(name):
         return ""  # a new branch in a session that already has a work-pattern name: leave it
     if name and name.rstrip().endswith(f"({new_status})"):
         return ""
     review = status in REVIEW_STATES or (status in ("merged", "closed") and bool(name and REVIEW_NAME_RE.search(name)))
+    plan = status in PLAN_STATES
     if status == "no PR":
         text = text or ""
         branch = text
-    elif review:
-        branch = ""  # the local branch is not the reviewed PR's branch
+    elif review or plan:
+        branch = ""  # the local branch is not the reviewed PR's branch, nor a planning session's
     else:
         branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-    key = ticket_key(branch, text) or (ticket_key(STATUS_SUFFIX_RE.sub("", name)) if review and name else None)
+    key = ticket_key(branch, text) or (ticket_key(STATUS_SUFFIX_RE.sub("", name)) if (review or plan) and name else None)
     project = project_name(cwd)
     middle = f"{key} <task>" if key else "<task>"
     if review:
         middle = "review " + middle
+    elif plan:
+        middle = f"{PLAN_WORDS} " + middle
     suggestion = f"/rename {project} - {middle} ({new_status})"
     have = f'The current name is "{name}".' if name else "The session has no name the user set."
     keep = ""
@@ -375,6 +410,12 @@ def hint(payload):
         f"`{suggestion}`. Replace <task> with 2-6 words on what the session does, from the PR title, the "
         "ticket or the conversation."
         + (
+            " This is a planning session: name the goal it plans (for example `checkout redesign`), not the "
+            "planning; the name already says `game plan`."
+            if plan
+            else ""
+        )
+        + (
             ""
             if key
             else " Add the ticket key before the task when the work has one (ABC-123, or #42 for a GitHub issue)."
@@ -384,6 +425,7 @@ def hint(payload):
         + " Suggest it once; do not repeat it if ignored. If the user answers yes or asks you to rename, run "
         f'`python3 {os.path.abspath(__file__)} apply --task "<task>"'
         + (f' --kind review --status "{new_status}"' if review else "")
+        + (f' --kind plan --status "{new_status}"' if plan else "")
         + "`, which writes the same name the way `/rename` does, and report the name it printed."
     )
 
@@ -503,6 +545,8 @@ def clean_task(task, key, kind="work"):
     t = re.sub(r"(?<![A-Za-z0-9])(?:PR|MR)\s*#?\d+(?![0-9])", " ", t, flags=re.I)  # the status names the PR
     if kind == "review":
         t = re.sub(r"^\s*review(?:ing)?\b\s*:?", "", t, flags=re.I)  # the name adds "review"
+    if kind == "plan":
+        t = re.sub(r"^\s*(?:game[\s-]*plan|plan(?:ning)?)\b\s*(?:for\b|:)?", "", t, flags=re.I)  # the name adds it
     if key:
         t = re.sub(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![0-9])[\s:,-]*", "", t, flags=re.I)
     t = re.sub(r"[\s\-\u2013\u2014:|]+$", "", re.sub(r"^[\s\-\u2013\u2014:|]+", "", t))
@@ -510,14 +554,16 @@ def clean_task(task, key, kind="work"):
     return " ".join(words[:TASK_MAX_WORDS])
 
 
-def build(cwd, task, key=None, status=None, kind="auto", num=None):
+def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None):
     cwd = os.path.abspath(cwd or os.getcwd())
     branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
     pr = me = None
-    if kind != "investigate" and (status is None or num):
+    if kind not in ("investigate", "plan") and (status is None or num):
         pr = gh_pr(cwd, num)
     if pr and kind in ("auto", "review"):
         me = gh_login(cwd)
+    if kind == "auto" and not pr and not num and current and PLAN_NAME_RE.search(current):
+        kind = "plan"  # a planning session keeps its kind until a PR of its own appears
     if kind == "auto":
         author = login_of((pr or {}).get("author"))
         if num:  # --pr names a PR the branch does not hold: a review, unless it is your own
@@ -530,13 +576,19 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None):
     elif kind == "investigate":
         status = status or "investigating"
         key = key or ticket_key(branch)
+    elif kind == "plan":
+        if not status:  # keep the plan status the current name has, so a re-run does not reset it
+            m = PLAN_SUFFIX_RE.search(current or "") if current and PLAN_NAME_RE.search(current) else None
+            status = m.group(1) if m else "planning"
+        key = key or ticket_key(STATUS_SUFFIX_RE.sub("", current or "")) or ticket_key(branch)
     else:
         status = status or pr_status(pr)
         key = key or ticket_key((pr or {}).get("headRefName") or branch, (pr or {}).get("title", ""))
     # Task words that only repeated the kind, key or PR number fall back to the PR title.
     task = clean_task(task, key, kind) or clean_task((pr or {}).get("title", ""), key, kind)
     project = project_name(cwd)
-    middle = " ".join(x for x in ("review" if kind == "review" else "", key, task) if x)
+    lead = {"review": "review", "plan": PLAN_WORDS}.get(kind, "")
+    middle = " ".join(x for x in (lead, key, task) if x)
     name = f"{project} - {middle} ({status})" if middle else f"{project} ({status})"
     return {
         "name": name,
@@ -585,7 +637,7 @@ def main(argv=None):
     import argparse
 
     ap = argparse.ArgumentParser(
-        description="Session names in one format: <Project> - [review] <TICKET> <task> (<status>)"
+        description="Session names in one format: <Project> - [review | game plan] <TICKET> <task> (<status>)"
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("hook", help="PostToolUse hook; reads the payload on stdin")
@@ -599,7 +651,8 @@ def main(argv=None):
             default="auto",
             choices=KINDS,
             help="work: your branch and PR; review: someone else's PR; investigate: no PR planned; "
-            "auto (default): review when the PR's author is not you, else work",
+            "plan: a planning session (game-plan); auto (default): review when the PR's author is not you, "
+            "plan when the current name is a plan name and there is no PR, else work",
         )
         p.add_argument("--pr", default=None, type=int, help="the PR the session is about, when it is not the branch's")
         p.add_argument("--cwd", default=None)
@@ -610,11 +663,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "hook":
         return hook_main()
-    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr)
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID")
     if args.cmd == "apply":
         sid = args.session
-    out["current"] = current_name(transcript_for(sid or ""))
+    current = current_name(transcript_for(sid or ""))
+    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current)
+    out["current"] = current
     out["up_to_date"] = out["current"] == out["name"]
     if args.cmd == "apply":
         if out["needs_task"]:

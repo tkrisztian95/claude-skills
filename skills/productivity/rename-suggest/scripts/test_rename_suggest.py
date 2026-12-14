@@ -221,6 +221,59 @@ class ReviewHookTest(Base):
         self.assertIn("(no PR)", self.hook(bash("git switch -c abc-9-follow-up")))
 
 
+def skill(name, args=""):
+    return {"tool_name": "Skill", "tool_input": {"skill": name, "args": args}, "tool_response": "loaded"}
+
+
+def publish(tool="publish_version"):
+    return {
+        "tool_name": f"mcp__claude-artifacts__{tool}",
+        "tool_input": {"content": "<!DOCTYPE html>"},
+        "tool_response": [{"type": "text", "text": json.dumps({"slug": "x", "version": "v2"})}],
+    }
+
+
+class PlanHookTest(Base):
+    def test_game_plan_skill_suggests_a_plan_name(self):
+        hint = self.hook(skill("tkrisztian95-skills:game-plan", "checkout redesign"))
+        self.assertIn("`/rename shop-api - game plan <task> (planning)`", hint)
+        self.assertIn('--kind plan --status "planning"', hint)
+        self.assertIn("name the goal it plans", hint)
+
+    def test_unprefixed_skill_name_and_ticket_in_args(self):
+        hint = self.hook(skill("game-plan", "ABC-300 checkout redesign"))
+        self.assertIn("`/rename shop-api - game plan ABC-300 <task> (planning)`", hint)
+
+    def test_watch_pass_and_other_skills_are_quiet(self):
+        self.assertEqual(self.hook(skill("game-plan", "watch checkout")), "")
+        self.assertEqual(self.hook(skill("tkrisztian95-skills:open-pr")), "")
+        self.assertEqual(self.hook(skill("not-game-plan")), "")
+
+    def test_game_plan_quiet_when_name_already_a_plan(self):
+        self.set_name("shop-api - game plan checkout redesign (plan published)")
+        self.assertEqual(self.hook(skill("game-plan", "replan")), "")
+
+    def test_publish_in_plan_session_suggests_plan_published(self):
+        self.set_name("shop-api - game plan ABC-300 checkout redesign (planning)")
+        hint = self.hook(publish())
+        self.assertIn("`/rename shop-api - game plan ABC-300 <task> (plan published)`", hint)
+        self.assertIn('--kind plan --status "plan published"', hint)
+        self.assertIn("(plan published)", self.hook(publish("publish_files")))
+
+    def test_publish_outside_plan_session_is_quiet(self):
+        self.assertEqual(self.hook(publish()), "")
+        self.set_name("shop-api - ABC-1 login (draft PR #3)")
+        self.assertEqual(self.hook(publish()), "")
+
+    def test_publish_quiet_when_already_published(self):
+        self.set_name("shop-api - game plan checkout redesign (plan published)")
+        self.assertEqual(self.hook(publish()), "")
+
+    def test_branch_start_after_plan_suggests_work_name(self):
+        self.set_name("shop-api - game plan checkout redesign (plan published)")
+        self.assertIn("(no PR)", self.hook(bash("git checkout -b abc-301-step-one")))
+
+
 class SuggestApplyTest(Base):
     def suggest(self, *args):
         proc = self.run_script("suggest", "--cwd", self.repo, *args)
@@ -282,6 +335,36 @@ class SuggestApplyTest(Base):
         self.assertEqual(out["name"], "shop-api - ABC-40 why checkout is slow (investigating)")
         out = self.suggest("--kind", "investigate", "--task", "why checkout is slow", "--status", "done")
         self.assertEqual(out["name"], "shop-api - ABC-40 why checkout is slow (done)")
+
+    def test_plan_kind(self):
+        out = self.suggest("--kind", "plan", "--task", "game plan for checkout redesign", "--ticket", "ABC-300")
+        self.assertEqual(out["name"], "shop-api - game plan ABC-300 checkout redesign (planning)")
+        self.assertEqual(out["kind"], "plan")
+        for status in ("plan published", "watching", "done"):
+            out = self.suggest("--kind", "plan", "--task", "Planning: checkout redesign", "--status", status)
+            self.assertEqual(out["name"], f"shop-api - game plan checkout redesign ({status})")
+
+    def test_plan_name_stays_a_plan_under_auto_and_keeps_status_and_key(self):
+        self.set_name("shop-api - game plan ABC-300 checkout redesign (plan published)")
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)  # FAKE_GH_PR unset: `gh pr view` fails, so the branch has no PR
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        env = dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""))
+        env.pop("FAKE_GH_PR", None)
+        proc = self.run_script("suggest", "--cwd", self.repo, "--task", "checkout redesign", env=env)
+        out = json.loads(proc.stdout)
+        self.assertEqual(out["kind"], "plan")
+        self.assertEqual(out["name"], "shop-api - game plan ABC-300 checkout redesign (plan published)")
+        self.assertTrue(out["up_to_date"])
+
+    def test_apply_plan_name(self):
+        proc = self.run_script(
+            "apply", "--cwd", self.repo, "--kind", "plan", "--task", "checkout redesign", "--status", "watching"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["current"], "shop-api - game plan checkout redesign (watching)")
 
     def test_review_kind_with_status_override_needs_no_gh(self):
         out = self.suggest("--kind", "review", "--task", "Review PR #88: cart totals", "--status", "reviewing PR #88")

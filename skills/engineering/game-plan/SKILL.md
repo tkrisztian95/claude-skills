@@ -57,6 +57,16 @@ worked through one session at a time.
 - **One ticket per session.** The plan is its own piece of work. Each step is
   built in a fresh session or agent from a handoff (stage 9), never from the
   planning session.
+- **Name the planning session as the game plan.** Its name must stand out
+  from the work sessions it hands off to:
+  `<Project> - game plan <TICKET> <goal> (<plan status>)`, for example
+  `shop-api - game plan ABC-300 checkout redesign (planning)`. The status is
+  `planning`, then `plan published` once the map is out, `watching` while a
+  watch pass runs, `done` when the plan ends. Suggest the line once per
+  status change, at the end of a reply, as a `/rename` line the user can
+  copy. If the `rename-suggest` skill is installed, build it with its
+  `--kind plan` (and `apply` it when the user says yes); otherwise write the
+  line by hand in that format.
 
 ## Two ways in
 
@@ -111,7 +121,8 @@ product constraints and size in stage 4.
 One line for the goal, the reference it comes from (design, screenshot, spec,
 ticket) and the limits already known ("the app does not keep state across a
 reload"). If the goal is vague, ask one question to pin the end state, then go
-on.
+on. If the session's name is not already a game plan name, end this reply
+with the `(planning)` name line (see Rules).
 
 ## Stage 1. Inventory
 
@@ -226,7 +237,8 @@ Ticket bodies follow these rules:
    available, build it as an artifact (private by default) after a yes to
    publish. Otherwise write a local HTML file. Title it after the goal. Put
    its URL in the plan file as `map_url`, and keep the page source beside the
-   plan file so a later republish has it.
+   plan file so a later republish has it. Then suggest the
+   `(plan published)` name line (see Rules).
 3. **Tracking.** If the `focus` skill is installed, offer to track the plan
    on a topic board: `/focus new <name>` (or the current topic), then
    `focus.py import-plan <slug> ~/.claude/game-plan/<slug>/plan.json`.
@@ -249,6 +261,7 @@ Ticket bodies follow these rules:
    no more than a few passes a day). Record the choice as `watch` in the plan
    file. Start a loop or create a scheduled task only after a yes that names
    it, then run the first pass right away so the user sees what a pass does.
+   When the watch runs in this session, suggest the `(watching)` name line.
 
 ## Stage 9. Start the work
 
@@ -315,7 +328,8 @@ It reads; it never moves a ticket, posts, or starts work.
 7. **Stop watching** when every step is done or cancelled, when the plan
    file or the map is gone, or when the user says stop. Stop the loop or
    delete the scheduled task you created, clear `watch` in the plan file,
-   and say so.
+   and say so. When every step is done or cancelled, suggest the `(done)`
+   name line for the planning session.
 
 ## Replan
 
