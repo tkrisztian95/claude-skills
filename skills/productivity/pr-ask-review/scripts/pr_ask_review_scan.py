@@ -12,11 +12,15 @@ sessions, and the rest of every stack they sit in. Then reads each PR with
   pr        one PR: ref, url, title, state, draft, base, head, size, review
             decision, requested reviewers, reviewers so far, tickets, a short
             summary from its body, where it came from (sources), its place in
-            a stack, and attention: "draft" (GitHub does not notify reviewers)
-            and "no_reviewers" (nobody requested and nobody reviewed yet)
+            a stack, the OpenSpec changes it touches with their task counts,
+            and attention: "draft" (GitHub does not notify reviewers),
+            "no_reviewers" (nobody requested and nobody reviewed yet) and
+            "spec_not_archived" (an OpenSpec change has all tasks done but is
+            not moved to openspec/changes/archive/)
   stack     one chain of PRs where each PR's base is the head of the one below
   summary   counts, so "nothing found" is distinguishable from "not run",
-            and the refs of open PRs that are drafts or have no reviewers
+            and the refs of open PRs that are drafts, have no reviewers or
+            carry a finished OpenSpec change that is not archived
 
 Usage:
   pr_ask_review_scan.py collect [--session current|<id or prefix>]...
@@ -57,8 +61,10 @@ NOT_TICKETS = {"UTF", "ISO", "SHA", "HTTP", "TLS", "SSL", "RFC", "CVE", "GPT", "
 DEFAULT_BRANCHES = {"main", "master", "develop", "dev", "trunk", "HEAD"}
 PR_FIELDS = (
     "number,title,url,state,isDraft,baseRefName,headRefName,additions,deletions,"
-    "changedFiles,reviewDecision,reviewRequests,latestReviews,author,body,mergedAt"
+    "changedFiles,reviewDecision,reviewRequests,latestReviews,author,body,mergedAt,headRefOid,files"
 )
+OPENSPEC_CHANGE = re.compile(r"^((?:.*/)?openspec/changes/)([^/]+)/")
+TASK_BOX = re.compile(r"^\s*[-*]\s+\[([ xX])\]")
 SUMMARY_HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s*|\*\*)(summary|what|why|context|overview)\b", re.IGNORECASE)
 ANY_HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$)")
 
@@ -145,6 +151,22 @@ def summary_of(body: str | None, n: int = 280) -> str | None:
         para.append(s.lstrip("-*+ ").strip())
     text = " ".join(para).strip()
     return clip(text, n) if text else None
+
+
+def openspec_changes(paths) -> dict[str, str]:
+    """Active OpenSpec change id -> its folder, for every path under openspec/changes/<id>/ (not archive/)."""
+    out: dict[str, str] = {}
+    for path in paths:
+        m = OPENSPEC_CHANGE.match(path or "")
+        if m and m.group(2) != "archive":
+            out.setdefault(m.group(2), m.group(1) + m.group(2))
+    return out
+
+
+def tasks_progress(text: str | None) -> tuple[int, int]:
+    """(ticked, total) Markdown checkboxes in an OpenSpec tasks.md."""
+    boxes = [m.group(1) for m in map(TASK_BOX.match, (text or "").splitlines()) if m]
+    return sum(1 for b in boxes if b != " "), len(boxes)
 
 
 def run(cmd: list[str], cwd: str | None = None, timeout: int = 60) -> tuple[int, str, str]:
@@ -361,6 +383,18 @@ def attention_of(p: dict) -> list[str]:
     if not reviewers_of(p):
         flags.append("no_reviewers")
     return flags
+
+
+def gh_file(repo: str, path: str, ref: str) -> tuple[str | None, str | None]:
+    """A file's text at a commit; (None, None) when it does not exist there."""
+    code, out, err = run(
+        ["gh", "api", "-H", "Accept: application/vnd.github.raw", f"repos/{repo}/contents/{path}?ref={ref}"]
+    )
+    if code == 0:
+        return out, None
+    if "404" in err or "Not Found" in err:
+        return None, None
+    return None, first_line(err) or "gh api contents failed"
 
 
 def gh_pr(ref: str) -> tuple[dict | None, str | None]:
@@ -698,6 +732,20 @@ def cmd_collect(args) -> int:
             )
             continue
         reqs = [r.get("login") or r.get("name") or r.get("slug") for r in p.get("reviewRequests") or []]
+        attention = attention_of(p)
+        specs = []
+        if p.get("state") == "OPEN" and p.get("headRefOid"):
+            changes = openspec_changes(f.get("path") for f in p.get("files") or [])
+            for change, folder in sorted(changes.items()):
+                text, err = gh_file(split_ref(ref)[0], folder + "/tasks.md", p["headRefOid"])
+                if err:
+                    emit(dict(kind="status", check="gh-file", ok=False, ref=ref, path=folder + "/tasks.md", reason=err))
+                if text is None:
+                    continue
+                done, total = tasks_progress(text)
+                specs.append(dict(change=change, dir=folder, done=done, total=total))
+            if any(sp["total"] and sp["done"] == sp["total"] for sp in specs):
+                attention.append("spec_not_archived")
         rows[ref] = dict(
             ref=ref,
             url=p.get("url"),
@@ -713,7 +761,8 @@ def cmd_collect(args) -> int:
             review_decision=p.get("reviewDecision") or None,
             requested=[r for r in reqs if r],
             reviewers=reviewers_of(p),
-            attention=attention_of(p),
+            attention=attention,
+            openspec=specs,
             author=(p.get("author") or {}).get("login"),
             tickets=ticket_keys(p.get("title"), p.get("headRefName")),
             summary=summary_of(p.get("body")),
@@ -746,6 +795,7 @@ def cmd_collect(args) -> int:
             related_sessions=len(related),
             drafts=[r for r in ordered if "draft" in (rows[r].get("attention") or [])],
             no_reviewers=[r for r in ordered if "no_reviewers" in (rows[r].get("attention") or [])],
+            spec_not_archived=[r for r in ordered if "spec_not_archived" in (rows[r].get("attention") or [])],
         )
     )
     return 0
