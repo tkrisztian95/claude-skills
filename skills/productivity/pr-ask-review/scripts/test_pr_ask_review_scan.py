@@ -139,6 +139,27 @@ class StackTests(unittest.TestCase):
     def rows(self, *specs):
         return {f"o/r#{n}": {"base": base, "head": head} for n, base, head in specs}
 
+    def test_attention_flags_draft_and_no_reviewers(self):
+        p = dict(state="OPEN", isDraft=True, reviewRequests=[], latestReviews=[], author={"login": "me"})
+        self.assertEqual(rr.attention_of(p), ["draft", "no_reviewers"])
+
+    def test_attention_requested_user_or_team_counts_as_reviewer(self):
+        for req in ({"login": "ana"}, {"slug": "web-team"}, {"name": "Web Team"}):
+            p = dict(state="OPEN", isDraft=False, reviewRequests=[req], latestReviews=[])
+            self.assertEqual(rr.attention_of(p), [], req)
+
+    def test_attention_past_reviewer_counts_but_self_review_does_not(self):
+        base = dict(state="OPEN", isDraft=False, reviewRequests=[], author={"login": "me"})
+        other = dict(base, latestReviews=[{"author": {"login": "ana"}, "state": "COMMENTED"}])
+        self.assertEqual(rr.attention_of(other), [])
+        own = dict(base, latestReviews=[{"author": {"login": "me"}, "state": "COMMENTED"}])
+        self.assertEqual(rr.attention_of(own), ["no_reviewers"])
+
+    def test_attention_skips_merged_and_closed(self):
+        for state in ("MERGED", "CLOSED"):
+            p = dict(state=state, isDraft=True, reviewRequests=[], latestReviews=[])
+            self.assertEqual(rr.attention_of(p), [])
+
     def test_linear_stack_bottom_first(self):
         prs = self.rows((3, "feat/b", "feat/c"), (1, "main", "feat/a"), (2, "feat/a", "feat/b"))
         stacks = rr.build_stacks(prs)
@@ -257,6 +278,7 @@ class CollectTests(unittest.TestCase):
                 baseRefName="main",
                 headRefName="feat/a",
                 body="## Summary\nLogin fix.",
+                reviewRequests=[{"login": "ana"}],
             ),
             3: dict(
                 number=3,
@@ -318,6 +340,12 @@ class CollectTests(unittest.TestCase):
         prs = {p["ref"]: p for p in self.kinds(recs, "pr")}
         self.assertEqual(set(prs), {"o/r#1", "o/r#2", "o/r#3"})  # #2 joins as the stack above #1
         self.assertIn("stack", prs["o/r#2"]["sources"])
+        self.assertEqual(prs["o/r#3"]["attention"], ["draft", "no_reviewers"])
+        self.assertEqual(prs["o/r#1"]["attention"], [])
+        self.assertEqual(prs["o/r#1"]["reviewers"], ["ana"])
+        summary = self.kinds(recs, "summary")[0]
+        self.assertEqual(summary["drafts"], ["o/r#3"])
+        self.assertEqual(summary["no_reviewers"], ["o/r#2", "o/r#3"])
         self.assertEqual((prs["o/r#1"]["stack_pos"], prs["o/r#2"]["stack_pos"]), (1, 2))
         self.assertEqual(prs["o/r#1"]["summary"], "Login fix.")
         self.assertNotIn("stack", prs["o/r#3"])

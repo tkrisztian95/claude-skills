@@ -10,10 +10,13 @@ sessions, and the rest of every stack they sit in. Then reads each PR with
   session   a seed session or a related one: id, title, cwd, branches, end,
             state, why it is related, and the PRs it linked or mentioned
   pr        one PR: ref, url, title, state, draft, base, head, size, review
-            decision, requested reviewers, tickets, a short summary from its
-            body, where it came from (sources) and its place in a stack
+            decision, requested reviewers, reviewers so far, tickets, a short
+            summary from its body, where it came from (sources), its place in
+            a stack, and attention: "draft" (GitHub does not notify reviewers)
+            and "no_reviewers" (nobody requested and nobody reviewed yet)
   stack     one chain of PRs where each PR's base is the head of the one below
-  summary   counts, so "nothing found" is distinguishable from "not run"
+  summary   counts, so "nothing found" is distinguishable from "not run",
+            and the refs of open PRs that are drafts or have no reviewers
 
 Usage:
   pr_ask_review_scan.py collect [--session current|<id or prefix>]...
@@ -54,7 +57,7 @@ NOT_TICKETS = {"UTF", "ISO", "SHA", "HTTP", "TLS", "SSL", "RFC", "CVE", "GPT", "
 DEFAULT_BRANCHES = {"main", "master", "develop", "dev", "trunk", "HEAD"}
 PR_FIELDS = (
     "number,title,url,state,isDraft,baseRefName,headRefName,additions,deletions,"
-    "changedFiles,reviewDecision,reviewRequests,author,body,mergedAt"
+    "changedFiles,reviewDecision,reviewRequests,latestReviews,author,body,mergedAt"
 )
 SUMMARY_HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s*|\*\*)(summary|what|why|context|overview)\b", re.IGNORECASE)
 ANY_HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$)")
@@ -334,6 +337,30 @@ def gh_ready() -> tuple[bool, str]:
         return False, "gh not installed"
     code, _, _ = run(["gh", "auth", "status"], timeout=20)
     return (True, "ok") if code == 0 else (False, "gh not authenticated (run `gh auth login`)")
+
+
+def reviewers_of(p: dict) -> list[str]:
+    """Requested reviewers (users or teams) plus people who already reviewed, minus the author."""
+    author = (p.get("author") or {}).get("login")
+    names = [r.get("login") or r.get("slug") or r.get("name") for r in p.get("reviewRequests") or []]
+    names += [(r.get("author") or {}).get("login") for r in p.get("latestReviews") or []]
+    out: list[str] = []
+    for n in names:
+        if n and n != author and n not in out:
+            out.append(n)
+    return out
+
+
+def attention_of(p: dict) -> list[str]:
+    """What keeps an open PR from reaching a reviewer: a draft, or nobody to review it."""
+    if p.get("state") != "OPEN":
+        return []
+    flags = []
+    if p.get("isDraft"):
+        flags.append("draft")
+    if not reviewers_of(p):
+        flags.append("no_reviewers")
+    return flags
 
 
 def gh_pr(ref: str) -> tuple[dict | None, str | None]:
@@ -685,6 +712,8 @@ def cmd_collect(args) -> int:
             files=p.get("changedFiles"),
             review_decision=p.get("reviewDecision") or None,
             requested=[r for r in reqs if r],
+            reviewers=reviewers_of(p),
+            attention=attention_of(p),
             author=(p.get("author") or {}).get("login"),
             tickets=ticket_keys(p.get("title"), p.get("headRefName")),
             summary=summary_of(p.get("body")),
@@ -715,6 +744,8 @@ def cmd_collect(args) -> int:
             unread=sum(1 for r in rows.values() if not r["read"]),
             stacks=len(stacks),
             related_sessions=len(related),
+            drafts=[r for r in ordered if "draft" in (rows[r].get("attention") or [])],
+            no_reviewers=[r for r in ordered if "no_reviewers" in (rows[r].get("attention") or [])],
         )
     )
     return 0

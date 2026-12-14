@@ -8,8 +8,8 @@ description: >-
   every stack they sit in, then reads each PR with `gh`. Groups them as a
   stack (numbered, review order bottom-up) and standalone PRs (any order), leads
   with what the batch is for and why it is in this order, gives one line per PR
-  (link, ticket, what it changes), and flags drafts, merged PRs, failing checks
-  and PRs that touch the same files. Prints the message ready to paste; posts to
+  (link, ticket, what it changes), and flags drafts, PRs with no reviewer
+  assigned, merged PRs, failing checks and PRs that touch the same files. Prints the message ready to paste; posts to
   Slack only when you name the channel and say "post". Use when the user says
   "give me a slack", "slack to ask review", "slack for my PR stack", "write a
   review request", "request review message", "ping the team to review these
@@ -32,9 +32,9 @@ collects the PRs, checks their live state and writes that message.
 understand them, you mark them ready, then this skill writes the ask. GitHub
 doesn't notify reviewers about a draft, so the ask belongs after ready.
 `open-pr` and `self-review` point here in their closing line, and `ship-stack`
-offers it after it marks a stack ready. Asked for while PRs are still drafts,
-write the message anyway and put "mark #N ready before you post" first in the
-notes under it.
+offers it after it marks a stack ready. Asked for while PRs are still drafts
+or have no reviewer, write the message anyway and put a **Before you post**
+note above it (step 5).
 
 ## Ground rules
 
@@ -86,7 +86,9 @@ The output is JSON Lines:
 - `session`: the seed session(s) and each related one, with `why` (shares a
   PR, same branch, same ticket, same topic).
 - `pr`: `ref`, `url`, `title`, `state`, `draft`, `base`, `head`, size,
-  `review_decision`, `requested`, `tickets`, `summary` (first paragraph of
+  `review_decision`, `requested`, `reviewers` (requested users and teams
+  plus anyone who already reviewed, minus the author), `attention` (`draft`,
+  `no_reviewers`; open PRs only), `tickets`, `summary` (first paragraph of
   the body), `sources` (`session:<id>:linked`, `:mentioned`, `named`,
   `topic:<slug>`, `stack`), `mentioned_only`, and `stack` / `stack_pos` /
   `stack_len`.
@@ -125,9 +127,17 @@ user's answer is final for this message.
 
 From the `pr` records, flag (don't fix):
 
-- **Drafts.** GitHub doesn't notify reviewers about a draft. Say "mark
-  #42 and #43 ready before you post", or move the draft to a "Coming next,
-  not ready for review yet" line if the user says it is not done.
+- **Drafts** (`attention` has `draft`, also listed in `summary.drafts`).
+  GitHub doesn't notify reviewers about a draft. Say "mark #42 and #43 ready
+  before you post", or move the draft to a "Coming next, not ready for
+  review yet" line if the user says it is not done.
+- **No reviewers** (`attention` has `no_reviewers`, also listed in
+  `summary.no_reviewers`). Nobody is requested on the PR and nobody has
+  reviewed it, so GitHub notifies no one and the PR shows in no one's review
+  queue. Say "#45 has no reviewer: request one on GitHub before you post".
+  Don't request reviewers yourself; who reviews is the user's call.
+- Check every open PR in the message for both, including the PRs a stack
+  pulled in. Never drop either flag because the message itself looks done.
 - **Stack shape.** A `forked` stack, or a standalone PR whose base is another
   PR's head, makes the order unclear. Describe it as it is. Retargeting is
   the user's call.
@@ -211,11 +221,23 @@ Please review https://github.com/acme/app/pull/52 (PROJ-21): adds the auto-save 
 
 ## 5. Deliver
 
-Print the message in one fenced block so the user can copy it. Under it, in
-plain lines:
+When any PR in the message is a draft or has no reviewer, start with a
+**Before you post** note, above the message, so it is the first thing the
+user reads. One line per PR, with its URL and what to do:
 
-- the flags from step 3 ("#42 is still a draft: mark it ready before you
-  post");
+```
+*Before you post:*
+- https://github.com/acme/app/pull/42 is still a draft: mark it ready.
+- https://github.com/acme/app/pull/45 has no reviewer: request one on GitHub.
+```
+
+When both apply to one PR, say both on its line. When no PR needs either,
+leave the note out; don't write "all clear".
+
+Then print the message in one fenced block so the user can copy it. Under it,
+in plain lines:
+
+- the other flags from step 3 (stack shape, overlaps, failing checks);
 - what was left out and why, in one line ("Left out: #39 merged, #47 not
   picked");
 - where the PRs came from, when related sessions contributed ("#47 from
