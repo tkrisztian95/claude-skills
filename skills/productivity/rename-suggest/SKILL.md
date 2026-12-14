@@ -8,17 +8,21 @@ description: >-
   `<Project> - <TICKET> <task> (<status>)`, for example `shop-api - ABC-123
   fix login redirect (draft PR #42)`. Reviewing someone else's PR:
   `shop-api - review ABC-77 cart totals (approved PR #88)`. Investigating with
-  no PR planned: `shop-api - slow checkout (investigating)`. Reads the
-  project, ticket key, PR status and your own review state (reviewing,
+  no PR planned: `shop-api - slow checkout (investigating)`. A planning
+  session (game plan, plan map artifact, no code) stands out as
+  `shop-api - game plan ABC-300 checkout redesign (plan published)`. Reads
+  the project, ticket key, PR status and your own review state (reviewing,
   commented, changes requested, approved) from git and `gh`, so the format is
   never typed by hand. Suggests the `/rename` line, or applies the name
   directly when asked. A bundled hook suggests it on its own when a branch
-  starts, a PR is opened, marked ready, merged or closed, or you submit a
-  review. Use when the user says "/rename-suggest", "name this session",
-  "rename this session", "suggest a session name", "what should I call this
-  session", "update the session name", "rename it to the PR status", "name
-  this review session", or "I'm lost between my sessions".
-argument-hint: "[apply] [review <PR> | investigate] [task words]"
+  starts, a PR is opened, marked ready, merged or closed, you submit a
+  review, `game-plan` starts, or a planning session publishes its map. Use
+  when the user says "/rename-suggest", "name this session", "rename this
+  session", "suggest a session name", "what should I call this session",
+  "update the session name", "rename it to the PR status", "name this review
+  session", "name this planning session", "mark this as the game plan", or
+  "I'm lost between my sessions".
+argument-hint: "[apply] [review <PR> | investigate | plan] [task words]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py *)
 ---
 
@@ -41,7 +45,8 @@ does:
 |---|---|---|
 | work | `<Project> - <TICKET> <task> (<status>)` | Your own branch and PR. The default. |
 | review | `<Project> - review <TICKET> <task> (<review status>)` | Someone else's PR: reviewing, testing or quizzing it. |
-| investigate | `<Project> - <TICKET> <task> (investigating)` | No PR planned: debugging, a question, a spike, a plan. `(done)` when finished. |
+| investigate | `<Project> - <TICKET> <task> (investigating)` | No PR planned: debugging, a question, a spike. `(done)` when finished. |
+| plan | `<Project> - game plan <TICKET> <task> (<plan status>)` | A planning session: it breaks a goal into steps (the `game-plan` skill), maybe publishes a map as an artifact, and builds nothing itself. The `game plan` words make it stand out from the work sessions it hands off to. |
 
 | Part | Where it comes from |
 |---|---|
@@ -50,6 +55,7 @@ does:
 | task | 2-6 words on what the session does. You write them. For a review, the PR title when you give none. |
 | status | `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, or `PR #N closed`, from `gh pr view` on the current branch. |
 | review status | `reviewing PR #N`, `commented on PR #N`, `changes requested on PR #N`, `approved PR #N`, then `PR #N merged` or `PR #N closed`. Your own latest verdict counts, as on GitHub: an approval or change request wins over a later comment, a dismissal resets it. |
+| plan status | `planning` while the steps are worked out, `plan published` once the map is out (an artifact or a local page), `watching` while a watch pass keeps the map current, `done` when every step shipped or the plan was dropped. For a plan, `task` names the goal (`checkout redesign`), and TICKET is the goal's ticket. |
 
 Examples:
 
@@ -61,6 +67,8 @@ dotfiles - zsh startup cleanup (PR #9 in review)
 shop-api - review ABC-77 cart totals (reviewing PR #88)
 shop-api - review ABC-77 cart totals (changes requested on PR #88)
 shop-api - ABC-140 why checkout is slow (investigating)
+shop-api - game plan ABC-300 checkout redesign (planning)
+shop-api - game plan ABC-300 checkout redesign (plan published)
 ```
 
 ## Steps
@@ -68,11 +76,15 @@ shop-api - ABC-140 why checkout is slow (investigating)
 1. **Pick the kind.** From the conversation:
    - **review**: the session reads someone else's PR (a review, findings, a
      quiz, a local test of their branch). Note its number.
-   - **investigate**: the session debugs, answers a question, or plans, and
-     no branch or PR of its own is planned yet.
+   - **plan**: the session plans and builds nothing: it runs `game-plan`,
+     breaks a goal into steps or tickets, or draws and publishes a plan map
+     as an artifact.
+   - **investigate**: the session debugs or answers a question, and no
+     branch or PR of its own is planned yet.
    - **work**: anything else. When unsure, leave the kind out: `--kind auto`
      (the default) picks `review` when the PR's author is not the signed-in
-     `gh` user, else `work`.
+     `gh` user, `plan` when the session already has a plan name and its
+     branch has no PR, else `work`.
 2. **Pick the task words.** 2-6 plain words on what this session does, from
    the user's argument, the PR title, the ticket or the conversation. No ticket
    key, no PR number, no status, no `review` word, no `feat:` prefix: the
@@ -84,6 +96,7 @@ shop-api - ABC-140 why checkout is slow (investigating)
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --task "<task words>"
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --pr <N> --task "<task words>"
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind investigate --task "<task words>"
+   python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind plan --task "<goal words>" --status "plan published"
    ```
 
    Pass `--pr <N>` for a review whose PR is not the checked-out branch's: the
@@ -92,7 +105,8 @@ shop-api - ABC-140 why checkout is slow (investigating)
    set with `/rename`, or null) and `up_to_date`. When `up_to_date` is true,
    say the name already fits and stop.
    Pass `--ticket ABC-123` when the work has a ticket that the branch and PR
-   title do not name, and `--status done` to close an investigation. `gh`
+   title do not name, and `--status done` to close an investigation or a
+   plan. A plan keeps the status its current name has when you pass none. `gh`
    missing or not signed in means status `no PR` for work and `reviewing PR
    #N` for a review; say so when that is wrong.
 4. **Suggest or apply.**
@@ -119,12 +133,15 @@ shop-api - ABC-140 why checkout is slow (investigating)
 - Never give a review session a work status. `(no PR)` on a session that
   reviews PR #88 reads as "my own work, not started". Use `--pr 88` or
   `--kind review`.
+- Never give a planning session a work or investigate status. `(no PR)`
+  hides the plan among the work sessions; `(investigating)` hides that it
+  produced a plan. Use `--kind plan`.
 - Never put secrets or customer names in a session name.
 
 ## The hook (on by default)
 
-`hooks/hooks.json` runs `rename_suggest.py hook` after Bash, `EnterWorktree` and
-MCP pull-request tools. When a branch or worktree starts (`no PR`), or a PR is
+`hooks/hooks.json` runs `rename_suggest.py hook` after Bash, `EnterWorktree`,
+`Skill`, MCP pull-request tools and MCP artifact publish tools. When a branch or worktree starts (`no PR`), or a PR is
 opened, marked ready, merged or closed (`gh pr`, `glab mr`, or an MCP
 `create_pull_request` / `update_pull_request` / `merge_pull_request`), it asks
 Claude to end its reply with the `/rename` line for the new status, and to run
@@ -132,7 +149,13 @@ Claude to end its reply with the `/rename` line for the new status, and to run
 `--request-changes` or `--comment`, or an MCP `create_pull_request_review`,
 `pull_request_review_write` or `submit_pending_pull_request_review` with an
 event) gets a `review` name with the review status; a merge or close in a
-session whose name starts with `review` keeps that word. It stays quiet when
+session whose name starts with `review` keeps that word. The Skill tool
+loading `game-plan` (not a `game-plan watch` pass) gets a `plan` name with
+`(planning)`, unless the name already is a plan name. An artifact publish
+(MCP `publish_version` or `publish_files`) in a session with a plan name
+gets `(plan published)`; outside a planning session it stays quiet. A
+`/game-plan` you type does not call the Skill tool, so `game-plan` itself
+suggests the name at its start. It stays quiet when
 the current name already ends with that status, and on a new branch when the
 name already follows the work format. A new branch after a review or an
 investigation does get a suggestion: the session now holds work of its own. Turn it off with `TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of
