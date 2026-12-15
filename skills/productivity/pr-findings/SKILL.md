@@ -12,7 +12,8 @@ description: >-
   run test plan, before/after screenshots for UI changes). Lists what is
   already on the PR (merge conflicts with the base and the files they are
   in, bot comments, check-run annotations, unresolved threads, new issues
-  under a passed SonarCloud gate). Rates technical and business
+  under a passed SonarCloud gate) and cross-checks other open PRs (stack,
+  shared files, clashing changes). Rates technical and business
   impact, low to critical. Shows findings at confidence 80 or more; `all`
   adds 50–79. Then offers to verify lower-confidence findings with agents
   that run a probe in a throwaway worktree. The shared engine behind
@@ -48,7 +49,7 @@ follow-through. If they want them fixed on their own branch, that's
 `self-review`'s offer.
 
 The pipeline: **skip check → read what is already on the PR → triage → lens
-agents and the impact helper (parallel) → merge and dedupe → checker agents,
+agents, the impact helper and the related-PRs agent (parallel) → merge and dedupe → checker agents,
 one per file (parallel) → score and filter → rate the impact → report → verify
 the lower-confidence findings, or go on (the user picks).**
 
@@ -235,6 +236,27 @@ touches. This drives which review lenses you run and which skills each one loads
 
 The git lookups are mechanical: run them inline or in one `haiku` helper agent.
 Keep triage to a couple of sentences (in your head or a note to the user).
+
+## Related open PRs — a separate agent
+
+Every run cross-checks the other open PRs in the repository: the PRs this one
+is stacked on or under, PRs that name it as a dependency or share its ticket,
+PRs that change the same files (with a trial merge of the two heads), and PRs
+that change code this one uses, or use code it changes. One dedicated
+read-only **related-PRs agent** (`sonnet`) does it, and nothing else. Start it
+in the same message as the lens agents and the impact helper, with the PR
+number, `$base`, `$head` and the path of `references/related-prs.md`, which
+it reads and follows. It does not count toward the agent budget. It runs on a
+reduced lens set and on the local-branch fallback too.
+
+**Keep it isolated, both ways.** The lens agents never see the related PRs,
+so another PR's code does not steer how they read this one. The related-PRs
+agent never sees the lens findings, so it judges the relations on their own.
+The two meet only in your merge.
+
+It returns the Related line, one line per related PR, and clash findings
+anchored to this PR's lines. The clash findings join the merge below and go
+through the checkers like any lens finding.
 
 ## Impact — technical and business
 
@@ -426,7 +448,8 @@ findings then go through the checkers like any lens's.
 
 ## Merge, then re-check each finding
 
-When the lens agents return, **you** (the orchestrator) merge their outputs — the
+When the lens agents and the related-PRs agent return, **you** (the
+orchestrator) merge their outputs — the
 sub-agents never report to the user directly. Dedupe overlapping findings (two
 lenses often flag the same line) and resolve severity conflicts toward the higher
 one. When a finding matches a signal from "Read what is already on the PR"
@@ -473,7 +496,9 @@ Then apply the results:
 
 A "Stacked on #N" line in the PR body is not a finding, not even a nit, when
 the PR already targets the default branch and PR N is merged. GitHub retargeted
-it when PR N merged, so the line is history, not a problem. Drop it.
+it when PR N merged, so the line is history, not a problem. Drop it. When PR
+N is still open, the cross-check decides: see "Wrong base" in
+`references/related-prs.md`.
 
 Every finding is now a seven-field row:
 `severity | file:line | problem | suggested fix | confidence | verdict | evidence`.
@@ -494,6 +519,7 @@ Proof: partial — CI "test" green on head; src/lib/session.test.ts:40 fails on 
 Impact: high — resume() signature changed (7 callers in 3 packages, git grep); new persisted session shape, migration has a down step (rollback: needs care); no flag. Watch: resume errors in the API log; no alert covers them.
 Business: every user who resumes a session (issue 41, "resume after crash"); visible: restored timers; no money or personal data; needs a release note.
 Mergeable: conflicts with main (GitHub: CONFLICTING) in src/lib/session.ts, package-lock.json. Rebase onto main and resolve them.
+Related: stacked on #158 (open: merges first); #160 conflicts in src/lib/session.ts (whichever merges second rebases).
 ### Blocking
 - Blocking | src/lib/session.ts:142 | resume() divides by `total` without guarding 0 | return early when total is 0 | 95 | CONFIRMED | src/lib/session.ts:138: no zero check before the division
 ### Should fix
@@ -532,6 +558,12 @@ the GitHub state in parentheses, and the source when there is no PR
 (`local merge-tree only`). How to get it is in `references/pr-signals.md`,
 "Merge state". It is not a finding and gets no confidence score.
 
+The **Related** line comes right after the Mergeable line, always, even when
+it is `none`. It names each related open PR and how it relates, most urgent
+first. Its format, and the **Related open PRs** section for more than 3, are
+in `references/related-prs.md`, "Report". It is not a finding and gets no
+confidence score.
+
 Severity buckets: **Blocking** (correctness/security/regression — would break prod
 or callers), **Should fix** (real but not release-stopping), **Nits** (cosmetic),
 **Open questions / coverage** (things to confirm, missing tests). With `all`, add
@@ -563,7 +595,9 @@ what drives it), what (if anything) blocks it, what
 you'd want before it's ready for human review. A PR whose proof is `missing` is
 not ready for human review, even with no other finding. Neither is a PR with
 merge conflicts: the reviewer would review code that changes when the
-conflicts are resolved. Be honest — if it's clean, say
+conflicts are resolved. Neither is a PR whose diff holds another open PR's
+commits (a wrong base). When related PRs decide the merge order, name it in one
+sentence. Be honest — if it's clean, say
 so plainly; don't manufacture findings to look thorough.
 
 ## After the report — verify or go on

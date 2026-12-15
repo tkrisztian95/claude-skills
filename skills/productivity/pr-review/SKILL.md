@@ -2,20 +2,20 @@
 name: pr-review
 description: >-
   How to leave review comments on a pull request and follow through after.
-  Covers attribution on comments posted under the user's account, tracking the
-  threads you open until merge (a watcher reports new replies, commits and
-  checks unasked), and handling unchecked tasks in the PR description. For someone else's PR; for
-  your own use `self-review`. Use whenever you review a PR, post a review or
+  Covers attribution on comments posted as the user, tracking the threads you
+  open until merge (a watcher reports new replies, commits and checks
+  unasked), and handling unchecked tasks in the PR description. For someone
+  else's PR; for your own use `self-review`. Use whenever you review a PR, post a review or
   review-thread comment, reply to a PR comment, or the user
   asks "what's happening on PR #N", "did they address my feedback", "review this
   PR", or wants to leave / follow up on PR feedback. If you don't already have
   findings, it invokes `pr-findings` to generate them (parallel read-only lens
-  agents, including spec compliance, a proof lens with before/after
-  screenshots for UI changes, diagrams for database and data-flow changes,
-  and UI input validation, then a checker that scores each finding's
+  agents, including a proof lens with before/after screenshots for UI
+  changes, diagrams for DB and data-flow changes, and UI input validation, then a checker that scores each finding's
   confidence). It shows what bots and reviewers already flagged (a SonarCloud
   gate that passed with new issues, CodeRabbit or Copilot threads) without
-  re-posting it, and the PR's technical and business impact, low to critical.
+  re-posting it, related open PRs (stack, conflicts, clashes), and the PR's
+  technical and business impact, low to critical.
   It drafts comments only from re-checked findings at confidence 80 or more,
   shows the findings and exact drafts, and posts nothing until the user
   explicitly approves. For findings under 80 the user chooses: verify them
@@ -179,6 +179,11 @@ Then show:
 - what is already on the PR, from the report's "Already on the PR" section:
   each quality gate's result and counts, and every open bot or human signal,
   so the user sees a gate that passed with open issues;
+- the report's `Related:` line (and its "Related open PRs" section when
+  there is one): the open PRs this one is stacked on or under, conflicts with,
+  shares a ticket with, or clashes with. Say the merge order they imply. A
+  wrong base (the diff holds another open PR's commits) or a clashing change
+  that breaks this PR is a reason not to propose `APPROVE`;
 - on an approval after fixes, the author's summary comment(s) you will 👍
   (see "Approving after fixes");
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
@@ -290,6 +295,15 @@ already carries the attribution.
   value that gets through (e.g. "a 300-character name passes the form and fails
   the `varchar(255)` insert"). Use a GitHub `suggestion` block when the fix is a
   one-line schema or attribute change.
+- **Related open PRs** go in the summary comment's Overall, one sentence,
+  only when they change what the author does: a merge order ("merges after
+  #158"), a code conflict ("overlaps #160 in `session.ts`; whichever merges
+  second needs a rebase"), a clash ("#111 renames `resume()`, which this PR
+  calls"), or a wrong base. Leave out plain file overlap and trivial
+  version-bump conflicts. `#N` is a genuine cross-reference here. A clash that
+  breaks a line of this PR is a finding and gets its own inline comment. Never
+  comment on the other PR unless the user asks for that, through the same
+  approval gate.
 - **Screenshots in a comment** (a rendering bug, a broken layout): `gh` cannot
   upload images. Use the `github-image-upload` skill to get a
   `user-attachments` URL through the comment box, then post the comment through
@@ -351,8 +365,8 @@ A review isn't done when you post it. Track the PR until it merges.
 **Start the watcher right after the review is posted** (see "Watch the PR"
 below), and on a later visit to the PR when none is running. Each event it
 reports runs the matching step here: a `thread-reply`, `comment` or `edited`
-event runs step 1, a `push` runs steps 2 and 3, `merged` runs step 4. Report
-the result in one short block per batch of events; step 5 still holds.
+event runs step 1, a `push` runs steps 2, 3 and 4, `merged` runs step 5.
+Report the result in one short block per batch of events; step 6 still holds.
 
 1. **Watch for replies.** When the user returns to the PR or the watcher reports one, check whether the
    author or anyone replied in your threads — `gh api
@@ -377,11 +391,19 @@ the result in one short block per batch of events; step 5 still holds.
    whether it still matches the code after later commits. A schema or flow that
    changes after the diagram was drawn makes the diagram stale; flag that too.
 
-4. **Flag commitments that were dropped.** If you suggested X, the author said
+4. **Re-check the related PRs.** On a `push`, and on a later visit, start the
+   related-PRs agent again, alone, with
+   `../pr-findings/references/related-prs.md`. The
+   watcher does not see other PRs. Report what changed: a parent that merged
+   (this PR's base will change), a conflicting or clashing PR that merged
+   first (this PR now needs a rebase or a fix), a new PR that touches the same
+   files.
+
+5. **Flag commitments that were dropped.** If you suggested X, the author said
    "good idea, will do in a follow-up", and then merged without doing it, raise
    it.
 
-5. **Don't auto-comment.** Surface findings to the user first. They decide whether
+6. **Don't auto-comment.** Surface findings to the user first. They decide whether
    to reply, mark resolved, or push for more. Only post a follow-up comment when
    the user explicitly says to.
 
