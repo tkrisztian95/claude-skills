@@ -12,6 +12,7 @@ weighted term counts and lengths, one BM25 score per document).
     idx = Index(docs, {"title": 3, "body": 1})
     idx.search("login retry", k=10)            # [(doc index, score), ...]
     idx.search(["login retry", "auth flake"])  # variants: their words are pooled
+    cluster(["login fails", "login failing again", "export csv"])  # [[0, 1]]
 """
 
 from __future__ import annotations
@@ -93,6 +94,68 @@ class Index:
         scored = [(i, self.score(i, terms)) for i in range(len(self.tf))]
         ranked = sorted((p for p in scored if p[1] > 0), key=lambda p: -p[1])
         return ranked if k is None else ranked[:k]
+
+
+def tfidf(texts: list[str]) -> list[dict[str, float]]:
+    """One TF-IDF vector per text (term -> weight), scaled to length 1. An empty text gives {}."""
+    docs = [tokenize(t) for t in texts]
+    df: dict[str, int] = {}
+    for toks in docs:
+        for t in set(toks):
+            df[t] = df.get(t, 0) + 1
+    n = len(docs)
+    vectors = []
+    for toks in docs:
+        counts: dict[str, int] = {}
+        for t in toks:
+            counts[t] = counts.get(t, 0) + 1
+        vec = {t: c * (math.log((1 + n) / (1 + df[t])) + 1) for t, c in counts.items()}
+        norm = math.sqrt(sum(w * w for w in vec.values()))
+        vectors.append({t: w / norm for t, w in vec.items()} if norm else {})
+    return vectors
+
+
+def cosine(a: dict[str, float], b: dict[str, float]) -> float:
+    if len(a) > len(b):
+        a, b = b, a
+    return sum(w * b.get(t, 0.0) for t, w in a.items())
+
+
+def cluster(texts: list[str], threshold: float = 0.5, min_size: int = 2) -> list[list[int]]:
+    """Group texts that say much the same thing. Returns groups of indexes, biggest first.
+
+    One pass in input order: each text joins the group whose centroid is most similar
+    (cosine of TF-IDF vectors) when that similarity reaches threshold, else starts a group.
+    Only groups centroids that share a word with the text are compared. Groups smaller than
+    min_size are left out. The same input always gives the same groups.
+    """
+    vectors = tfidf(texts)
+    sums: list[dict[str, float]] = []  # each group's summed vectors (its centroid, unscaled)
+    squares: list[float] = []  # each sum's squared length, kept up to date as texts join
+    members: list[list[int]] = []
+    by_term: dict[str, set[int]] = {}
+    for i, vec in enumerate(vectors):
+        if not vec:
+            continue
+        best, best_sim = -1, threshold
+        for g in sorted({g for t in vec for g in by_term.get(t, ())}):
+            sim = cosine(vec, sums[g]) / math.sqrt(squares[g])
+            if sim >= best_sim:
+                best, best_sim = g, sim
+        if best < 0:
+            sums.append({})
+            squares.append(0.0)
+            members.append([])
+            best = len(sums) - 1
+        s = sums[best]
+        for t, w in vec.items():
+            old = s.get(t, 0.0)
+            s[t] = old + w
+            squares[best] += (old + w) ** 2 - old**2
+            by_term.setdefault(t, set()).add(best)
+        members[best].append(i)
+    groups = [m for m in members if len(m) >= min_size]
+    return sorted(groups, key=lambda m: (-len(m), m[0]))
 
 
 def rrf(rankings: list[list[int]], k: int = 60) -> list[tuple[int, float]]:

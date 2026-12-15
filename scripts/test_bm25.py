@@ -65,6 +65,36 @@ class Search(unittest.TestCase):
         self.assertEqual(bm25.Index([], {"t": 1}).search("x"), [])
 
 
+class Grouping(unittest.TestCase):
+    def test_tfidf_vectors_have_length_one_and_empty_text_is_empty(self):
+        a, b = bm25.tfidf(["login fails on safari", ""])
+        self.assertAlmostEqual(sum(w * w for w in a.values()), 1.0)
+        self.assertEqual(b, {})
+
+    def test_cosine_of_same_and_disjoint_texts(self):
+        a, b, c = bm25.tfidf(["login fails", "login fails", "export csv"])
+        self.assertAlmostEqual(bm25.cosine(a, b), 1.0)
+        self.assertEqual(bm25.cosine(a, c), 0.0)
+
+    def test_cluster_groups_similar_texts_biggest_first(self):
+        texts = [
+            "timeout waiting for selector submit",
+            "export csv columns",
+            "timeout waiting for selector login",
+            "timeout waiting for selector submit button",
+            "export csv columns header",
+            "unrelated one-off message",
+        ]
+        self.assertEqual(bm25.cluster(texts), [[0, 2, 3], [1, 4]])
+
+    def test_cluster_threshold_min_size_and_determinism(self):
+        texts = ["alpha beta gamma", "alpha beta delta", "zeta eta theta"]
+        self.assertEqual(bm25.cluster(texts, threshold=0.99), [])
+        self.assertEqual(bm25.cluster(texts, threshold=0.99, min_size=1), [[0], [1], [2]])
+        self.assertEqual(bm25.cluster(texts), bm25.cluster(list(texts)))
+        self.assertEqual(bm25.cluster([]), [])
+
+
 class Fusion(unittest.TestCase):
     def test_rrf_rewards_agreement(self):
         fused = bm25.rrf([[1, 2, 3], [2, 1, 4]])
