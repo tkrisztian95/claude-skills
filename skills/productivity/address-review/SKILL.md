@@ -171,8 +171,9 @@ useful one in the record by its PR only ("similar case: acme/shop#12"), never
 by its thread id, and keep past PR names and thread ids out of replies: a
 reply that names another thread makes the gate check that thread's record
 too. **Never copy a past probe, result or verdict into this record**: only
-what you observed on this PR counts. No hits, or `records: 0`, is normal for a
-new ledger.
+what you observed on this PR counts, and the gate flags evidence copied from
+another thread (see "Reused evidence" under the gate). No hits, or
+`records: 0`, is normal for a new ledger.
 
 Fill the record as you go. Each field is something you **observed**.
 
@@ -516,6 +517,28 @@ which bypass thread ids, and a reply or resolve whose command names a file or
 folder after a thread id (`PRRT_….md`, `PRRT_…/`), which can collide by case. Empty values and placeholders (`TODO`, `TBD`, `?`,
 `n/a`, `<...>`) count as missing. It does not see GitHub MCP tools or top-level
 PR comments. Every other Bash command passes through untouched.
+
+**Reused evidence.** Once a record passes those checks, the gate compares its
+`Probe (confirm)`, `Probe (disprove)`, `Verify (after)` and `Inverse check`
+with every other record in the ledger (values of 40 characters or more only).
+A field "repeats" another when it is equal to it or contains it word for word
+(a copy with a note added still counts):
+
+- a **probe** that repeats another thread's field **in the same PR**: blocks;
+- a `Verify (after)` or `Inverse check` that repeats another thread's field in
+  the same PR (two threads fixed by one commit often share one test run), a
+  field that repeats one **in another PR's ledger**, or a near copy anywhere
+  (TF-IDF cosine 0.9 or more): the command goes through, with a warning to
+  you and the user. Show the warning to the user as written, check that the
+  evidence was observed for this thread, and fix the record if it was not;
+- when one probe really settled two threads, declare it: write
+  `Same probe as PRRT_…: <what it showed>`, naming the thread whose record
+  holds it. The field is then not compared with that thread (it still is with
+  every other one). Mentioning some other thread id does not count.
+
+A past-case hit from step 3 is a lead, never evidence: copying its probe text
+into a new record trips this check. If the check itself errors, it lets the
+command through; the field checks above still apply.
 
 The gate checks **evidence, not consent**. It does not read the `Posted:` /
 `Not posted:` lines, and a record that passes the gate is not approval to

@@ -13,6 +13,17 @@ the reason on stderr (Claude Code shows it to the model).
 
 Ledger location: $CLAUDE_REVIEW_LEDGER_DIR, else ~/.claude/review-ledger.
 Every *.md file below it is searched for a `## <THREAD_ID> ...` heading.
+
+Reused evidence: a complete record is also compared with every other thread's
+record. A probe (Probe (confirm), Probe (disprove)) that repeats another
+thread's field word for word in the same PR (equal to it, or containing it
+with a note added) blocks; a shared Verify (after) or Inverse
+check in the same PR, the same copy from another PR, or a near copy (TF-IDF
+cosine 0.9 or more, via bm25.py next to this script) only warns. A field that
+declares its source ("Same probe as PRRT_x: ...") is not compared with thread
+x. Short values (under 40 characters,
+such as "none found") are never compared. A warning is printed as hook JSON
+(systemMessage and additionalContext) and the command goes through.
 """
 
 import json
@@ -41,6 +52,21 @@ VERDICTS = ("real", "not-reproducible", "reviewer-wrong", "needs-discussion")
 SCOPES = ("introduced", "introduced-followup", "pre-existing-required", "pre-existing-followup")
 
 BASE_FIELDS = ("Claim", "Probe (confirm)", "Probe (disprove)", "Verdict")
+EVIDENCE_FIELDS = ("Probe (confirm)", "Probe (disprove)", "Verify (after)", "Inverse check")
+MIN_REUSE_CHARS = 40
+NEAR_COPY = 0.9
+# "Same probe as PRRT_x: ..." declares that one probe settled this thread and thread x.
+DECLARED_REUSE_RE = re.compile(r"\bsame (?:probe|test|check|run|result|command) as `?(PRRT_[A-Za-z0-9_-]+)", re.I)
+# A word-for-word copy in the same PR blocks only for these; a shared Verify or Inverse run only warns.
+BLOCK_FIELDS = ("Probe (confirm)", "Probe (disprove)")
+# The id a ledger heading names: a review thread, or a review body / PR comment record.
+RECORD_ID_RE = re.compile(r"\b(PRRT_[A-Za-z0-9_-]+|(?:REVIEW|COMMENT)-[A-Za-z0-9_-]+)")
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import bm25  # a copy of scripts/lib/bm25.py, kept identical by scripts/check-shared-files.sh
+except ImportError:  # without it only exact copies are found
+    bm25 = None
 FIX_FIELDS = ("Fix", "Verify (after)", "Inverse check")
 
 
@@ -161,6 +187,91 @@ def check_record(fields, action):
     return problems
 
 
+def all_records():
+    """(path, record id, fields) for every ledger section whose heading names a record id.
+
+    The id is found anywhere in the heading ("## `PRRT_x` — ...", "## 1. PRRT_x — ..."), as
+    find_record finds it; a section with no id ("## Notes") is not a record.
+    """
+    out = []
+    for dirpath, _dirs, files in os.walk(ledger_dir()):
+        for name in sorted(files):
+            if not name.endswith(".md"):
+                continue
+            path = os.path.join(dirpath, name)
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+            except OSError:
+                continue
+            heads = list(re.finditer(r"^##\s+(.*)$", text, re.M))
+            for i, h in enumerate(heads):
+                rid = RECORD_ID_RE.search(h.group(1))
+                if not rid:
+                    continue
+                body = text[h.end() : heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+                out.append((path, rid.group(1), parse_fields(body)))
+    return out
+
+
+def normalize(value):
+    return " ".join((value or "").replace("`", "").lower().split()).strip(" .")
+
+
+def reused_evidence(tid, path, fields):
+    """(blocks, warnings) for evidence this record shares with another thread's record."""
+    mine = [
+        (name, fields.get(name.lower(), ""))
+        for name in EVIDENCE_FIELDS
+        if len(fields.get(name.lower(), "")) >= MIN_REUSE_CHARS
+    ]
+    if not mine:
+        return [], []
+    others = [
+        (opath, otid, oname, fvalue)
+        for opath, otid, ofields in all_records()
+        if otid != tid
+        for oname in EVIDENCE_FIELDS
+        for fvalue in [ofields.get(oname.lower(), "")]
+        if len(fvalue) >= MIN_REUSE_CHARS
+    ]
+    blocks, warnings, near = [], [], []
+    for name, value in mine:
+        # A field that declares its source ("Same probe as PRRT_x: ...") is not compared with thread x.
+        declared = set(DECLARED_REUSE_RE.findall(value))
+        pool = [o for o in others if o[1] not in declared]
+        # A copy with a note added ("... (similar to PRRT_y)") still holds the other field word for word.
+        mine_n = normalize(value)
+        same = [o for o in pool if normalize(o[3]) == mine_n or normalize(o[3]) in mine_n]
+        here = [o for o in same if os.path.realpath(o[0]) == os.path.realpath(path)]
+        if here and name in BLOCK_FIELDS:
+            blocks.append(f"`{name}` repeats {here[0][1]}'s `{here[0][2]}` word for word in this PR")
+        elif here:
+            warnings.append(f"`{name}` repeats {here[0][1]}'s `{here[0][2]}` word for word in this PR")
+        elif same:
+            warnings.append(f"`{name}` repeats {same[0][1]}'s `{same[0][2]}` word for word in {same[0][0]}")
+        elif pool:
+            near.append((name, value, pool))
+    if near and bm25 is not None:
+        for name, value, pool in near:
+            vectors = bm25.tfidf([value] + [o[3] for o in pool])
+            score, j = max((bm25.cosine(vectors[0], vectors[1 + k]), k) for k in range(len(pool)))
+            if score >= NEAR_COPY:
+                o = pool[j]
+                warnings.append(f"`{name}` nearly copies {o[1]}'s `{o[2]}` (similarity {score:.2f}) in {o[0]}")
+    return blocks, warnings
+
+
+def warn(message):
+    """Let the command through, and tell both Claude and the user."""
+    text = "address-review gate: " + message.rstrip()
+    print(
+        json.dumps(
+            {"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
+        )
+    )
+
+
 def block(message):
     sys.stderr.write("address-review gate: " + message.rstrip() + "\n")
     sys.exit(2)
@@ -210,7 +321,7 @@ def main():
             "literally in the command (or in `-f threadId=PRRT_...`) so the ledger record can be checked."
         )
 
-    failures = []
+    failures, reuse_blocks, reuse_warnings = [], [], []
     for tid in thread_ids:
         path, record = find_record(tid)
         if record is None:
@@ -219,9 +330,17 @@ def main():
                 f"{ledger_dir()}/<owner>/<repo>/pr-<N>.md (template: assets/ledger-template.md)."
             )
             continue
-        problems = check_record(parse_fields(record), action)
+        fields = parse_fields(record)
+        problems = check_record(fields, action)
         if problems:
             failures.append(f"{tid} ({path}): " + "; ".join(problems))
+            continue
+        try:
+            blocks, warnings = reused_evidence(tid, path, fields)
+        except Exception:  # the reuse check must never break the gate; the field checks above still hold
+            blocks, warnings = [], []
+        reuse_blocks += [f"{tid}: {b}" for b in blocks]
+        reuse_warnings += [f"{tid}: {w}" for w in warnings]
 
     if failures:
         block(
@@ -229,6 +348,19 @@ def main():
             + "\n- ".join(failures)
             + "\nRun the probes and record what you observed. Never write placeholder or unobserved evidence "
             "to get past this gate; if you cannot probe, tell the user."
+        )
+    if reuse_blocks:
+        block(
+            f"cannot {action} — evidence copied from another thread.\n- "
+            + "\n- ".join(reuse_blocks)
+            + "\nRecord what you observed for this thread. If one probe really settled both threads, say so "
+            "in the field: `Same probe as PRRT_...: <what it showed>`."
+        )
+    if reuse_warnings:
+        warn(
+            "evidence looks reused from another thread; check it was observed for this one.\n- "
+            + "\n- ".join(reuse_warnings)
+            + "\nIf one probe settled both, write `Same probe as PRRT_...: <result>` in the field."
         )
     return 0
 
