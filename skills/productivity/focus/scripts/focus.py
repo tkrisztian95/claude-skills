@@ -59,12 +59,24 @@ try:
 except ImportError:  # Windows: no lock, writes stay atomic
     fcntl = None
 
+try:
+    import bm25  # a copy of scripts/lib/bm25.py, kept identical by scripts/check-shared-files.sh
+except ImportError:  # a missing copy turns the topic suggestion off, never the hook
+    bm25 = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SELF = "python3 " + shlex.quote(os.path.abspath(__file__))  # how hook text tells Claude to run this script
 TEMPLATE = os.path.join(HERE, "..", "assets", "topic-page.html")
 DEFAULT_BRANCHES = {"main", "master", "develop", "development", "trunk"}
 HINT_LEVELS = ("all", "start", "off")
-DEFAULT_CONFIG = {"buckets": [], "hints": "all", "nudge_after_prompts": 40, "stale_hours": 24, "live_minutes": 30}
+DEFAULT_CONFIG = {
+    "buckets": [],
+    "hints": "all",
+    "nudge_after_prompts": 40,
+    "stale_hours": 24,
+    "live_minutes": 30,
+    "suggest_topics": True,
+}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 PR_URL_RE = re.compile(r"github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 PR_REF_RE = re.compile(r"^([^/\s#]+)/([^/\s#]+)#(\d+)$")
@@ -676,6 +688,86 @@ def untracked_context(reg, data, sid, repo, branch, how, candidates, first):
     return "\n".join(lines)
 
 
+# Topic suggestion for an untracked session: the top topic must score this many times the
+# second one, share this many distinct words with the message, and the whole check should
+# finish within this many seconds (a slower run is logged, so it gets noticed).
+SUGGEST_LEAD = 1.5
+SUGGEST_MIN_TERMS = 2
+SUGGEST_BUDGET_S = 0.05
+SUGGEST_WEIGHTS = {"title": 3.0, "slug": 2.0, "goal": 1.5, "scope": 1.0, "items": 1.0}
+# Words of almost any task message. They rank like any word but never count as shared words.
+GENERIC_WORDS = frozenset(
+    "add bug can change check could create fix get help issue make need new please pr run should start "
+    "test update use want work would".split()
+)
+
+
+def log_line(name, text):
+    """Append one line to a log under CLAUDE_FOCUS_DIR. Never raises."""
+    try:
+        os.makedirs(root_dir(), exist_ok=True)
+        with open(os.path.join(root_dir(), name), "a", encoding="utf-8") as f:
+            f.write(f"{iso()} {text}\n")
+    except OSError:
+        pass
+
+
+def topic_text(reg, slug, t):
+    """The words a topic is known by, by field, for the ranked match."""
+    return {
+        "title": t.get("title") or slug,
+        "slug": slug.replace("-", " "),
+        "goal": t.get("goal") or "",
+        "scope": " ".join(t.get("scope_in") or []),
+        "items": " ".join(i.get("title", "") for i in open_items(reg, slug)),
+    }
+
+
+def suggest_topic(reg, data, prompt):
+    """The active topic an untracked session's message clearly matches, as (slug, shared words), or None.
+
+    BM25 ranks the active topics against the message. A topic is suggested only when it ranks
+    first, leads the second by SUGGEST_LEAD, and shares at least SUGGEST_MIN_TERMS distinct
+    words with the message, so one common word never links a session to a topic.
+    """
+    active = active_topics(data)
+    if bm25 is None or not active or not prompt.strip():
+        return None
+    slugs = sorted(active)
+    docs = [topic_text(reg, s, active[s]) for s in slugs]
+    ranked = bm25.Index(docs, SUGGEST_WEIGHTS).search(prompt)
+    if not ranked:
+        return None
+    best, top = ranked[0]
+    second = ranked[1][1] if len(ranked) > 1 else 0.0
+    if second and top < SUGGEST_LEAD * second:
+        return None
+    words = set(bm25.tokenize(prompt)) - GENERIC_WORDS
+    shared = sorted(words & set(bm25.tokenize(" ".join(docs[best].values()))))
+    if len(shared) < SUGGEST_MIN_TERMS:
+        return None
+    return slugs[best], shared
+
+
+def maybe_suggest(reg, data, sess, prompt, cfg):
+    """suggest_topic for the prompt hook: once per topic per session, off by config or env, never raises."""
+    if not cfg.get("suggest_topics", True) or os.environ.get("FOCUS_SUGGEST") == "0":
+        return None
+    started = now()
+    try:
+        hit = suggest_topic(reg, data, prompt)
+    except Exception as e:  # a suggestion must never break the hook
+        log_line("suggest.log", f"error {type(e).__name__}: {e}")
+        return None
+    took = (now() - started).total_seconds()
+    if took > SUGGEST_BUDGET_S:
+        log_line("suggest.log", f"slow {took * 1000:.0f} ms for {len(active_topics(data))} topics")
+    if not hit or hit[0] in sess.get("suggested", []):
+        return None
+    sess.setdefault("suggested", []).append(hit[0])
+    return hit
+
+
 def nudge(sess, cfg, slug=None):
     n = sess.get("prompts", 0)
     limit = cfg.get("nudge_after_prompts") or 0
@@ -973,6 +1065,16 @@ def hook(event, payload):
         else:
             ctx = untracked_context(reg, data, sid, repo, branch, how, candidates, first=first)
             msg = "focus: untracked · /focus join <slug> | /focus new <name>"
+            hit = None if how == "conflict" else maybe_suggest(reg, data, sess, prompt, cfg)
+            if hit:
+                hs, shared = hit
+                reg.save_session(sid, sess)
+                ctx += (
+                    f'\nThis message matches topic "{data["topics"][hs].get("title", hs)}" (slug {hs}; shared '
+                    f"words: {', '.join(shared[:6])}). In your reply, suggest in one line: '/focus join {hs}' "
+                    "links this session to it. Do not join it yourself; the user decides."
+                )
+                msg = f"focus: untracked · looks like {hs} · /focus join {hs}"
         extra = nudge(sess, cfg, slug)
         if extra:
             ctx += "\n" + extra
