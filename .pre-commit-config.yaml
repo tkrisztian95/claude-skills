@@ -1,7 +1,9 @@
 # Runs the same ruff checks as the `ruff` job in .github/workflows/validate.yml
 # before each commit, so a format slip is caught locally instead of in CI.
 #
-# Set up once per clone: `pre-commit install` (or `uvx pre-commit install`).
+# Set up once per clone: `pre-commit install --allow-missing-config` (or the
+# same with `uvx pre-commit`). Every worktree shares the installed hook;
+# `--allow-missing-config` skips it on branches that predate this file.
 # Run on everything: `pre-commit run --all-files`.
 #
 # Keep `rev` equal to the ruff version pinned in the workflow:

@@ -533,8 +533,12 @@ scripts/check-*.sh            # repo checks CI runs (manifest, version bump, sha
 ```
 
 To catch Python lint and format slips before CI, install the git hook once
-per clone: `pre-commit install` (or `uvx pre-commit install`). It runs the
-same pinned ruff and `ruff.toml` as the CI `ruff` job.
+per clone: `pre-commit install --allow-missing-config` (or the same with
+`uvx pre-commit`). It runs the same pinned ruff and `ruff.toml` as the CI
+`ruff` job. The hook lives in the shared `.git/hooks`, so every worktree,
+including those under `.claude/worktrees/`, gets it. `--allow-missing-config`
+lets commits through on older branches that do not have
+`.pre-commit-config.yaml` yet, instead of failing them.
 
 See [CLAUDE.md](./CLAUDE.md) for the conventions every skill follows.
 
