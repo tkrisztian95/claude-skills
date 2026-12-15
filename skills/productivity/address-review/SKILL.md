@@ -171,8 +171,9 @@ useful one in the record by its PR only ("similar case: acme/shop#12"), never
 by its thread id, and keep past PR names and thread ids out of replies: a
 reply that names another thread makes the gate check that thread's record
 too. **Never copy a past probe, result or verdict into this record**: only
-what you observed on this PR counts. No hits, or `records: 0`, is normal for a
-new ledger.
+what you observed on this PR counts, and the gate flags evidence copied from
+another thread (see "Reused evidence" under the gate). No hits, or
+`records: 0`, is normal for a new ledger.
 
 Fill the record as you go. Each field is something you **observed**.
 
@@ -516,6 +517,24 @@ which bypass thread ids, and a reply or resolve whose command names a file or
 folder after a thread id (`PRRT_….md`, `PRRT_…/`), which can collide by case. Empty values and placeholders (`TODO`, `TBD`, `?`,
 `n/a`, `<...>`) count as missing. It does not see GitHub MCP tools or top-level
 PR comments. Every other Bash command passes through untouched.
+
+**Reused evidence.** Once a record passes those checks, the gate compares its
+`Probe (confirm)`, `Probe (disprove)`, `Verify (after)` and `Inverse check`
+with every other thread's record in the ledger (values of 40 characters or
+more only):
+
+- word for word the same as another thread's field **in the same PR**: blocks;
+- word for word the same as a field **in another PR's ledger**, or a near copy
+  anywhere (TF-IDF cosine 0.9 or more): the command goes through, with a
+  warning to you and the user. Repeat it word for word, check that the
+  evidence was observed for this thread, and fix the record if it was not;
+- a field that names the other thread is declared reuse and passes: when one
+  probe really settled two threads, write `Same probe as PRRT_…: <what it
+  showed>`.
+
+A past-case hit from step 3 is a lead, never evidence: copying its probe text
+into a new record trips this check. If the check itself fails (an unreadable
+ledger file), it lets the command through; the field checks above still apply.
 
 The gate checks **evidence, not consent**. It does not read the `Posted:` /
 `Not posted:` lines, and a record that passes the gate is not approval to

@@ -108,6 +108,71 @@ class GateTest(unittest.TestCase):
         self.write_ledger(INTRODUCED.replace("- Claim:", "**Claim:**").replace("- Verdict:", "**Verdict:**"))
         self.assertAllowed(self.run_gate(RESOLVE))
 
+    # --- reused evidence ---------------------------------------------------------
+    CONFIRM = '`npm test -- foo.test.ts -t "undefined items"` → FAIL on branch (TypeError)'
+
+    def other_record(self, tid, confirm, file="pr-7.md"):
+        body = (
+            f"\n## {tid} — coderabbit — src/foo.ts:50\n- Claim: another claim\n"
+            f"- Probe (confirm): {confirm}\n- Probe (disprove): looked at callers, nothing else\n"
+            "- Verdict: reviewer-wrong — guarded\n"
+        )
+        with open(os.path.join(self.ledger, "acme", "app", file), "a", encoding="utf-8") as fh:
+            fh.write(body)
+
+    def test_word_for_word_copy_in_the_same_pr_blocks(self):
+        self.write_ledger(INTRODUCED)
+        self.other_record("PRRT_two", self.CONFIRM)
+        self.assertBlocked(self.run_gate(REPLY), "word for word the same as PRRT_two's `Probe (confirm)` in this PR")
+
+    def test_declared_reuse_passes_silently(self):
+        self.write_ledger(INTRODUCED.replace("- Probe (confirm): ", "- Probe (confirm): Same probe as PRRT_two: "))
+        self.other_record("PRRT_two", self.CONFIRM)
+        proc = self.run_gate(REPLY)
+        self.assertAllowed(proc)
+        self.assertEqual(proc.stdout, "")
+
+    def test_copy_from_another_pr_warns_but_allows(self):
+        self.write_ledger(INTRODUCED)
+        self.other_record("PRRT_old", self.CONFIRM, file="pr-3.md")
+        proc = self.run_gate(REPLY)
+        self.assertAllowed(proc)
+        out = json.loads(proc.stdout)
+        self.assertIn("word for word the same as PRRT_old's", out["systemMessage"])
+        self.assertIn("pr-3.md", out["systemMessage"])
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"], out["systemMessage"])
+
+    def test_near_copy_warns_but_allows(self):
+        self.write_ledger(INTRODUCED)
+        self.other_record("PRRT_two", self.CONFIRM.replace("(TypeError)", "(TypeError again)"))
+        proc = self.run_gate(REPLY)
+        self.assertAllowed(proc)
+        self.assertIn("nearly copies PRRT_two's `Probe (confirm)`", json.loads(proc.stdout)["systemMessage"])
+
+    def test_short_and_unrelated_evidence_is_not_compared(self):
+        self.write_ledger(INTRODUCED)
+        self.other_record("PRRT_two", "same test → PASS")
+        self.other_record("PRRT_three", "`npm run e2e -- checkout.spec.ts` → FAIL on branch (timeout 30s)")
+        proc = self.run_gate(REPLY)
+        self.assertAllowed(proc)
+        self.assertEqual(proc.stdout, "")
+
+    def test_without_bm25_copy_exact_copies_still_block(self):
+        lone = os.path.join(self.tmp.name, "lone")
+        os.makedirs(lone)
+        script = os.path.join(lone, "review-reply-gate.py")
+        with open(GATE, encoding="utf-8") as src, open(script, "w", encoding="utf-8") as dst:
+            dst.write(src.read())
+        self.write_ledger(INTRODUCED)
+        self.other_record("PRRT_two", self.CONFIRM)
+        payload = {"tool_name": "Bash", "tool_input": {"command": REPLY}, "cwd": self.tmp.name}
+        env = dict(os.environ, CLAUDE_REVIEW_LEDGER_DIR=self.ledger)
+        proc = subprocess.run(
+            [sys.executable, script], input=json.dumps(payload), capture_output=True, text=True, env=env
+        )
+        self.assertBlocked(proc, "word for word")
+
     def test_placeholder_evidence_blocks(self):
         self.write_ledger(INTRODUCED.replace("same test → PASS", "TODO"))
         self.assertBlocked(self.run_gate(REPLY), "missing `Verify (after)`")
@@ -264,6 +329,29 @@ def load_gate_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+class ReuseFailsOpenTest(unittest.TestCase):
+    def test_an_error_in_the_reuse_check_lets_a_complete_record_through(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = os.path.join(tmp, "ledger")
+            os.makedirs(os.path.join(ledger, "acme", "app"))
+            with open(os.path.join(ledger, "acme", "app", "pr-7.md"), "w", encoding="utf-8") as fh:
+                fh.write("# acme/app PR 7\n" + textwrap.dedent(INTRODUCED))
+            gate = load_gate_module()
+            payload = {"tool_name": "Bash", "tool_input": {"command": REPLY}, "cwd": tmp}
+            out = io.StringIO()
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(mock.patch.dict(os.environ, {"CLAUDE_REVIEW_LEDGER_DIR": ledger}))
+                stack.enter_context(mock.patch.object(gate, "all_records", side_effect=RuntimeError("disk gone")))
+                stack.enter_context(mock.patch("sys.stdin", io.StringIO(json.dumps(payload))))
+                stack.enter_context(contextlib.redirect_stdout(out))
+                self.assertEqual(gate.main(), 0)
+            self.assertEqual(out.getvalue(), "")
 
 
 class ParseFieldsTest(unittest.TestCase):
