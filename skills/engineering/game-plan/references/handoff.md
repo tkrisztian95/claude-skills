@@ -7,13 +7,14 @@ links.
 
 There are two shapes. The user picks one in stage 9.
 
-- **One shared handoff** (`handoff.md`): goal, path, decisions and working
+- **One shared handoff** (`<slug>.md`): goal, path, decisions and working
   notes once, then a section per step that starts now. Good for background
   agents started from one session.
-- **One handoff per step** (`handoff-<ticket>.md`): each file stands alone,
-  with only what its step needs. Good for separate sessions. Shared facts
+- **One handoff per step** (`<ticket>.md`, under the repo that step
+  changes): each file stands alone, with only what its step needs. Good for
+  separate sessions and the agents view. Shared facts
   (goal, path, decisions) are repeated briefly in each, or kept in a short
-  `plan-notes.md` that every handoff links.
+  `<slug>-notes.md` that every handoff links.
 
 ## Sections
 
@@ -29,14 +30,16 @@ it; do not write "none".
 4. **Where to start.** The steps with no open blocker, and the file-overlap
    table (step, branch name, files it touches), with the merge order or "any
    order".
-5. **How to run it.** The approach the user chose, with the exact commands or
+5. **How to run it.** Worktree path and branch first, then the approach the
+   user chose, with the exact commands or
    start prompts to paste:
    - background agents: one command per step that creates the worktree and
      starts the agent (for example a `/worktree <slug> <task>` skill, or
      `git worktree add` plus the start prompt);
    - separate sessions: the worktree command and the start prompt per step.
-   Say what the approach cannot do (an agent cannot ask the user; a
-   permission gate may refuse its writes).
+   Say what the approach cannot do (an agent cannot ask the user, so it
+   stops with a `needs input:` line; a permission gate may refuse its
+   writes).
 6. **Gates: where each must stop.** For every step:
    - what it must read first (`CLAUDE.md`, `AGENTS.md`, in-flight PRs,
      branches or specs for the same ticket);
@@ -57,9 +60,10 @@ it; do not write "none".
 
 ## Start line
 
-End the reply that writes the handoffs with the line or lines to paste, one
-per session:
+Write the handoffs to `~/.claude/handoffs/<repo>/` (or
+`$CLAUDE_HANDOFF_DIR/<repo>/`). End the reply with the line or lines to paste,
+one per agent or session, and nothing of the handoff text itself:
 
 ```
-Read ~/.claude/game-plan/<slug>/handoff-ABC-101.md and start ABC-101
+Work in <worktree>: follow ~/.claude/handoffs/<repo>/ABC-101.md
 ```
