@@ -20,7 +20,7 @@ one record per line, each with a "kind":
 Usage:
   recap_scan.py list [--since today|yesterday|24h|3d|2026-12-01]
                      [--scope bucket|repo|all] [--path DIR] [--limit N]
-  recap_scan.py show <current | session-id prefix | words from the title>
+  recap_scan.py show <current | session-id prefix | words you remember about it>
                      [--since 14d] [--scope ...] [--max-chars 20000]
                      [--also "other wording" ...] [--exact]
 
@@ -515,24 +515,37 @@ def pick(found: list[dict], query: str, current: str | None, variants: list[str]
 
     Returns {method, shown, ranked, top, second}: shown is the one session to recap, or None
     when the caller should list ranked (best first, as (session, score or None) pairs).
-    current, an id prefix and a query whose words all appear in exactly one session keep the
-    exact rule. Otherwise BM25 ranks every session (the query and its variants pooled) and the
-    top hit is shown only when it is the only hit or scores at least LEAD times the second.
+    current and an id prefix pick directly. The session running the search (current) is left out
+    of everything else, since its own prompt holds the query. A query whose words all appear in
+    exactly one other session keeps the exact rule. Otherwise BM25 ranks the other sessions (the
+    query and its variants pooled) and the top hit is shown only when it is the only hit or scores
+    at least LEAD times the second. When BM25 finds no whole word but the all-words rule matched
+    several sessions, those are listed unranked.
     """
     q = query.strip().lower()
-    strict = [s for s in found if matches(s, query, current)]
-    if q == "current" or (re.fullmatch(r"[0-9a-f-]{4,36}", q) and strict):
-        method = "current" if q == "current" else "id"
-        return dict(method=method, shown=strict[0] if len(strict) == 1 else None, ranked=[(s, None) for s in strict])
+
+    def listed(method, hits):
+        return dict(method=method, shown=hits[0] if len(hits) == 1 else None, ranked=[(s, None) for s in hits])
+
+    if q == "current":
+        return listed("current", [s for s in found if current and s["id"] == current])
+    if re.fullmatch(r"[0-9a-f-]{4,36}", q):
+        ids = [s for s in found if s["id"].startswith(q)]
+        if ids:
+            return listed("id", ids)
+    # The session running /recap holds the query in its own prompt: it is never the answer.
+    pool = [s for s in found if not (current and s["id"] == current)]
+    strict = [s for s in pool if matches(s, query, current)]
     if exact or len(strict) == 1:
-        return dict(
-            method="all-words", shown=strict[0] if len(strict) == 1 else None, ranked=[(s, None) for s in strict]
-        )
-    idx = bm25.Index([search_fields(s) for s in found], WEIGHTS)
-    ranked = [(found[i], round(score, 2)) for i, score in idx.search([query, *variants])]
+        return listed("all-words", strict)
+    idx = bm25.Index([search_fields(s) for s in pool], WEIGHTS)
+    ranked = [(pool[i], round(score, 2)) for i, score in idx.search([query, *variants])]
+    if not ranked and strict:
+        # Words inside other words ("auth" in "authentication") match the all-words rule but no whole word.
+        return listed("all-words", strict)
     top = ranked[0][1] if ranked else 0.0
     second = ranked[1][1] if len(ranked) > 1 else 0.0
-    clear = len(ranked) == 1 or (ranked and top >= LEAD * second)
+    clear = bool(ranked) and (len(ranked) == 1 or top >= LEAD * second)
     return dict(method="bm25", shown=ranked[0][0] if clear else None, ranked=ranked, top=top, second=second)
 
 
