@@ -26,7 +26,7 @@ hooks:
     - matcher: "Bash"
       hooks:
         - type: command
-          command: 'for d in "${CLAUDE_PLUGIN_ROOT}/skills/productivity/address-review" "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PROJECT_DIR}/.claude/skills/address-review" "$HOME/.claude/skills/address-review"; do if [ -f "$d/scripts/review-reply-gate.py" ]; then exec python3 "$d/scripts/review-reply-gate.py"; fi; done; exit 0'
+          command: 'for d in "${CLAUDE_PLUGIN_ROOT}/skills/productivity/address-review" "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PROJECT_DIR}/.claude/skills/address-review" "$HOME/.claude/skills/address-review"; do if [ -f "$d/scripts/review-reply-gate.py" ]; then for py in python3 python py; do command -v "$py" >/dev/null 2>&1 && "$py" -c "" </dev/null >/dev/null 2>&1 && exec "$py" "$d/scripts/review-reply-gate.py"; done; echo "review-reply gate: no working Python found (tried python3, python, py), gate is OFF" >&2; exit 1; fi; done; exit 0'
 ---
 
 # Address review — probe, verify, scope, then reply
