@@ -76,6 +76,8 @@ jobs:
         run: python3 -m unittest discover -s skills/productivity/wrap/scripts -v
       - name: plugin hook tests (consent gate, pr-quiz gate)
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: ci-triage failure grouping tests
+        run: python3 -m unittest discover -s skills/engineering/ci-triage/scripts -v
       - name: init-agents template tests
         run: python3 -m unittest discover -s skills/engineering/init-agents/scripts -v
       - name: kickoff skill tests

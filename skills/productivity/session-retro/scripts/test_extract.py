@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -213,3 +214,51 @@ class NextStepQuestions(unittest.TestCase):
         ]:
             with self.subTest(cmd=cmd):
                 self.assertIsNone(extract.build({"name": "Bash", "input": {"command": cmd}}))
+
+
+def session(sid, title, *texts):
+    return {
+        "session": sid,
+        "title": title,
+        "human": [{"ts": f"2026-12-0{i + 1}T10:00:00Z", "text": t} for i, t in enumerate(texts)],
+    }
+
+
+class Clusters(unittest.TestCase):
+    def test_groups_similar_messages_across_sessions(self):
+        sessions = [
+            session("a", "A", "open the draft PR for this branch", "fix the login redirect bug"),
+            session("b", "B", "open a draft PR for the branch please", "update the changelog wording"),
+            session("c", "C", "open the draft PR on this branch", "rename the export button label"),
+        ]
+        got = extract.build_clusters(sessions)
+        self.assertEqual(got["messages"], 6)
+        self.assertEqual(len(got["groups"]), 1)
+        g = got["groups"][0]
+        self.assertEqual((g["messages"], g["sessions"]), (3, 3))
+        self.assertIn("draft", g["words"])
+        self.assertEqual({e["title"] for e in g["examples"]}, {"A", "B", "C"})
+
+    def test_one_session_repeats_and_short_messages_are_left_out(self):
+        sessions = [
+            session("a", "A", "rerun the flaky checkout test", "rerun the flaky checkout test again", "yes"),
+            session("b", "B", "ok push", "yes"),
+        ]
+        got = extract.build_clusters(sessions)
+        self.assertEqual(got["messages"], 2)
+        self.assertEqual(got["groups"], [])
+
+    def test_cluster_flag_writes_clusters_json_under_isolated_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = os.path.join(tmp, "projects"), os.path.join(tmp, "out")
+            os.makedirs(root)
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extract.py")
+            r = subprocess.run(
+                [sys.executable, "-I", script, "--projects-root", root, "--out-dir", out, "--cluster"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(os.path.join(out, "clusters.json")) as fh:
+                self.assertEqual(json.load(fh)["groups"], [])
+            self.assertIn("clusters.json", r.stdout)
