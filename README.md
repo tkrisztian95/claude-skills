@@ -528,7 +528,17 @@ docs/usage.md                 # usage guide: entry points, PR lifecycle, hooks, 
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
 scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)
 scripts/list-skills.sh        # list all skills in the repo
+scripts/check-*.sh            # repo checks CI runs (manifest, version bump, shared blocks, ruff pin)
+.pre-commit-config.yaml       # ruff check + format before each commit, same version as CI
 ```
+
+To catch Python lint and format slips before CI, install the git hook once
+per clone: `pre-commit install --allow-missing-config` (or the same with
+`uvx pre-commit`). It runs the same pinned ruff and `ruff.toml` as the CI
+`ruff` job. The hook lives in the shared `.git/hooks`, so every worktree,
+including those under `.claude/worktrees/`, gets it. `--allow-missing-config`
+lets commits through on older branches that do not have
+`.pre-commit-config.yaml` yet, instead of failing them.
 
 See [CLAUDE.md](./CLAUDE.md) for the conventions every skill follows.
 

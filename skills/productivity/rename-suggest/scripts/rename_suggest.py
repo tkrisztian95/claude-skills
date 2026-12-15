@@ -389,7 +389,9 @@ def hint(payload):
         branch = ""  # the local branch is not the reviewed PR's branch, nor a planning session's
     else:
         branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-    key = ticket_key(branch, text) or (ticket_key(STATUS_SUFFIX_RE.sub("", name)) if (review or plan) and name else None)
+    key = ticket_key(branch, text) or (
+        ticket_key(STATUS_SUFFIX_RE.sub("", name)) if (review or plan) and name else None
+    )
     project = project_name(cwd)
     middle = f"{key} <task>" if key else "<task>"
     if review:
