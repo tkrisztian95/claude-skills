@@ -3,11 +3,12 @@ name: open-pr
 description: >-
   Open a pull request with `gh` — push the branch, write a clear title and body
   (summary, changes, diagram, monitoring and alerts, test plan, attribution
-  footer), and open it as a draft by default. Assigns the author and requests
+  footer), and open it as a draft by default. Finds its ticket (searching the
+  tracker if no key is given) and links it. Assigns the author and requests
   reviewers from config or CODEOWNERS (skipped on your own personal repo), tracks
   every test-plan item that can only be checked after merge or deploy in the
-  originating ticket (or a new issue when there is none), moves the PR's ticket out of the backlog once
-  work starts (and says so in one line), and rebases a branch that is behind its base instead of
+  originating ticket (or a new issue when there is none), moves the ticket out of the backlog once
+  work starts (in one line), and rebases a branch that is behind its base instead of
   merging the base in. Use whenever the user wants to open, create, raise, submit,
   or "put up" a PR, or says "open a PR for this", "gh pr create", "make a pull
   request". Headline rule: never let a bare `#N` in the body auto-link to an
@@ -72,6 +73,18 @@ it when you mean it.
 4. **Push.** `git push -u origin HEAD` so the branch exists on the remote. A
    branch that was pushed before and then rebased needs the confirmed
    `--force-with-lease` push below.
+5. **Find the ticket** the PR is for. First look for a key in the user's
+   request, the branch name, the commits and any existing PR body
+   (`Fixes #N`, `PROJ-123`). When none names one, **search the tracker**
+   before you decide there is no ticket: the tracker the repo is configured
+   for (a `.claude/` config such as `.claude/jira.md`, a rule in
+   `CONTRIBUTING.md` / `AGENTS.md`), through its skill or CLI; GitHub issues
+   by default, with 2–4 words from the change:
+   `gh issue list --state all --search "<words>" --limit 10`. Read the
+   likely matches. Show the best match (or "none found") with the PR draft,
+   and link it in the body after the Summary: `Closes #N` when the PR does
+   everything the ticket asks, `Refs #N` when it does part of it, and say
+   which part is left. Ask when unsure: `Closes` shuts the ticket on merge.
 
 Every branch update follows one rule:
 
@@ -188,12 +201,10 @@ is forgotten.
 
 1. **Spot them** while writing the test plan: anything that cannot be checked
    before merge.
-2. **Find the originating ticket**: an issue or key in the user's request, the
-   branch name, the commits, or the PR body (`Fixes #N`, `PROJ-123`). Use the
-   tracker the repo is configured for (a `.claude/` config such as
-   `.claude/jira.md`, a rule in `CONTRIBUTING.md` / `AGENTS.md`), through its
-   skill or CLI; GitHub issues by default. Before creating a new issue, search
-   for an existing one (`gh issue list --state open --search "<words>"`).
+2. **Find the originating ticket**: the one from step 5 of "Before opening"
+   (a key in the request, branch, commits or PR body, else a tracker search).
+   Before creating a new issue, search for an existing one
+   (`gh issue list --state open --search "<words>"`).
 3. **Draft the follow-up** per the rule above: the checklist item or comment for
    the originating ticket, or a new issue (title, what to verify, how, where,
    what "done" looks like, the PR URL). Show the drafts with the PR draft.
@@ -227,8 +238,8 @@ on PR open; many are not.
   created in progress and assigned to the user, not left in the backlog.
 <!-- /shared:ticket-start -->
 
-1. **Find the ticket** the PR is for, as in step 2 of "Post-merge checks get
-   tracked": the user's request, the branch name, the commits.
+1. **Find the ticket** the PR is for, as in step 5 of "Before opening": a key
+   in the request, branch or commits, else a tracker search.
 2. **After `gh pr create`**, read the ticket. If it already shows the PR (an
    integration attached it) and a started state, do nothing. Otherwise move it
    per the rule above (In Progress for a draft PR, In Review for a PR that is
