@@ -148,6 +148,25 @@ names exactly as the template writes them — the gate parses them.
 
 ## 3. Probe each claim
 
+**Look up past cases first.** Every PR addressed before left a ledger, so a
+similar claim may already have been settled. Search all of them:
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/ledger_search.py" search "<the claim in a few words>" \
+  --path <file> --skip-pr <owner>/<repo>#<N>
+```
+
+`--skip-pr` leaves this PR's own records out; `--also "<other wording>"` adds a
+wording, `--reviewer <name>` keeps one reviewer's records. It prints a
+`status` record, up to 5 `hit` records (PR, thread, reviewer, location,
+verdict, claim, both probes, fix or follow-up) and a `summary` of their
+verdicts. Use a hit as a lead: the probe that settled it last time, a guard
+someone already found, a reviewer who was often wrong about this kind of
+thing. Mention a useful one in the record ("similar to acme/shop#12
+PRRT_aaa111"). **Never copy a past probe, result or verdict into this record**:
+the gate checks fields, not where they came from, and only what you observed
+on this PR counts. No hits, or `records: 0`, is normal for a new ledger.
+
 Fill the record as you go. Each field is something you **observed**.
 
 **Claim.** Restate the concern in your own words. If you can't, the verdict is
