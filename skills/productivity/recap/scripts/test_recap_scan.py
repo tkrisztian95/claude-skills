@@ -299,6 +299,53 @@ class ShowCommand(Fixture):
         self.assertEqual(len(self.kinds(recs, "candidate")), 2)
         self.assertEqual(self.kinds(recs, "session"), [])
 
+    def two_sessions(self):
+        self.transcript(
+            "abcd0001",
+            [{"type": "ai-title", "aiTitle": "Fix login redirect"}, human("the auth cookie is dropped after SSO", 1)],
+        )
+        self.transcript("ef010002", [{"type": "ai-title", "aiTitle": "Docs cleanup"}, human("tidy the README", 1)])
+
+    def test_ranked_search_finds_what_the_exact_rule_misses(self):
+        # "bug" appears nowhere, so the exact rule finds nothing; the ranked search still finds the session.
+        self.two_sessions()
+        recs = self.run_cmd("show", "login cookie bug")
+        self.assertEqual(self.kinds(recs, "session")[0]["id"], "abcd0001")
+        search = [r for r in self.kinds(recs, "status") if r["check"] == "search"][0]
+        self.assertEqual((search["method"], search["hits"], search["ok"]), ("bm25", 1, True))
+
+    def test_exact_flag_and_env_keep_the_old_rule(self):
+        self.two_sessions()
+        for argv, env in ((["--exact"], {}), ([], {"RECAP_SEARCH": "exact"})):
+            with mock.patch.dict(os.environ, env):
+                recs = self.run_cmd("show", "login cookie bug", *argv)
+            self.assertEqual(self.kinds(recs, "session"), [])
+            search = [r for r in self.kinds(recs, "status") if r["check"] == "search"][0]
+            self.assertEqual((search["method"], search["ok"]), ("all-words", False))
+
+    def test_also_wordings_are_pooled(self):
+        self.two_sessions()
+        self.assertEqual(self.kinds(self.run_cmd("show", "authentication"), "session"), [])
+        recs = self.run_cmd("show", "authentication", "--also", "auth sso")
+        self.assertEqual(self.kinds(recs, "session")[0]["id"], "abcd0001")
+
+    def test_close_scores_list_ranked_candidates(self):
+        self.transcript("abcd0001", [{"type": "ai-title", "aiTitle": "login page A"}, human("x", 1)])
+        self.transcript("abcd0002", [{"type": "ai-title", "aiTitle": "login page B"}, human("y", 2)])
+        self.transcript("abcd0003", [{"type": "ai-title", "aiTitle": "billing"}, human("z", 3)])
+        recs = self.run_cmd("show", "login screen")
+        cands = self.kinds(recs, "candidate")
+        self.assertEqual([c["rank"] for c in cands], [1, 2])
+        self.assertEqual({c["id"] for c in cands}, {"abcd0001", "abcd0002"})
+        self.assertGreater(cands[0]["score"], 0)
+        self.assertEqual(self.kinds(recs, "session"), [])
+
+    def test_ticket_key_matches_with_or_without_dash(self):
+        self.transcript("abcd0001", [{"type": "ai-title", "aiTitle": "ABC-123 checkout review views"}, human("x", 1)])
+        self.transcript("abcd0002", [{"type": "ai-title", "aiTitle": "ABC-124 other work"}, human("y", 1)])
+        recs = self.run_cmd("show", "App / ABC123 (checkout views)")
+        self.assertEqual(self.kinds(recs, "session")[0]["id"], "abcd0001")
+
     def test_current_needs_the_env_variable(self):
         self.transcript("abcd0001", [human("x", 1)])
         recs = self.run_cmd("show", "current")
