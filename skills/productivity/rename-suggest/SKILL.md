@@ -53,7 +53,7 @@ does:
 | Project | The repo's folder name (the main checkout, also from a worktree). |
 | TICKET | The ticket key in the branch name or the PR title (`ABC-123`, or `#42` for a GitHub issue). For a review, the reviewed PR's branch and title. Left out when there is none. |
 | task | 2-6 words on what the session does. You write them. For a review, the PR title when you give none. |
-| status | `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, or `PR #N closed`, from `gh pr view` on the current branch. |
+| status | `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, or `PR #N closed`, from `gh pr view` on the current branch. A branch with no PR of its own that tracks or started from another branch's open PR (a local branch made to rebase or fix that PR) takes that PR's status. |
 | review status | `reviewing PR #N`, `commented on PR #N`, `changes requested on PR #N`, `approved PR #N`, then `PR #N merged` or `PR #N closed`. Your own latest verdict counts, as on GitHub: an approval or change request wins over a later comment, a dismissal resets it. |
 | plan status | `planning` while the steps are worked out, `plan published` once the map is out (an artifact or a local page), `watching` while a watch pass keeps the map current, `done` when every step shipped or the plan was dropped. For a plan, `task` names the goal (`checkout redesign`), and TICKET is the goal's ticket. |
 
@@ -130,6 +130,9 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
   a yes; do not repeat it in the same session for the same status.
 - Keep the user's own words. When the current name already has task words or
   a ticket key that still fit, reuse them and change only the status.
+- Never call a session `(no PR)` while it works on an open PR, and never put
+  the PR number in the task words: `PR 162 rebase ruff hook (no PR)` says two
+  opposite things. The status names the PR.
 - Never give a review session a work status. `(no PR)` on a session that
   reviews PR #88 reads as "my own work, not started". Use `--pr 88` or
   `--kind review`.
@@ -145,7 +148,10 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
 opened, marked ready, merged or closed (`gh pr`, `glab mr`, or an MCP
 `create_pull_request` / `update_pull_request` / `merge_pull_request`), it asks
 Claude to end its reply with the `/rename` line for the new status, and to run
-`apply` if the user says yes. A submitted review (`gh pr review N --approve`,
+`apply` if the user says yes. A new branch that starts from, or tracks, another
+branch with an open PR (`git worktree add -b rebase-pr-9 <dir> origin/feat-x`)
+gets that PR's status, not `no PR`: the session works on an existing PR. A
+branch off the default branch costs no `gh` call. A submitted review (`gh pr review N --approve`,
 `--request-changes` or `--comment`, or an MCP `create_pull_request_review`,
 `pull_request_review_write` or `submit_pending_pull_request_review` with an
 event) gets a `review` name with the review status; a merge or close in a
