@@ -97,15 +97,19 @@ def playwright(data: dict) -> tuple[list[dict], list[dict]]:
         for child in suite.get("suites", []):
             walk(child, file)
 
-    for suite in data.get("suites", []):
+    for suite in data.get("suites") or []:
         walk(suite)
+    # Errors outside any test: globalSetup or teardown failures, config errors, "no tests found".
+    for e in data.get("errors") or []:
+        message = (e.get("message") or e.get("stack") or "") if isinstance(e, dict) else str(e)
+        failed.append(dict(file="", name="(global)", kind="error", message=message.strip()))
     return failed, flaky
 
 
 def jest(data: dict) -> list[dict]:
     out = []
-    for result in data.get("testResults", []):
-        for a in result.get("assertionResults", []):
+    for result in data.get("testResults") or []:
+        for a in result.get("assertionResults") or []:
             if a.get("status") == "failed":
                 out.append(
                     dict(
@@ -138,7 +142,8 @@ def read(path: str) -> tuple[dict, list[dict], list[dict]]:
                 failed, flaky, fmt = jest(data), [], "jest"
             else:
                 return dict(status, ok=False, error="not a JUnit XML, Playwright JSON or Jest JSON file"), [], []
-    except (OSError, ET.ParseError, ValueError) as e:
+    except (OSError, ET.ParseError, ValueError, TypeError, AttributeError, KeyError, RecursionError) as e:
+        # a missing, broken or wrong-typed file (a null where a list belongs) is reported, never raised
         return dict(status, ok=False, error=f"{type(e).__name__}: {e}"), [], []
     return dict(status, ok=True, format=fmt, failures=len(failed), flaky=len(flaky)), failed, flaky
 
@@ -147,7 +152,12 @@ def group(failures: list[dict], threshold: float = 0.6) -> list[dict]:
     texts = [clean(f["message"]) or f"{f['kind']} with no message" for f in failures]
     vectors = bm25.tfidf(texts)
     groups = []
-    for idx in bm25.cluster(texts, threshold=threshold, min_size=1):
+    clusters = bm25.cluster(texts, threshold=threshold, min_size=1)
+    # cluster() leaves out texts with no [a-z0-9] word (non-Latin script, punctuation only):
+    # each of those failures is a group of its own, so every failure is counted somewhere.
+    seen = {i for idx in clusters for i in idx}
+    clusters += [[i] for i in range(len(texts)) if i not in seen]
+    for idx in clusters:
         weight = Counter()
         for i in idx:
             weight.update(vectors[i])

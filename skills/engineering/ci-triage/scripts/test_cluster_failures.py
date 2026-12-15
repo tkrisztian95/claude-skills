@@ -155,6 +155,39 @@ class Files(unittest.TestCase):
         self.assertIn("ParseError", out["files"][1]["error"])
         self.assertEqual(out["failures"], 4)
 
+    def test_wrong_typed_fields_are_reported_and_other_files_still_count(self):
+        # A null list reads as empty; an entry of the wrong type is reported, not raised.
+        files = [
+            {"config": {}, "suites": None},
+            {"testResults": None},
+            {"testResults": [{"name": "a", "assertionResults": None}]},
+            {"config": {}, "suites": [None]},
+            {"testResults": [None]},
+        ]
+        paths = [self.write(f"f{i}.json", b) for i, b in enumerate(files)] + [self.write("r.xml", JUNIT)]
+        code, out = self.run_main(*paths)
+        self.assertEqual(code, 1)
+        self.assertEqual([f["ok"] for f in out["files"]], [True, True, True, False, False, True])
+        self.assertIn("AttributeError", out["files"][3]["error"])
+        self.assertEqual(out["failures"], 4)
+
+    def test_every_failure_lands_in_a_group(self):
+        junit = (
+            '<testsuite><testcase name="a"><failure message="Ошибка соединения"/></testcase>'
+            '<testcase name="b"><failure message="タイムアウトしました"/></testcase>'
+            '<testcase name="c"><failure message="!!!"/></testcase>'
+            '<testcase name="d"><failure message="timeout 5000ms"/></testcase></testsuite>'
+        )
+        _, out = self.run_main(self.write("u.xml", junit))
+        self.assertEqual(out["failures"], 4)
+        self.assertEqual(sum(g["size"] for g in out["groups"]), 4)
+
+    def test_playwright_top_level_errors_are_failures(self):
+        report = {"config": {}, "suites": [], "errors": [{"message": "Error: globalSetup failed"}]}
+        _, out = self.run_main(self.write("pw.json", report))
+        self.assertEqual(out["failures"], 1)
+        self.assertEqual(out["groups"][0]["tests"], [{"file": "", "name": "(global)"}])
+
 
 class Clean(unittest.TestCase):
     def test_replaces_run_specific_details(self):
