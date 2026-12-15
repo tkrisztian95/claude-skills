@@ -520,21 +520,25 @@ PR comments. Every other Bash command passes through untouched.
 
 **Reused evidence.** Once a record passes those checks, the gate compares its
 `Probe (confirm)`, `Probe (disprove)`, `Verify (after)` and `Inverse check`
-with every other thread's record in the ledger (values of 40 characters or
-more only):
+with every other record in the ledger (values of 40 characters or more only).
+A field "repeats" another when it is equal to it or contains it word for word
+(a copy with a note added still counts):
 
-- word for word the same as another thread's field **in the same PR**: blocks;
-- word for word the same as a field **in another PR's ledger**, or a near copy
-  anywhere (TF-IDF cosine 0.9 or more): the command goes through, with a
-  warning to you and the user. Repeat it word for word, check that the
+- a **probe** that repeats another thread's field **in the same PR**: blocks;
+- a `Verify (after)` or `Inverse check` that repeats another thread's field in
+  the same PR (two threads fixed by one commit often share one test run), a
+  field that repeats one **in another PR's ledger**, or a near copy anywhere
+  (TF-IDF cosine 0.9 or more): the command goes through, with a warning to
+  you and the user. Show the warning to the user as written, check that the
   evidence was observed for this thread, and fix the record if it was not;
-- a field that names the other thread is declared reuse and passes: when one
-  probe really settled two threads, write `Same probe as PRRT_…: <what it
-  showed>`.
+- when one probe really settled two threads, declare it: write
+  `Same probe as PRRT_…: <what it showed>`, naming the thread whose record
+  holds it. The field is then not compared with that thread (it still is with
+  every other one). Mentioning some other thread id does not count.
 
 A past-case hit from step 3 is a lead, never evidence: copying its probe text
-into a new record trips this check. If the check itself fails (an unreadable
-ledger file), it lets the command through; the field checks above still apply.
+into a new record trips this check. If the check itself errors, it lets the
+command through; the field checks above still apply.
 
 The gate checks **evidence, not consent**. It does not read the `Posted:` /
 `Not posted:` lines, and a record that passes the gate is not approval to
