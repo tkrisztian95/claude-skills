@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "focus.py")
@@ -154,6 +155,83 @@ class PromptHook(FocusCase):
         self.assertIn("not linked to a topic", self.ctx(out))
         self.assertIn("billing: Billing", self.ctx(out))
         self.assertIn("/focus join", out["systemMessage"])
+
+    def two_topics(self, r):
+        self.ok(r, "new", "billing", "--title", "Billing", "--goal", "invoice export and VAT", "--no-branch")
+        self.ok(r, "new", "auth", "--title", "Login flow", "--goal", "SSO login redirect fix", "--no-branch")
+
+    def test_untracked_prompt_suggests_the_clearly_matching_topic_once(self):
+        r = self.repo(self.work, "api", "main")
+        self.two_topics(r)
+        out = self.hook(r, "prompt", prompt="the login redirect after SSO is broken again")
+        self.assertIn('matches topic "Login flow" (slug auth', self.ctx(out))
+        self.assertIn("'/focus join auth'", self.ctx(out))
+        self.assertIn("looks like auth", out["systemMessage"])
+        again = self.hook(r, "prompt", prompt="the login redirect after SSO still fails")
+        self.assertNotIn("matches topic", self.ctx(again))
+
+    def test_one_shared_word_is_not_a_match(self):
+        r = self.repo(self.work, "api", "main")
+        self.two_topics(r)
+        self.assertNotIn("matches topic", self.ctx(self.hook(r, "prompt", prompt="fix the login page")))
+
+    def test_inflected_generic_words_are_not_shared_words(self):
+        r = self.repo(self.work, "api", "main")
+        self.ok(
+            r,
+            "new",
+            "auth",
+            "--title",
+            "Login flow",
+            "--goal",
+            "login fixes, updated and running checks",
+            "--no-branch",
+        )
+        self.ok(r, "new", "billing", "--title", "Billing", "--goal", "invoice export", "--no-branch")
+        for i, prompt in enumerate(("fixes for the login page", "updated the login page", "running login again")):
+            with self.subTest(prompt=prompt):
+                c = self.ctx(self.hook(r, "prompt", sid=f"g{i}", prompt=prompt))
+                self.assertNotIn("matches topic", c)
+        self.assertIn("matches topic", self.ctx(self.hook(r, "prompt", sid="g9", prompt="login flow checks")))
+
+    def test_close_scores_suggest_nothing(self):
+        r = self.repo(self.work, "api", "main")
+        self.ok(r, "new", "a", "--title", "Login page", "--goal", "login redirect", "--no-branch")
+        self.ok(r, "new", "b", "--title", "Login audit", "--goal", "login redirect", "--no-branch")
+        self.assertNotIn("matches topic", self.ctx(self.hook(r, "prompt", prompt="login redirect")))
+
+    def test_conflict_never_suggests(self):
+        r = self.repo(self.work, "api", "feat/x")
+        self.ok(r, "new", "t1", "--title", "Login flow", "--goal", "SSO login redirect")
+        self.ok(r, "new", "t2", "--title", "Other", "--goal", "g", "--no-branch")
+        self.ok(r, "add-branch", "t2")
+        c = self.ctx(self.hook(r, "prompt", prompt="SSO login redirect"))
+        self.assertIn("Do not guess", c)
+        self.assertNotIn("matches topic", c)
+
+    def test_suggestion_off_by_config_and_env(self):
+        r = self.repo(self.work, "api", "main")
+        self.two_topics(r)
+        prompt = "the login redirect after SSO is broken"
+        res = self.run_focus(
+            r,
+            "hook",
+            "prompt",
+            stdin=json.dumps({"session_id": "e1", "cwd": r, "prompt": prompt}),
+            env=dict(self.env, FOCUS_SUGGEST="0"),
+        )
+        self.assertNotIn("matches topic", self.ctx(json.loads(res.stdout)))
+        self.config({"buckets": [{"name": "work", "paths": [self.work]}], "suggest_topics": False})
+        self.assertNotIn("matches topic", self.ctx(self.hook(r, "prompt", sid="c1", prompt=prompt)))
+
+    def test_suggestion_fails_open_and_logs(self):
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_FOCUS_DIR": self.focus_dir}):
+            with unittest.mock.patch.object(focus, "bm25", None):
+                self.assertIsNone(focus.suggest_topic(None, {"topics": {"t": {"title": "x"}}}, "x y"))
+            with unittest.mock.patch.object(focus, "suggest_topic", side_effect=ValueError("boom")):
+                self.assertIsNone(focus.maybe_suggest(None, {"topics": {}}, {}, "x", dict(focus.DEFAULT_CONFIG)))
+        with open(os.path.join(self.focus_dir, "suggest.log")) as f:
+            self.assertIn("error ValueError: boom", f.read())
 
     def test_untracked_with_no_topics(self):
         r = self.repo(self.work, "api", "main")

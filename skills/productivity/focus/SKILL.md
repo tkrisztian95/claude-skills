@@ -98,6 +98,10 @@ future sessions on that branch, but this session's prompts are not counted.
      the same checkout within this many minutes triggers a warning. Two
      sessions in one checkout share its branch, so they share its topic and
      its commits. Suggest a worktree for separate work.
+   - `suggest_topics` (default `true`): in an untracked session, the prompt
+     hook names the active topic a message clearly matches (see "Hints in an
+     untracked session"). `false`, or `FOCUS_SUGGEST=0` in the environment,
+     turns it off.
 2. **Hooks** (optional, recommended). The plugin ships `SessionStart`,
    `UserPromptSubmit` and `PostToolUse` hooks that do nothing until
    `TKRISZTIAN95_FOCUS=1` is set, in `env` of `~/.claude/settings.json` (all
@@ -259,7 +263,13 @@ as markers.
 
 When the context says the session is not linked to a topic:
 
-- If the request fits an active topic, name it and suggest
+- If the context says `This message matches topic "<title>" (slug <slug>; ...)`,
+  suggest `/focus join <slug>` in one line, with the topic's title. Never join
+  it yourself: the user decides. The hook ranks the active topics' titles,
+  goals, scope and open items against the message (BM25), and names one only
+  when it clearly leads and shares at least 2 specific words with the message.
+  It names each topic once per session.
+- Otherwise, if the request fits an active topic, name it and suggest
   `/focus join <slug>`.
 - Otherwise end the reply with one line:
   `💡 Untracked session. /focus new <name> starts a topic with its own board.`
@@ -296,6 +306,11 @@ say so once.
   through. A missing script prints
   `focus hook: script not found at <path>, hints are OFF`. The hooks never
   block a prompt or a tool call.
+- **Topic suggestion problems:** an error in the suggestion, or a run slower
+  than 50 ms, writes one line to `~/.claude/focus/suggest.log` (or
+  `$CLAUDE_FOCUS_DIR/suggest.log`); an error shows no suggestion and the rest
+  of the hook goes on. A wrong suggestion is only a hint: the user ignores it,
+  and `FOCUS_SUGGEST=0` or `"suggest_topics": false` turns it off.
 - **Turn it off:** unset `TKRISZTIAN95_FOCUS`, or set `"hints": "off"` to keep
   the context but hide the status lines.
 
