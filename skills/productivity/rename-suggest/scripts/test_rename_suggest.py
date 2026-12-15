@@ -112,7 +112,7 @@ class HookTest(Base):
         hint = self.hook(
             bash('gh pr create --draft --title "ABC-12 add login" --body x', "https://github.com/o/r/pull/77\n")
         )
-        self.assertIn("`/rename shop-api - ABC-12 <task> (draft PR #77)`", hint)
+        self.assertIn("`/rename shop-api - ABC-12 <task> (<phase>, draft PR #77)`", hint)
         self.assertIn("apply", hint)
 
     def test_pr_create_without_draft_is_in_review(self):
@@ -130,15 +130,15 @@ class HookTest(Base):
 
     def test_branch_start_reads_key_from_branch(self):
         hint = self.hook(bash("git checkout -b feat/abc-130-rate-limit"))
-        self.assertIn("`/rename shop-api - ABC-130 <task> (no PR)`", hint)
+        self.assertIn("`/rename shop-api - ABC-130 <task> (<phase>, no PR)`", hint)
 
     def test_branch_prefix_words_are_not_keys(self):
         hint = self.hook(bash("git switch -c fix-12-typo"))
-        self.assertIn("`/rename shop-api - <task> (no PR)`", hint)
+        self.assertIn("`/rename shop-api - <task> (<phase>, no PR)`", hint)
 
     def test_github_issue_branch(self):
         hint = self.hook(bash("git switch -c issue-17-dark-mode"))
-        self.assertIn("- #17 <task> (no PR)", hint)
+        self.assertIn("- #17 <task> (<phase>, no PR)", hint)
 
     def test_branch_start_quiet_when_name_already_follows_format(self):
         self.set_name("shop-api - ABC-1 login (PR #3 merged)")
@@ -162,7 +162,7 @@ class HookTest(Base):
             "tool_input": {"title": "ABC-9 x", "head": "abc-9", "draft": True},
             "tool_response": [{"type": "text", "text": json.dumps({"number": 9, "html_url": "x"})}],
         }
-        self.assertIn("ABC-9 <task> (draft PR #9)", self.hook(create))
+        self.assertIn("ABC-9 <task> (<phase>, draft PR #9)", self.hook(create))
         merge = {"tool_name": "mcp__github__merge_pull_request", "tool_input": {"pullNumber": 9}, "tool_response": []}
         self.assertIn("(PR #9 merged)", self.hook(merge))
         close = {
@@ -286,7 +286,7 @@ class ContinuedPrTest(Base):
         cmd = f"cd {self.repo} && git worktree add -q {wt} -b rebase-pr-9 origin/feat-x && cd {wt} && git rebase origin/main"
         self.git("worktree", "add", "-q", wt, "-b", "rebase-pr-9", "origin/feat-x")
         hint = self.hook(bash(cmd), env=self.env)
-        self.assertIn("`/rename shop-api - ABC-44 <task> (draft PR #9)`", hint)
+        self.assertIn("`/rename shop-api - ABC-44 <task> (<phase>, draft PR #9)`", hint)
         self.assertNotIn("(no PR)", hint)
         self.assertIn("continues open PR #9", hint)
         self.assertIn('--kind work --status "draft PR #9"', hint)
@@ -312,7 +312,7 @@ class ContinuedPrTest(Base):
     def test_branch_off_default_branch_is_no_pr_without_gh_call(self):
         self.git("checkout", "-q", "-b", "abc-9-thing", "origin/main")
         hint = self.hook(bash("git checkout -b abc-9-thing origin/main"), env=self.env)
-        self.assertIn("`/rename shop-api - ABC-9 <task> (no PR)`", hint)
+        self.assertIn("`/rename shop-api - ABC-9 <task> (<phase>, no PR)`", hint)
         self.assertEqual(self.gh_calls(), [])
 
     def test_start_branch_without_open_pr_stays_no_pr(self):
@@ -562,6 +562,101 @@ class PlanHookTest(Base):
         self.assertIn("(no PR)", self.hook(bash("git checkout -b abc-301-step-one")))
 
 
+def tool(name):
+    return {"tool_name": name, "tool_input": {}, "tool_response": {}}
+
+
+class PhaseHookTest(Base):
+    """A work name says what the session does now: `(planning, no PR)`, `(fixing review, draft PR #42)`.
+
+    A fake gh says the checked-out branch holds draft PR #5, and logs each call.
+    """
+
+    def setUp(self):
+        super().setUp()
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.log = os.path.join(self.tmp.name, "gh.log")
+        pr = {"number": 5, "state": "OPEN", "isDraft": True, "title": "ABC-5 cart", "headRefName": "abc-5-cart"}
+        self.env = dict(
+            self.env,
+            PATH=bindir + os.pathsep + self.env.get("PATH", ""),
+            FAKE_GH_LOG=self.log,
+            FAKE_GH_PR=json.dumps(dict(pr, author={"login": "me"}, reviews=[])),
+        )
+
+    def gh_calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def test_plan_mode_on_default_branch_is_planning_no_pr_without_gh_call(self):
+        hint = self.hook(tool("EnterPlanMode"))
+        self.assertIn("`/rename shop-api - <task> (planning, no PR)`", hint)
+        self.assertIn('--kind work --phase "planning" --status "no PR"', hint)
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_exit_plan_mode_moves_to_implementing_and_keeps_pr_status(self):
+        self.set_name("shop-api - ABC-690 agent access gate (planning, no PR)")
+        hint = self.hook(tool("ExitPlanMode"))
+        self.assertIn("`/rename shop-api - ABC-690 <task> (implementing, no PR)`", hint)
+        self.assertIn("moved to the `implementing` phase", hint)
+        self.assertEqual(self.gh_calls(), [])  # the PR status came from the name
+
+    def test_skill_phase_on_a_branch_reads_pr_status_from_gh(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        hint = self.hook(skill("tkrisztian95-skills:address-review"))
+        self.assertIn("`/rename shop-api - ABC-5 <task> (fixing review, draft PR #5)`", hint)
+        self.assertIn('--phase "fixing review" --status "draft PR #5"', hint)
+
+    def test_skill_names_map_to_phases(self):
+        self.assertIn("(planning, no PR)", self.hook(skill("superpowers:brainstorming")))
+        self.assertIn("(fixing CI, no PR)", self.hook(skill("ci-triage")))
+        self.assertIn("(debugging, no PR)", self.hook(skill("superpowers:systematic-debugging")))
+        self.assertIn("(self-review, no PR)", self.hook(skill("tkrisztian95-skills:self-review")))
+        self.assertEqual(self.hook(skill("tkrisztian95-skills:open-pr")), "")
+
+    def test_quiet_when_phase_already_named(self):
+        self.set_name("shop-api - ABC-5 cart (fixing review, draft PR #5)")
+        self.assertEqual(self.hook(skill("address-review")), "")
+
+    def test_quiet_in_review_plan_and_investigate_sessions_and_after_merge(self):
+        for name in (
+            "shop-api - review ABC-7 cart totals (approved PR #88)",
+            "shop-api - game plan ABC-300 checkout redesign (planning)",
+            "shop-api - slow checkout (investigating)",
+            "shop-api - ABC-5 cart (PR #5 merged)",
+        ):
+            self.set_name(name)
+            self.assertEqual(self.hook(tool("EnterPlanMode")), "", name)
+
+    def test_pr_event_keeps_phase_slot_and_names_current_phase(self):
+        self.set_name("shop-api - ABC-12 add login (implementing, no PR)")
+        hint = self.hook(bash("gh pr create --draft --title 'ABC-12 x'", "https://github.com/o/r/pull/77\n"))
+        self.assertIn("`/rename shop-api - ABC-12 <task> (<phase>, draft PR #77)`", hint)
+        self.assertIn("The current phase is `implementing`", hint)
+
+    def test_pr_event_quiet_when_phased_name_already_has_status(self):
+        self.set_name("shop-api - ABC-12 add login (self-review, draft PR #77)")
+        self.assertEqual(
+            self.hook(bash("gh pr create --draft --title 'ABC-12 x'", "https://github.com/o/r/pull/77\n")), ""
+        )
+
+    def test_merge_has_no_phase_slot(self):
+        self.set_name("shop-api - ABC-12 add login (fixing review, PR #77 in review)")
+        hint = self.hook(bash("gh pr merge 77"))
+        self.assertIn("<task> (PR #77 merged)`", hint)
+        self.assertNotIn("<phase>", hint)
+
+    def test_new_branch_quiet_when_name_is_phased_work_name(self):
+        self.set_name("shop-api - ABC-1 login (implementing, no PR)")
+        self.assertEqual(self.hook(bash("git checkout -b abc-2-next")), "")
+
+
 class SuggestApplyTest(Base):
     def suggest(self, *args):
         proc = self.run_script("suggest", "--cwd", self.repo, *args)
@@ -575,6 +670,39 @@ class SuggestApplyTest(Base):
         self.assertEqual(out["rename"], "/rename " + out["name"])
         self.assertIsNone(out["current"])
         self.assertFalse(out["up_to_date"])
+
+    def test_phase_leads_the_status(self):
+        self.git("checkout", "-q", "-b", "abc-690-gate")
+        out = self.suggest("--task", "agent access gate", "--phase", "planning", "--status", "no PR")
+        self.assertEqual(out["name"], "shop-api - ABC-690 agent access gate (planning, no PR)")
+        self.assertEqual(out["phase"], "planning")
+        self.assertEqual(out["status"], "no PR")
+
+    def test_phase_inside_status_is_split(self):
+        out = self.suggest("--task", "cart", "--status", "fixing review, draft PR #5")
+        self.assertEqual(out["name"], "shop-api - cart (fixing review, draft PR #5)")
+        self.assertEqual(out["phase"], "fixing review")
+
+    def test_phase_kept_from_current_name_and_dropped_with_none(self):
+        self.set_name("shop-api - cart (implementing, no PR)")
+        out = self.suggest("--task", "cart", "--status", "draft PR #5")
+        self.assertEqual(out["name"], "shop-api - cart (implementing, draft PR #5)")
+        out = self.suggest("--task", "cart", "--status", "no PR", "--phase", "none")
+        self.assertEqual(out["name"], "shop-api - cart (no PR)")
+
+    def test_phase_dropped_after_merge_and_for_other_kinds(self):
+        out = self.suggest("--task", "cart", "--phase", "testing", "--status", "PR #5 merged")
+        self.assertEqual(out["name"], "shop-api - cart (PR #5 merged)")
+        out = self.suggest("--kind", "investigate", "--task", "slow checkout", "--phase", "debugging")
+        self.assertEqual(out["name"], "shop-api - slow checkout (investigating)")
+
+    def test_phase_is_cleaned(self):
+        out = self.suggest("--task", "cart", "--phase", "fixing (review), now please", "--status", "no PR")
+        self.assertEqual(out["phase"], "fixing review now")
+
+    def test_task_strips_a_phased_status(self):
+        out = self.suggest("--task", "cart totals (planning, no PR)", "--status", "no PR")
+        self.assertEqual(out["task"], "cart totals")
 
     def test_suggest_without_ticket(self):
         out = self.suggest("--task", "  zsh   startup cleanup  ", "--status", "no PR")

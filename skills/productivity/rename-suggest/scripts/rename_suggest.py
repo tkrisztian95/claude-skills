@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Session names in one format, so parallel sessions stay easy to tell apart.
 
-    python3 rename_suggest.py suggest --task "<2-6 words>" [--kind K] [--pr N] [--cwd DIR]
-    python3 rename_suggest.py apply   --task "<2-6 words>" [--kind K] [--pr N] [--cwd DIR] [--session ID]
+    python3 rename_suggest.py suggest --task "<2-6 words>" [--phase P] [--kind K] [--pr N] [--cwd DIR]
+    python3 rename_suggest.py apply   --task "<2-6 words>" [--phase P] [--kind K] [--pr N] [--cwd DIR] [--session ID]
     python3 rename_suggest.py hook    (PostToolUse hook: reads the hook payload on stdin)
 
 `suggest` prints JSON: the name, its parts, and the `/rename` line. `apply` also
@@ -17,7 +17,7 @@ and the session list then show a row of look-alike names.
 When a milestone happens it asks Claude to end its reply with one line the user
 can copy. One format per kind of session:
 
-  work         /rename <Project> - <TICKET> <task> (<status>)
+  work         /rename <Project> - <TICKET> <task> (<phase>, <status>)
   review       /rename <Project> - review <TICKET> <task> (<review status>)
   investigate  /rename <Project> - <TICKET> <task> (investigating | done)
   plan         /rename <Project> - game plan <TICKET> <task> (<plan status>)
@@ -26,6 +26,10 @@ can copy. One format per kind of session:
   TICKET    the ticket key from the branch name or PR title (ABC-123, or #42
             for a GitHub issue); left out when there is none
   task      2-6 words on what the session does; Claude writes it
+  phase     what a work session does now: planning | implementing | testing |
+            debugging | self-review | fixing review | fixing CI | rebasing (any
+            1-3 words). Left out when the PR is merged or closed, or the session
+            only waits
   status    no PR | draft PR #N | PR #N in review | PR #N merged | PR #N closed
   review status
             <author>'s PR #N | commented on <author>'s PR #N | changes requested
@@ -71,10 +75,16 @@ The hook adds context when a milestone happens. Milestones it watches:
                `plan` name with status `planning`, unless the name already is one.
   map out      an MCP publish_version or publish_files (an artifact) in a
                session whose name is a `plan` name: status `plan published`.
+  phase        plan mode (EnterPlanMode: planning, ExitPlanMode: implementing),
+               or the Skill tool loading self-review, address-review (fixing
+               review), ci-triage (fixing CI), brainstorming or writing-plans
+               (planning), systematic-debugging or diagnosing-bugs (debugging):
+               the work name gets the new phase. Quiet in a review, game plan or
+               investigate session, and once the PR is merged or closed.
 
 Claude Code cannot rename a session from a tool call, so this only adds context.
 It stays quiet when the current name (the last `/rename`, read from the
-transcript) already ends with the new status.
+transcript) already ends with the new status, or already names the new phase.
 
 Off with TKRISZTIAN95_RENAME_SUGGEST=0. Never blocks: any error prints one line to
 stderr and exits 1, which Claude Code shows as a non-blocking hook error.
@@ -119,7 +129,10 @@ NOT_TICKETS = {
 NOT_KEY_PREFIXES = {"FIX", "FEAT", "FEATURE", "ISSUE", "ISSUES", "PR", "MR", "V", "BUG", "HOTFIX", "CHORE", "WIP"}
 GH_ISSUE_BRANCH_RE = re.compile(r"(?:^|[/_-])(?:issue|issues|gh)[-_/]?(\d{1,7})(?![0-9])", re.I)
 PR_URL_RE = re.compile(r"https?://\S+?/(?:pull|merge_requests)/(\d+)")
-WORK_STATUS = r"no PR|draft PR #\d+|PR #\d+ (?:in review|merged|closed)"
+PR_STATUS = r"no PR|draft PR #\d+|PR #\d+ (?:in review|merged|closed)"
+# A work status may lead with the phase the session is in: "planning, no PR", "fixing review, PR #42 in review".
+PHASE = r"[A-Za-z][A-Za-z -]{0,23}"
+WORK_STATUS = rf"(?:{PHASE}, )?(?:{PR_STATUS})"
 OWNER = r"[A-Za-z0-9][\w-]*'s "  # "alice's PR #88": whose PR a review session is about
 REVIEW_STATUS = (
     rf"reviewing(?: PR #\d+)?|{OWNER}PR #\d+(?: (?:merged|closed))?"
@@ -128,7 +141,32 @@ REVIEW_STATUS = (
 INVESTIGATE_STATUS = r"investigating|done"
 PLAN_STATUS = r"planning|plan published|watching|done"
 STATUS_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS})\)\s*$")
-WORK_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS})\)\s*$")
+WORK_SUFFIX_RE = re.compile(rf"\((?:({PHASE}), )?({PR_STATUS})\)\s*$")
+PHASED_STATUS_RE = re.compile(rf"^({PHASE}), ({PR_STATUS})$")
+# Phases a work session moves through. Any 1-3 words work; these keep the names alike across sessions.
+PHASES = (
+    "planning",
+    "implementing",
+    "testing",
+    "debugging",
+    "self-review",
+    "fixing review",
+    "fixing CI",
+    "rebasing",
+)
+# Statuses after which the work is over: no phase.
+FINAL_STATUSES = ("merged", "closed")
+# Tool calls and skills that mark a phase change in a work session.
+PHASE_TOOLS = {"EnterPlanMode": "planning", "ExitPlanMode": "implementing"}
+PHASE_SKILLS = {
+    "brainstorming": "planning",
+    "writing-plans": "planning",
+    "self-review": "self-review",
+    "address-review": "fixing review",
+    "ci-triage": "fixing CI",
+    "systematic-debugging": "debugging",
+    "diagnosing-bugs": "debugging",
+}
 REVIEW_NAME_RE = re.compile(r"^.+? - review\b")
 PLAN_WORDS = "game plan"
 PLAN_NAME_RE = re.compile(rf"^.+? - {PLAN_WORDS}\b")
@@ -356,10 +394,16 @@ def events(payload):
         if branch == "HEAD":
             return [("detached", None, "", git(path, "rev-parse", "HEAD"))]
         return [("no PR", None, json.dumps(tin), (branch, branch))]
+    if name in PHASE_TOOLS:
+        return [("phase", None, PHASE_TOOLS[name])]
     if name == "Skill":
         args = str(tin.get("args") or "").strip()
-        if PLAN_SKILL_RE.search(str(tin.get("skill") or "")) and not re.match(r"watch\b", args):
+        skill = str(tin.get("skill") or "")
+        if PLAN_SKILL_RE.search(skill) and not re.match(r"watch\b", args):
             return [("planning", None, args)]
+        phase = PHASE_SKILLS.get(skill.rsplit(":", 1)[-1])
+        if phase:
+            return [("phase", None, phase)]
         return out
     tool = mcp_tool(name)
     if not tool:
@@ -549,6 +593,87 @@ def current_name(transcript_path):
     return name
 
 
+def split_work_name(name):
+    """(phase, PR status) of a name that ends in a work status, or (None, None)."""
+    m = WORK_SUFFIX_RE.search(name or "")
+    return (m.group(1), m.group(2)) if m else (None, None)
+
+
+def with_phase(phase, status):
+    return f"{phase}, {status}" if phase else status
+
+
+PHASE_HELP = (
+    " Replace <phase> with what the session does now, 1-3 words, usually one of: "
+    + ", ".join(PHASES)
+    + ". Drop `<phase>, ` when the session only waits (a PR marked ready, waiting for reviewers)."
+)
+
+
+def ask(state, suggestion, name, key, apply_flags, notes="", phase=False):
+    """The additionalContext that asks Claude to end its reply with the /rename line."""
+    have = f'The current name is "{name}".' if name else "The session has no name the user set."
+    keep = ""
+    if name:
+        keep = (
+            " If the current name already has a ticket key or task words, keep them and change only what is "
+            "out of date."
+        )
+    return (
+        f"[rename-suggest] This session's work changed state ({state}). {have}{notes} The user runs several "
+        "sessions in parallel and finds them by name. At the end of your reply, add one line they can copy: "
+        f"`{suggestion}`. Replace <task> with 2-6 words on what the session does, from the PR title, the "
+        "ticket or the conversation. Keep PR numbers and the status out of <task>; the status in parentheses "
+        "names them."
+        + (PHASE_HELP if phase else "")
+        + (
+            ""
+            if key
+            else " Add the ticket key before the task when the work has one (ABC-123, or #42 for a GitHub issue)."
+        )
+        + (" Replace #N with the PR number." if "#N" in suggestion else "")
+        + keep
+        + " Suggest it once; do not repeat it if ignored. If the user answers yes or asks you to rename, run "
+        f'`python3 {os.path.abspath(__file__)} apply --task "<task>"'
+        + apply_flags
+        + "`, which writes the same name the way `/rename` does, and report the name it printed."
+    )
+
+
+def phase_hint(cwd, name, phase):
+    """A work session moved to a new phase (plan mode, self-review, address-review, ci-triage ...)."""
+    if name and (REVIEW_NAME_RE.search(name) or PLAN_NAME_RE.search(name)):
+        return ""  # a review or a game plan has its own status, not a work phase
+    if name and STATUS_SUFFIX_RE.search(name) and not WORK_SUFFIX_RE.search(name):
+        return ""  # an investigation: it says so until the user turns it into work
+    current_phase, pr_part = split_work_name(name)
+    if current_phase == phase:
+        return ""
+    branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
+    if not pr_part:
+        pr = None
+        if branch and branch != "HEAD" and branch not in default_branches(cwd):
+            pr = gh_pr(cwd) or continued_pr(cwd, branch)
+        pr_part = pr_status(pr)
+    if any(pr_part.endswith(f" {s}") for s in FINAL_STATUSES):
+        return ""  # the PR is merged or closed: the work is over
+    key = ticket_key(branch if branch != "HEAD" else "") or (
+        ticket_key(STATUS_SUFFIX_RE.sub("", name)) if name else None
+    )
+    project = project_name(cwd)
+    middle = f"{key} <task>" if key else "<task>"
+    state = with_phase(phase, pr_part)
+    notes = f" The session moved to the `{phase}` phase."
+    return ask(
+        state,
+        f"/rename {project} - {middle} ({state})",
+        name,
+        key,
+        f' --kind work --phase "{phase}" --status "{pr_part}"',
+        notes,
+    )
+
+
 def hint(payload):
     evs = events(payload)
     if not evs:
@@ -558,6 +683,8 @@ def hint(payload):
     is_plan_name = bool(name and PLAN_NAME_RE.search(name))
     milestones = [e for e in evs if e[0] != "detached"]
     status, num, text, *rest = (milestones or evs)[-1]
+    if status == "phase":
+        return phase_hint(cwd, name, text)
     extra = rest[0] if rest else None
     continued = theirs = owner = me = None  # theirs: someone else's PR, so this is a review session
     if status == "detached":
@@ -591,8 +718,8 @@ def hint(payload):
         return ""  # an artifact outside a planning session says nothing about the session
     if new_status == "no PR" and name and WORK_SUFFIX_RE.search(name):
         return ""  # a new branch in a session that already has a work-pattern name: leave it
-    if name and name.rstrip().endswith(f"({new_status})"):
-        return ""
+    if name and re.search(rf"[(,] ?{re.escape(new_status)}\)\s*$", name):
+        return ""  # the name already ends with this status, with or without a phase
     review = status in REVIEW_STATES or (status in ("merged", "closed") and bool(name and REVIEW_NAME_RE.search(name)))
     plan = status in PLAN_STATES
     if continued or theirs:
@@ -615,51 +742,39 @@ def hint(payload):
         middle = "review " + middle
     elif plan:
         middle = f"{PLAN_WORDS} " + middle
-    suggestion = f"/rename {project} - {middle} ({new_status})"
-    have = f'The current name is "{name}".' if name else "The session has no name the user set."
+    # Work that is still going on names its phase: (implementing, no PR), (self-review, draft PR #42).
+    phased = not (review or plan) and status not in FINAL_STATUSES
+    shown = with_phase("<phase>", new_status) if phased else new_status
+    notes = ""
     if continued:
-        have += (
+        notes = (
             f" The new branch continues open PR #{continued['number']} (head `{continued.get('headRefName') or '?'}`,"
             f' "{continued.get("title") or ""}"), so the status is that PR\'s, not `no PR`.'
         )
     if theirs:
-        have += (
+        notes = (
             f" The code checked out is open PR #{theirs['number']} by {pr_owner(theirs, me)}"
             f' ("{theirs.get("title") or ""}"), not the user\'s own work, so this is a review session, not `no PR`.'
         )
-    keep = ""
-    if name:
-        keep = (
-            " If the current name already has a ticket key or task words, keep them and change only what is "
-            "out of date."
-        )
-    return (
-        f"[rename-suggest] This session's work changed state ({new_status}). {have} The user runs several "
-        "sessions in parallel and finds them by name. At the end of your reply, add one line they can copy: "
-        f"`{suggestion}`. Replace <task> with 2-6 words on what the session does, from the PR title, the "
-        "ticket or the conversation. Keep PR numbers and the status out of <task>; the status in parentheses "
-        "names them."
-        + (
+    if phased:
+        current_phase = split_work_name(name)[0]
+        if current_phase:
+            notes += f" The current phase is `{current_phase}`; keep it if the session still does that."
+    if plan:
+        notes += (
             " This is a planning session: name the goal it plans (for example `checkout redesign`), not the "
             "planning; the name already says `game plan`."
-            if plan
-            else ""
         )
-        + (
-            ""
-            if key
-            else " Add the ticket key before the task when the work has one (ABC-123, or #42 for a GitHub issue)."
-        )
-        + (" Replace #N with the PR number." if "#N" in new_status else "")
-        + keep
-        + " Suggest it once; do not repeat it if ignored. If the user answers yes or asks you to rename, run "
-        f'`python3 {os.path.abspath(__file__)} apply --task "<task>"'
-        + (f" --kind review --pr {theirs['number']}" if theirs else "")
-        + (f' --kind review --status "{new_status}"' if review and not theirs else "")
-        + (f' --kind plan --status "{new_status}"' if plan else "")
-        + (f' --kind work --status "{new_status}"' if continued else "")
-        + "`, which writes the same name the way `/rename` does, and report the name it printed."
-    )
+    flags = ""
+    if theirs:
+        flags = f" --kind review --pr {theirs['number']}"
+    elif review:
+        flags = f' --kind review --status "{new_status}"'
+    elif plan:
+        flags = f' --kind plan --status "{new_status}"'
+    elif continued or phased:
+        flags = f' --kind work --status "{new_status}"' + (' --phase "<phase>"' if phased else "")
+    return ask(new_status, f"/rename {project} - {middle} ({shown})", name, key, flags, notes, phase=phased)
 
 
 def hook_main():
@@ -771,6 +886,12 @@ def pr_status(pr):
     return status_text("draft" if pr.get("isDraft") else "review", n)
 
 
+def clean_phase(phase):
+    """1-3 words, or "" for none. "none" or "-" drops the phase; commas and brackets would break the status."""
+    p = " ".join(re.sub(r"[^A-Za-z -]", " ", phase or "").split()[:3])
+    return "" if p.lower() in ("", "none", "-") else p[:24].rstrip(" -")
+
+
 def clean_task(task, key, kind="work"):
     """2-6 plain words: no ticket key, PR number, status or conventional-commit prefix, one space between words."""
     t = STATUS_SUFFIX_RE.sub("", task or "")
@@ -789,7 +910,7 @@ def clean_task(task, key, kind="work"):
     return " ".join(words[:TASK_MAX_WORDS])
 
 
-def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None):
+def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None, phase=None):
     cwd = os.path.abspath(cwd or os.getcwd())
     branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
     pr = me = None
@@ -823,12 +944,23 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None)
     else:
         status = status or pr_status(pr)
         key = key or ticket_key((pr or {}).get("headRefName") or branch, (pr or {}).get("title", ""))
+        m = PHASED_STATUS_RE.match(status)
+        if m:  # --status "planning, no PR": the phase came with it
+            phase = m.group(1) if phase is None else phase
+            status = m.group(2)
+        if phase is None and current and not (REVIEW_NAME_RE.search(current) or PLAN_NAME_RE.search(current)):
+            phase = split_work_name(current)[0]  # keep the phase the name has, so a re-run does not drop it
+        phase = clean_phase(phase)
+        if any(status.endswith(f" {s}") for s in FINAL_STATUSES):
+            phase = ""  # merged or closed: the work is over
     # Task words that only repeated the kind, key or PR number fall back to the PR title.
     task = clean_task(task, key, kind) or clean_task((pr or {}).get("title", ""), key, kind)
     project = project_name(cwd)
     lead = {"review": "review", "plan": PLAN_WORDS}.get(kind, "")
     middle = " ".join(x for x in (lead, key, task) if x)
-    name = f"{project} - {middle} ({status})" if middle else f"{project} ({status})"
+    phase = phase if kind == "work" else ""
+    shown = with_phase(phase, status)
+    name = f"{project} - {middle} ({shown})" if middle else f"{project} ({shown})"
     return {
         "name": name,
         "rename": f"/rename {name}",
@@ -837,6 +969,7 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None)
         "ticket": key,
         "task": task,
         "status": status,
+        "phase": phase or None,
         "branch": branch,
         "pr": (pr or {}).get("number") or (int(num) if num else None),
         "pr_title": (pr or {}).get("title"),
@@ -876,7 +1009,7 @@ def main(argv=None):
     import argparse
 
     ap = argparse.ArgumentParser(
-        description="Session names in one format: <Project> - [review | game plan] <TICKET> <task> (<status>)"
+        description="Session names in one format: <Project> - [review | game plan] <TICKET> <task> ([<phase>, ]<status>)"
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("hook", help="PostToolUse hook; reads the payload on stdin")
@@ -885,6 +1018,12 @@ def main(argv=None):
         p.add_argument("--task", default="", help="2-6 words on what the session does")
         p.add_argument("--ticket", default=None, help="ticket key, when the branch and PR title name none")
         p.add_argument("--status", default=None, help="override the status read from gh")
+        p.add_argument(
+            "--phase",
+            default=None,
+            help="work only: what the session does now (" + ", ".join(PHASES) + "); "
+            'shown as "(<phase>, <status>)". Default: the current name\'s phase. "none" drops it',
+        )
         p.add_argument(
             "--kind",
             default="auto",
@@ -906,7 +1045,7 @@ def main(argv=None):
     if args.cmd == "apply":
         sid = args.session
     current = current_name(transcript_for(sid or ""))
-    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current)
+    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current, args.phase)
     out["current"] = current
     out["up_to_date"] = out["current"] == out["name"]
     if args.cmd == "apply":

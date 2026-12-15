@@ -299,18 +299,22 @@ Then the session name line, if it is due:
 
 <!-- shared:rename-suggest -->
 - **Suggest a session name in the fixed format.** Parallel sessions are found
-  by name, so after this step the name should say the work and its state:
-  `<Project> - <TICKET> <task> (<status>)`, for example
-  `shop-api - ABC-123 fix login redirect (draft PR #42)`. Status is one of
-  `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, `PR #N closed`;
-  leave the ticket out when there is none. If the `rename-suggest` skill is
-  installed, build the name with its script (`rename_suggest.py suggest --task
+  by name, so after this step the name should say the work, what the session
+  does now and how far it got: `<Project> - <TICKET> <task> (<phase>,
+  <status>)`, for example `shop-api - ABC-123 fix login redirect
+  (self-review, draft PR #42)`. Phase is 1-3 words, usually `planning`,
+  `implementing`, `testing`, `debugging`, `self-review`, `fixing review`,
+  `fixing CI` or `rebasing`; leave it out once the PR is merged or closed, or
+  when the session only waits. Status is one of `no PR`, `draft PR #N`,
+  `PR #N in review`, `PR #N merged`, `PR #N closed`; leave the ticket out
+  when there is none. If the `rename-suggest` skill is installed, build the
+  name with its script (`rename_suggest.py suggest --phase "<phase>" --task
   "<2-5 words>"`) instead of typing it, and run `apply` only when the user
   says yes. Otherwise write the line by hand. Claude cannot run `/rename`:
   end the reply with one line the user can copy, such as "Rename this
-  session? `/rename shop-api - ABC-123 fix login redirect (draft PR #42)`".
-  Skip it when the current name already ends with this status. Suggest it
-  once per status; do not repeat it when ignored.
+  session? `/rename shop-api - ABC-123 fix login redirect (self-review, draft
+  PR #42)`". Skip it when the current name already ends with this phase and
+  status. Suggest it once per status; do not repeat it when ignored.
 <!-- /shared:rename-suggest -->
 
 If the user asks "what's next" after that, list the remaining waiting items
