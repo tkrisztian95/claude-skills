@@ -59,6 +59,15 @@ For local testing, load the plugin from the working copy
 unshipped skills (`--all` links every skill); `./scripts/list-skills.sh` lists
 them.
 
+## Python scripts
+
+CI runs `ruff check` and `ruff format --check` with a pinned version (see
+`.github/workflows/validate.yml` and `ruff.toml`). Before committing a `.py`
+change, run `pre-commit run --files <changed .py files>` (or
+`uvx ruff@<pinned version> format <file>`). When you bump the ruff pin, bump
+`rev` in `.pre-commit-config.yaml` too; `scripts/check-ruff-pin.sh` fails CI
+when they differ.
+
 ## Releasing
 
 A marketplace install is pinned to `version` in `.claude-plugin/plugin.json`.
