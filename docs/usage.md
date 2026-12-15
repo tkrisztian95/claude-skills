@@ -154,7 +154,8 @@ Notes on the branches:
   says to run `wrap` first.
 - **Handing work to another agent.** `/handoff` writes one file per ticket to
   `~/.claude/handoffs/<repo>/` and replies with one kickoff line each, to paste
-  into the agents view or a fresh session. `game-plan` stage 9 writes its
+  into the agents view or a fresh session. `/handoff auto` starts one named
+  background session per handoff instead and gives `claude attach <id>`. `game-plan` stage 9 writes its
   handoffs to the same folder.
 - **Without `ship-stack`.** Run `self-review` and `/pr-quiz` yourself, then mark
   the PR ready.
@@ -438,7 +439,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |
 | "init agents", "/init-agents" | `init-agents` | agent guidance that drifts from repo to repo | none |
 | "break this down", "what to build when", "/game-plan <goal>" | `game-plan` | a big-bang PR, a step that leaves main unreleasable, building from the long planning session, parallel steps that edit the same files, a part blocked by a sign-off shipped first, stale tickets trusted without reading the code, out-of-scope gaps folded into a step, tickets created before you agree to the path | none; the tracker skill you use (`linear`, `jira`, `gh issue`) and its `.claude/` file; writes `~/.claude/game-plan/<slug>/`, and handoffs to `~/.claude/handoffs/<repo>/` |
-| "handoff", "give me 3 handoffs", "hand this off to an agent" | `handoff` | a handoff pasted into chat, a file that says "as discussed", a decision the agent reopens, uncommitted work a new worktree cannot see, two agents editing the same file unawares, an agent that pushes or opens a PR without your OK | `CLAUDE_HANDOFF_DIR` (default `~/.claude/handoffs`) |
+| "handoff", "give me 3 handoffs", "hand this off to an agent", "/handoff auto" | `handoff` | a handoff pasted into chat, a background session that cannot load a skill it needs, an unnamed session lost among parallel ones, a file that says "as discussed", a decision the agent reopens, uncommitted work a new worktree cannot see, two agents editing the same file unawares, an agent that pushes or opens a PR without your OK | `CLAUDE_HANDOFF_DIR` (default `~/.claude/handoffs`) |
 | "start a new project", "kick off", "/kickoff" | `kickoff` | projects that start differently every time, code before decisions, a project with no written purpose or owners | `init-agents` (same plugin); `openspec` CLI only for the optional feature track, and `openspecui` (run with `npx`) to review its specs |
 
 New skill? Add it to a diagram or this table. `scripts/check-manifest.sh`
