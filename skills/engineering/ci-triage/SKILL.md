@@ -60,6 +60,31 @@ Group failures that share a likely root cause: the same error signature, the
 same module or the same fixture. Do one investigation per group, not one per
 test. A setup crash that fails 40 tests is one group.
 
+When the run saved JUnit XML, a Playwright JSON report or a Jest JSON report
+(`--json`), let the bundled script do the first grouping:
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/scripts/cluster_failures.py <result files...>
+```
+
+It prints one JSON object:
+
+- `files`: per input, the format it detected and how many failures it found,
+  or why it could not read it.
+- `failures` and `flaky`: tests that passed on a retry (Playwright marks them)
+  are listed apart and not grouped.
+- `groups`, biggest first: `size`, a cleaned `signature` (colour codes,
+  numbers, hex ids, UUIDs and absolute paths replaced, so "timeout 5012ms" and
+  "timeout 5398ms" match), the `files`, up to 10 `tests`, one raw `example`
+  message and the top `words`.
+
+Failures land in one group when their cleaned messages share most of their
+words (`--threshold 0.6` by default; raise it to split groups, lower it to
+merge). Treat the groups as a first cut: read one example per group, split a
+group whose examples point to different causes, and merge groups that share a
+fixture or module the message does not name. A file it could not read makes
+it exit 1; say so and read that file by hand.
+
 ## 4. Classify: flake or real
 
 Before you re-run, confirm the tests target a non-production environment and
