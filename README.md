@@ -248,6 +248,17 @@ commands and tools listed above, and a call that reaches an API another way is
 not gated. If the gate cannot read its input or the transcript, it allows the
 call, so a broken gate never blocks your session.
 
+**Words it missed.** When you approve an action in words the gate's verb lists
+do not hold ("file the ticket" for a ticket save), it blocks and Claude has to
+ask again. `python3 scripts/gate_misses.py` reads your local transcripts, finds
+the blocks that the same tool or command got past within your next 3 messages
+(so you did approve them), and lists the action verbs of your blocked message
+that the action's list misses, with counts and examples. It changes nothing:
+read the examples before adding a word to `SYNONYMS` or the verb lists in
+`consent-gate.py`, because a word that also appears in requests that are not
+approvals would let those through. The output quotes your own messages, so keep
+it on your machine.
+
 ### pr-quiz hard gate
 
 The enforcement side of the `pr-quiz` skill. When a PR's effective quiz mode is
@@ -526,6 +537,8 @@ skills/<bucket>/<skill>/      # one folder per skill, each with a SKILL.md
 hooks/hooks.json              # plugin hooks (consent, pr-quiz and readiness gates, ticket start, wrong-folder warning, focus hints)
 docs/usage.md                 # usage guide: entry points, PR lifecycle, hooks, cheat sheet
 scripts/consent-gate.py       # the consent gate, with test_consent_gate.py
+scripts/gate_misses.py        # approval words the consent gate missed, from local transcripts (proposals only)
+scripts/lib/bm25.py           # shared BM25 ranker and TF-IDF grouping; skills keep identical copies
 scripts/link-skills.sh        # symlink unshipped skills into ~/.claude/skills (--all: every skill)
 scripts/list-skills.sh        # list all skills in the repo
 scripts/check-*.sh            # repo checks CI runs (manifest, version bump, shared blocks, ruff pin)
