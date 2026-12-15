@@ -20,8 +20,16 @@ one record per line, each with a "kind":
 Usage:
   recap_scan.py list [--since today|yesterday|24h|3d|2026-12-01]
                      [--scope bucket|repo|all] [--path DIR] [--limit N]
-  recap_scan.py show <current | session-id prefix | words from the title>
+  recap_scan.py show <current | session-id prefix | words you remember about it>
                      [--since 14d] [--scope ...] [--max-chars 20000]
+                     [--also "other wording" ...] [--exact]
+
+Finding the session for show: "current", an id prefix, or words that all appear
+in exactly one session's title, first prompt or branches pick it directly.
+Otherwise the words (and every --also wording) are ranked with BM25 over each
+session's title, branches, folder, prompts and summary; the top hit is shown
+only when it clearly leads, else the ranked candidates are listed with scores.
+--exact (or RECAP_SEARCH=exact) keeps only the exact rule.
 
 Scope (default: bucket): "repo" keeps sessions whose cwd is inside the current
 repo (its worktrees included); "bucket" widens that to the folder holding the
@@ -42,6 +50,8 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+
+import bm25  # a copy of scripts/lib/bm25.py, kept identical by scripts/check-shared-files.sh
 
 NOW = datetime.now(timezone.utc)
 
@@ -470,6 +480,7 @@ def cmd_list(args) -> int:
 
 
 def matches(s: dict, query: str, current: str | None) -> bool:
+    """The exact rule: current, an id prefix, or every query word in the title, first prompt or branches."""
     q = query.strip().lower()
     if q == "current":
         return bool(current) and s["id"] == current
@@ -477,6 +488,65 @@ def matches(s: dict, query: str, current: str | None) -> bool:
         return True
     hay = " ".join(x for x in (s.get("title"), s.get("first_prompt"), " ".join(s["branches"])) if x).lower()
     return all(w in hay for w in q.split())
+
+
+# Field weights for the ranked search: a word in the title says more than one deep in a prompt.
+WEIGHTS = {"title": 3.0, "branches": 2.0, "project": 1.5, "first": 1.5, "summary": 1.0, "prompts": 1.0}
+# The top hit is shown on its own only when it scores this many times the second one.
+LEAD = 1.5
+
+
+def search_fields(s: dict) -> dict[str, str]:
+    """The text of one session that the ranked search reads, by field."""
+    parts = [p for p in (s.get("cwd") or "").split("/") if p]
+    summary = " ".join(x for x in ((s.get("away_summary") or {}).get("text"), (s.get("marker") or {}).get("text")) if x)
+    return dict(
+        title=s.get("title") or "",
+        branches=" ".join(s.get("branches") or []),
+        project=" ".join(parts[-2:]),
+        first=s.get("first_prompt") or "",
+        summary=summary,
+        prompts=clip(" ".join(t["prompt"] for t in s.get("turns") or []), 4000),
+    )
+
+
+def pick(found: list[dict], query: str, current: str | None, variants: list[str], exact: bool = False) -> dict:
+    """Find the session a query names.
+
+    Returns {method, shown, ranked, top, second}: shown is the one session to recap, or None
+    when the caller should list ranked (best first, as (session, score or None) pairs).
+    current and an id prefix pick directly. The session running the search (current) is left out
+    of everything else, since its own prompt holds the query. A query whose words all appear in
+    exactly one other session keeps the exact rule. Otherwise BM25 ranks the other sessions (the
+    query and its variants pooled) and the top hit is shown only when it is the only hit or scores
+    at least LEAD times the second. When BM25 finds no whole word but the all-words rule matched
+    several sessions, those are listed unranked.
+    """
+    q = query.strip().lower()
+
+    def listed(method, hits):
+        return dict(method=method, shown=hits[0] if len(hits) == 1 else None, ranked=[(s, None) for s in hits])
+
+    if q == "current":
+        return listed("current", [s for s in found if current and s["id"] == current])
+    if re.fullmatch(r"[0-9a-f-]{4,36}", q):
+        ids = [s for s in found if s["id"].startswith(q)]
+        if ids:
+            return listed("id", ids)
+    # The session running /recap holds the query in its own prompt: it is never the answer.
+    pool = [s for s in found if not (current and s["id"] == current)]
+    strict = [s for s in pool if matches(s, query, current)]
+    if exact or len(strict) == 1:
+        return listed("all-words", strict)
+    idx = bm25.Index([search_fields(s) for s in pool], WEIGHTS)
+    ranked = [(pool[i], round(score, 2)) for i, score in idx.search([query, *variants])]
+    if not ranked and strict:
+        # Words inside other words ("auth" in "authentication") match the all-words rule but no whole word.
+        return listed("all-words", strict)
+    top = ranked[0][1] if ranked else 0.0
+    second = ranked[1][1] if len(ranked) > 1 else 0.0
+    clear = bool(ranked) and (len(ranked) == 1 or top >= LEAD * second)
+    return dict(method="bm25", shown=ranked[0][0] if clear else None, ranked=ranked, top=top, second=second)
 
 
 def cmd_show(args) -> int:
@@ -493,12 +563,25 @@ def cmd_show(args) -> int:
             )
         )
         return 0
-    hits = [s for s in found if matches(s, args.query, current)]
-    if len(hits) != 1:
-        for s in hits[:10]:
+    res = pick(found, args.query, current, args.also, exact=args.exact)
+    ranked = res["ranked"]
+    emit(
+        dict(
+            kind="status",
+            check="search",
+            ok=bool(ranked),
+            method=res["method"],
+            hits=len(ranked),
+            **({k: res[k] for k in ("top", "second")} if res["method"] == "bm25" else {}),
+        )
+    )
+    if res["shown"] is None:
+        for rank, (s, score) in enumerate(ranked[:10], 1):
             emit(
                 dict(
                     kind="candidate",
+                    rank=rank,
+                    score=score,
                     id=s["id"],
                     title=s["title"],
                     cwd=s["cwd"],
@@ -507,9 +590,9 @@ def cmd_show(args) -> int:
                     first_prompt=clip(s["first_prompt"] or "", 120),
                 )
             )
-        emit(dict(kind="summary", matches=len(hits), shown=0))
+        emit(dict(kind="summary", matches=len(ranked), shown=0))
         return 0
-    s = hits[0]
+    s = res["shown"]
     turns = s.pop("turns")
     emit(dict(kind="session", **s))
     rows = []
@@ -561,6 +644,15 @@ def main(argv=None) -> int:
     sp.add_argument("query")
     sp.add_argument("--since", default="14d")
     sp.add_argument("--max-chars", type=int, default=20000)
+    sp.add_argument(
+        "--also", action="append", default=[], metavar="WORDS", help="another wording of the query (repeatable)"
+    )
+    sp.add_argument(
+        "--exact",
+        action="store_true",
+        default=os.environ.get("RECAP_SEARCH") == "exact",
+        help="only the exact rule: every query word must appear (also RECAP_SEARCH=exact)",
+    )
     args = ap.parse_args(argv)
     try:
         parse_since(args.since)

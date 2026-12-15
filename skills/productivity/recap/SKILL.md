@@ -5,8 +5,10 @@ description: >-
   stopped: the goal, what got done (commits, PRs, pushes), what is still open
   (deferred "later" items, an unanswered question, a needs-input marker), the
   next step, and the exact command to resume it. Works on the current session
-  or any past one, found by id, title words or "yesterday", from the local
-  transcripts; it also tells you whether that session is still running.
+  or any past one, found by id, "yesterday", or a few remembered words (ranked
+  search over titles, branches, prompts and summaries, so the words need not
+  match the title exactly), from the local transcripts; it also tells you
+  whether that session is still running.
   Read-only: it changes nothing. Use when the user says "/recap", "recap",
   "recap this session", "what was this session about", "what was I doing",
   "where did I leave off", "catch me up", "summarize this session",
@@ -14,7 +16,7 @@ description: >-
   "which session was doing X", or "I want to resume yesterday's work". For the
   end-of-day sweep across all of today's sessions, PRs and branches, use
   `wrap`.
-argument-hint: "[current | <session id> | <title words> | yesterday | today]"
+argument-hint: "[current | <session id> | <words about it> | yesterday | today]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/recap_scan.py *)
 ---
 
@@ -53,7 +55,7 @@ not summarize one away.
 |---|---|
 | `/recap` or "recap this session", and this conversation has real work in it | Recap **this** session from your own context. Run `show current` too when the context was compacted, so the early turns are not lost. |
 | `/recap` as the first message of a fresh session, or "today" / "yesterday" | Run `list` (step 2) and ask which session to recap. If exactly one session other than this one matches, recap that one. |
-| An id, an id prefix, or words from the title ("login redirect") | Run `show <query>` (step 3). |
+| An id, an id prefix, or words about the session ("login redirect", "that ABC-123 one") | Run `show <query>` (step 3). |
 
 ## 2. List sessions
 
@@ -96,11 +98,37 @@ deferrals is **pending**: say so in its line.
 python3 ${CLAUDE_SKILL_DIR}/scripts/recap_scan.py show <query>
 ```
 
-`<query>` is `current`, an id or id prefix, or words that all appear in the
-title, first prompt or branch name. `--since` defaults to `14d` here; widen it
-for older sessions. Several matches print `candidate` records instead: show
-them and ask which one. None: say so, and offer `--since 30d` or
-`--scope all`.
+`<query>` is `current`, an id or id prefix, or words the user remembers about
+the session. `--since` defaults to `14d` here; widen it for older sessions.
+
+How the session is found:
+
+- `current`, an id prefix, or words that all appear in exactly one session's
+  title, first prompt or branch pick that session directly.
+- Otherwise the words are ranked (BM25) over every session's title, branches,
+  folder, typed prompts and Claude Code's own summary. The top hit is shown on
+  its own only when it is the only hit or scores at least 1.5 times the second.
+- The `status` record with `check: "search"` says which rule ran (`method`:
+  `current`, `id`, `all-words` or `bm25`), how many sessions scored (`hits`), and
+  for `bm25` the `top` and `second` scores.
+
+When the user's words are vague or use other words than the session would
+("the flaky login thing"), add one or two other wordings with `--also`. Their
+words are pooled with the query:
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/scripts/recap_scan.py show "flaky login" --also "login retry test" --also "auth e2e"
+```
+
+No clear lead prints ranked `candidate` records instead (`rank`, `score`, best
+first). Show the top 3 with their title, folder and end time, say that none
+was a clear match, and ask which one. Never recap a candidate the user did not
+pick. No hit at all (`hits: 0`): say so, and offer `--since 30d`,
+`--scope all` or other words.
+
+`--exact` (or `RECAP_SEARCH=exact` in the environment) switches the ranking off
+and keeps only the rule that every query word must appear. Use it when the user
+asks for an exact match or when the ranked search misbehaves.
 
 A match prints the `session` record, then `turn` records (each prompt, the
 tools run for it, outward actions, commits, and the last reply before the next
