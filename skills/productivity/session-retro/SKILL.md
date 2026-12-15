@@ -37,7 +37,7 @@ other word is a regex on the project folder name.
 ```bash
 RETRO_DIR="${SESSION_RETRO_DIR:-$HOME/.claude/retros}"
 WORK="$(mktemp -d)"
-python3 -I "${CLAUDE_SKILL_DIR}/scripts/extract.py" --days <N> --out-dir "$WORK" --retro-dir "$RETRO_DIR" \
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/extract.py" --days <N> --out-dir "$WORK" --retro-dir "$RETRO_DIR" --cluster \
   --tz "$(readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##' || echo UTC)" \
   [--project '<regex>']
 ```
@@ -71,6 +71,12 @@ The script is read-only and uses only the standard library. It writes:
   Claude made before it showed a plan or asked. The corpus also holds
   AskUserQuestion answers, denials, interrupts, compactions, PR links and
   skills used.
+- `clusters.json` (from `--cluster`): groups of similar messages the user
+  typed in 2 or more sessions, most sessions first. Each group has
+  `messages`, `sessions`, its top `words` and up to 5 `examples` (session
+  title, `ts`, text). Messages with fewer than 3 distinct words are left out.
+  The grouping is by shared words (TF-IDF cosine), so a group can mix two
+  asks that share vocabulary: check the examples before you count it.
 
 Skip the current session's own retro turns when you judge behaviour.
 
@@ -83,6 +89,12 @@ the "Since last retro" section.
 ## 3. Read the corpus
 
 Read `${CLAUDE_SKILL_DIR}/references/rubric.md` first.
+
+Then read `clusters.json`. A group that spans many sessions is something the
+user asks again and again: a ritual to codify (a skill, a hook, a default), a
+correction Claude keeps needing (a rule or memory note), or a missing guard.
+Use the top groups as leads for the rubric's codify dimension and for
+proposed actions, and confirm each one in the corpus before you cite it.
 
 - **Up to about 300 messages:** read the corpus yourself. Print it compactly
   with `jq`: session title, then each message with `ts`, `reply_s`,

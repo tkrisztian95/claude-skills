@@ -12,6 +12,10 @@ Reads ~/.claude/projects/<project>/<session>.jsonl and writes, into --out-dir:
                  the base branch into a feature branch are listed too.
   stats.json     window-wide numbers the rubric scores against, including the
                  pr-quiz log (quiz.jsonl in the retro dir) when it exists.
+  clusters.json  with --cluster: groups of similar messages the user typed in
+                 2 or more sessions (repeated asks, rituals, recurring
+                 corrections), most sessions first, with their top words and
+                 a few examples.
 
 Only the user's own messages are kept in full. Claude's replies are reduced to
 word counts and tool names, so the corpus stays small enough to read.
@@ -20,6 +24,7 @@ Usage:
   extract.py [--days 10] [--since 2026-11-01] [--out-dir DIR]
              [--projects-root ~/.claude/projects] [--exclude REGEX]
              [--project REGEX] [--tz Europe/Berlin] [--retro-dir DIR]
+             [--cluster] [--cluster-threshold 0.5]
 
 Standard library only. Read-only on the transcripts.
 """
@@ -40,6 +45,10 @@ try:
     from zoneinfo import ZoneInfo
 except ImportError:  # Python < 3.9
     ZoneInfo = None
+
+# python3 -I leaves this script's folder off sys.path; bm25.py sits next to it.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bm25  # noqa: E402  a copy of scripts/lib/bm25.py, kept identical by scripts/check-shared-files.sh
 
 PASTE = re.compile(r"<pasted_content[^>]*>(.*?)</pasted_content[^>]*>", re.DOTALL)
 TAG_NOISE = re.compile(r"<(system-reminder|local-command-stdout|command-message|command-args)>.*?</\1>", re.DOTALL)
@@ -691,6 +700,38 @@ def build_stats(sessions, cutoff, args, quiz_log=None):
     )
 
 
+def build_clusters(sessions, threshold=0.5, max_groups=40, examples=5):
+    """Groups of similar typed messages that span 2 or more sessions, most sessions first.
+
+    Messages with fewer than 3 distinct words ("yes", "ok, push") are left out: they say
+    little on their own and stats.json already counts the short ones.
+    """
+    msgs = [(s, m) for s in sessions for m in s["human"] if len(set(bm25.tokenize(m["text"]))) >= 3]
+    texts = [m["text"] for _, m in msgs]
+    vectors = bm25.tfidf(texts)
+    groups = []
+    for idx in bm25.cluster(texts, threshold=threshold):
+        sids = {msgs[i][0]["session"] for i in idx}
+        if len(sids) < 2:
+            continue
+        weight = Counter()
+        for i in idx:
+            weight.update(vectors[i])
+        groups.append(
+            dict(
+                messages=len(idx),
+                sessions=len(sids),
+                words=[t for t, _ in weight.most_common(5)],
+                examples=[
+                    dict(title=msgs[i][0].get("title"), ts=msgs[i][1]["ts"], text=clip(msgs[i][1]["text"], 160))
+                    for i in idx[:examples]
+                ],
+            )
+        )
+    groups.sort(key=lambda g: (-g["sessions"], -g["messages"]))
+    return dict(threshold=threshold, messages=len(msgs), groups=groups[:max_groups], groups_total=len(groups))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--days", type=int, default=10)
@@ -708,6 +749,12 @@ def main():
         "--retro-dir",
         default=os.environ.get("SESSION_RETRO_DIR") or "~/.claude/retros",
         help="where quiz.jsonl (the pr-quiz log) lives",
+    )
+    ap.add_argument(
+        "--cluster", action="store_true", help="also write clusters.json (similar messages across sessions)"
+    )
+    ap.add_argument(
+        "--cluster-threshold", type=float, default=0.5, help="cosine similarity a message needs to join a group"
     )
     args = ap.parse_args()
 
@@ -748,9 +795,15 @@ def main():
     stats = build_stats(sessions, cutoff, args, read_quiz_log(args.retro_dir))
     with open(os.path.join(args.out_dir, "stats.json"), "w") as fh:
         json.dump(stats, fh, indent=1)
+    written = "corpus.jsonl, stats.json"
+    if args.cluster:
+        clusters = build_clusters(sessions, threshold=args.cluster_threshold)
+        with open(os.path.join(args.out_dir, "clusters.json"), "w") as fh:
+            json.dump(clusters, fh, indent=1)
+        written += f", clusters.json ({clusters['groups_total']} groups across sessions)"
     print(
         f"{stats['sessions']} sessions, {stats['messages']} messages since {cutoff:%Y-%m-%d} "
-        f"-> {args.out_dir}/corpus.jsonl, stats.json"
+        f"-> {args.out_dir}/{written}"
     )
 
 
