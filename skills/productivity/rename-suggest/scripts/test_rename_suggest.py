@@ -734,6 +734,23 @@ class BucketTest(Base):
         self.assertIn("`/rename [work] shop-api - ABC-130 <task> (<phase>, no PR)`", hint)
         self.assertIn("`/rename [work] shop-api - <task> (planning, no PR)`", self.hook(tool("EnterPlanMode")))
 
+    def test_short_style_uses_one_char_or_the_shortest_unique_prefix(self):
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "short"
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}, {"name": "personal", "paths": ["/nowhere"]}])
+        out = self.suggest("--task", "cart", "--phase", "planning", "--status", "no PR")
+        self.assertEqual(out["name"], "[w] shop-api - cart (planning, no PR)")
+        self.assertEqual(out["bucket"], "work")  # the JSON keeps the full name
+        self.assertIn("`/rename [w] shop-api - <task> (planning, no PR)`", self.hook(tool("EnterPlanMode")))
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}, {"name": "writing", "paths": ["/nowhere"]}])
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "[wo] shop-api - cart (no PR)")
+
+    def test_full_style_and_unknown_value(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "full"
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "[work] shop-api - cart (no PR)")
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "yes-please"
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "shop-api - cart (no PR)")
+
     def test_bad_config_is_no_tag(self):
         os.makedirs(self.focus, exist_ok=True)
         with open(os.path.join(self.focus, "config.json"), "w", encoding="utf-8") as fh:

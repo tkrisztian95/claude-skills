@@ -14,9 +14,9 @@ description: >-
   (`(investigating)`) and planning-only (`- game plan ABC-300 checkout
   redesign (plan published)`) names. Reads project, ticket key, PR status
   and your review state from git and `gh`. Suggests the `/rename` line, or
-  applies the name when asked. A bundled hook suggests it when a branch
-  starts, a PR changes state, you check out someone else's PR or submit a review, `game-plan` starts or
-  publishes its map, or the work changes phase (plan mode, `self-review`,
+  applies it when asked. A bundled hook suggests it when a branch starts, a
+  PR changes state, you check out or review someone else's PR, `game-plan`
+  starts or publishes its map, or the work changes phase (plan mode, `self-review`,
   `address-review`, `ci-triage`, brainstorming or debugging skills). Use
   when the user says "/rename-suggest", "name this session", "rename this
   session", "suggest a session name", "update the session name", "rename it
@@ -51,7 +51,7 @@ does:
 
 | Part | Where it comes from |
 |---|---|
-| bucket | Optional, off by default. `[work]`, `[personal]` ...: the bucket whose folder holds the repo, so work and personal sessions are told apart at a glance. Turn it on with `TKRISZTIAN95_RENAME_BUCKET=1` in `env` of `~/.claude/settings.json`. Read from the `buckets` path rules in `~/.claude/focus/config.json` (the `focus` skill's file; `$CLAUDE_FOCUS_DIR` moves it), for example `[{"name": "work", "paths": ["~/code/work"]}, {"name": "personal", "paths": ["~/code/personal"]}]`. The longest matching path wins; the main checkout decides, also from a worktree. No file or no match: no tag. `--bucket <name>` overrides it, `--bucket none` hides it. |
+| bucket | Optional, off by default. `[work]`, `[personal]` ...: the bucket whose folder holds the repo, so work and personal sessions are told apart at a glance. Turn it on in `env` of `~/.claude/settings.json`: `TKRISZTIAN95_RENAME_BUCKET=1` (or `full`) shows the name, `[personal]`; `short` shows the shortest prefix no other bucket shares, `[p]` (`[wo]` when `work` sits next to `writing`). Read from the `buckets` path rules in `~/.claude/focus/config.json` (the `focus` skill's file; `$CLAUDE_FOCUS_DIR` moves it), for example `[{"name": "work", "paths": ["~/code/work"]}, {"name": "personal", "paths": ["~/code/personal"]}]`. The longest matching path wins; the main checkout decides, also from a worktree. No file or no match: no tag. `--bucket <name>` overrides it, `--bucket none` hides it. |
 | Project | The repo's folder name (the main checkout, also from a worktree). |
 | TICKET | The ticket key in the branch name or the PR title (`ABC-123`, or `#42` for a GitHub issue). For a review, the reviewed PR's branch and title. Left out when there is none. |
 | task | 2-6 words on what the session does. You write them. For a review, the PR title when you give none. |
@@ -66,6 +66,7 @@ Examples:
 shop-api - ABC-690 agent access gate (planning, no PR)
 [work] shop-api - ABC-690 agent access gate (planning, no PR)
 [personal] dotfiles - zsh startup cleanup (implementing, no PR)
+[p] dotfiles - zsh startup cleanup (implementing, no PR)
 shop-api - ABC-130 rate limit webhooks (implementing, no PR)
 shop-api - ABC-123 fix login redirect (self-review, draft PR #42)
 shop-api - ABC-123 fix login redirect (fixing review, PR #42 in review)

@@ -25,7 +25,9 @@ can copy. One format per kind of session:
   [bucket]  work, personal, ...: the bucket whose folder holds the repo, from the
             `buckets` rules in ~/.claude/focus/config.json (the `focus` skill's
             file, or $CLAUDE_FOCUS_DIR). Optional: shown only with
-            TKRISZTIAN95_RENAME_BUCKET=1 (or --bucket), and when a rule matches
+            TKRISZTIAN95_RENAME_BUCKET=1 or full ([personal]) or short ([p], the
+            shortest prefix no other bucket shares), or --bucket, and when a
+            rule matches
   Project   the repo name (the main checkout's folder, also from a worktree)
   TICKET    the ticket key from the branch name or PR title (ABC-123, or #42
             for a GitHub issue); left out when there is none
@@ -103,7 +105,10 @@ import sys
 
 ENV_VAR = "TKRISZTIAN95_RENAME_SUGGEST"
 GH_TIMEOUT = 20  # seconds per `gh` call; the hook lowers it, as hooks.json stops it after 10
-BUCKET_ENV_VAR = "TKRISZTIAN95_RENAME_BUCKET"  # "1" turns the [work] / [personal] tag on; off by default
+# The [work] / [personal] tag is off by default. "1" or "full" shows the bucket name, "short" its shortest
+# unique prefix: [w] / [p].
+BUCKET_ENV_VAR = "TKRISZTIAN95_RENAME_BUCKET"
+BUCKET_STYLES = {"1": "full", "full": "full", "short": "short"}
 
 KEY_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9})-([1-9][0-9]{0,6})(?![0-9])")
 # Ticket-shaped words that are standards, hashes or CVEs, not tickets.
@@ -608,9 +613,9 @@ def bucket_name(cwd):
     """The bucket (work, personal, ...) whose folder holds the repo, or None. The longest matching path wins.
 
     The main checkout's folder decides, so a worktree kept elsewhere still shows its repo's bucket.
-    Opt-in: None unless TKRISZTIAN95_RENAME_BUCKET=1.
+    Opt-in: None unless TKRISZTIAN95_RENAME_BUCKET is 1, full or short.
     """
-    if os.environ.get(BUCKET_ENV_VAR) != "1":
+    if not bucket_style():
         return None
     best, best_len = None, -1
     for where in (main_checkout(cwd), cwd):
@@ -627,11 +632,32 @@ def bucket_name(cwd):
     return None
 
 
-def label(cwd, bucket=None):
-    """`[bucket] project`, or the bare project name when the repo is in no bucket. bucket "none" hides it."""
-    bucket = bucket_name(cwd) if bucket is None else bucket
+def bucket_style():
+    """full, short, or None (tag off) from TKRISZTIAN95_RENAME_BUCKET."""
+    return BUCKET_STYLES.get((os.environ.get(BUCKET_ENV_VAR) or "").strip().lower())
+
+
+def short_bucket(name):
+    """The shortest prefix no other bucket starts with: work -> w, personal -> p; work next to writing -> wo."""
+    others = [n.lower() for n, _ in bucket_rules() if n.lower() != name.lower()]
+    for i in range(1, len(name) + 1):
+        if not any(o.startswith(name[:i].lower()) for o in others):
+            return name[:i]
+    return name
+
+
+def bucket_tag(name):
+    """The tag shown for a bucket, in the style TKRISZTIAN95_RENAME_BUCKET asks for."""
+    if not name:
+        return None
+    return short_bucket(name) if bucket_style() == "short" else name
+
+
+def label(cwd, tag=None):
+    """`[tag] project`, or the bare project name when there is no tag. tag None: the repo's bucket; "none" hides it."""
+    tag = bucket_tag(bucket_name(cwd)) if tag is None else tag
     project = project_name(cwd)
-    return f"[{bucket}] {project}" if bucket and bucket.lower() != "none" else project
+    return f"[{tag}] {project}" if tag and tag.lower() != "none" else project
 
 
 def current_name(transcript_path):
@@ -1015,8 +1041,14 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None,
     # Task words that only repeated the kind, key or PR number fall back to the PR title.
     task = clean_task(task, key, kind) or clean_task((pr or {}).get("title", ""), key, kind)
     project = project_name(cwd)
-    bucket = bucket_name(cwd) if bucket is None else (None if bucket.lower() == "none" else bucket)
-    shown_project = label(cwd, bucket or "none")
+    if bucket is None:  # from the folder rules, in the style the env var asks for
+        bucket = bucket_name(cwd)
+        tag = bucket_tag(bucket)
+    elif bucket.lower() == "none":
+        bucket = tag = None
+    else:  # --bucket: shown as given
+        tag = bucket
+    shown_project = label(cwd, tag or "none")
     lead = {"review": "review", "plan": PLAN_WORDS}.get(kind, "")
     middle = " ".join(x for x in (lead, key, task) if x)
     phase = phase if kind == "work" else ""
@@ -1097,9 +1129,9 @@ def main(argv=None):
         p.add_argument(
             "--bucket",
             default=None,
-            help="tag shown before the project, [work] or [personal]. Default: none, or with "
-            "TKRISZTIAN95_RENAME_BUCKET=1 the bucket whose folder holds the repo, from "
-            "~/.claude/focus/config.json (the focus skill's buckets). none hides it",
+            help="tag shown before the project, as given: [work], [p]. Default: none, or with "
+            "TKRISZTIAN95_RENAME_BUCKET=1 (full name) or =short ([w] / [p]) the bucket whose folder holds "
+            "the repo, from ~/.claude/focus/config.json (the focus skill's buckets). none hides it",
         )
         p.add_argument("--pr", default=None, type=int, help="the PR the session is about, when it is not the branch's")
         p.add_argument("--cwd", default=None)
