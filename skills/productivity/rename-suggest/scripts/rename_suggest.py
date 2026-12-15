@@ -24,7 +24,8 @@ can copy. One format per kind of session:
 
   [bucket]  work, personal, ...: the bucket whose folder holds the repo, from the
             `buckets` rules in ~/.claude/focus/config.json (the `focus` skill's
-            file, or $CLAUDE_FOCUS_DIR). Left out when no rule matches
+            file, or $CLAUDE_FOCUS_DIR). Optional: shown only with
+            TKRISZTIAN95_RENAME_BUCKET=1 (or --bucket), and when a rule matches
   Project   the repo name (the main checkout's folder, also from a worktree)
   TICKET    the ticket key from the branch name or PR title (ABC-123, or #42
             for a GitHub issue); left out when there is none
@@ -102,6 +103,7 @@ import sys
 
 ENV_VAR = "TKRISZTIAN95_RENAME_SUGGEST"
 GH_TIMEOUT = 20  # seconds per `gh` call; the hook lowers it, as hooks.json stops it after 10
+BUCKET_ENV_VAR = "TKRISZTIAN95_RENAME_BUCKET"  # "1" turns the [work] / [personal] tag on; off by default
 
 KEY_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9})-([1-9][0-9]{0,6})(?![0-9])")
 # Ticket-shaped words that are standards, hashes or CVEs, not tickets.
@@ -606,7 +608,10 @@ def bucket_name(cwd):
     """The bucket (work, personal, ...) whose folder holds the repo, or None. The longest matching path wins.
 
     The main checkout's folder decides, so a worktree kept elsewhere still shows its repo's bucket.
+    Opt-in: None unless TKRISZTIAN95_RENAME_BUCKET=1.
     """
+    if os.environ.get(BUCKET_ENV_VAR) != "1":
+        return None
     best, best_len = None, -1
     for where in (main_checkout(cwd), cwd):
         if not where:
@@ -1092,8 +1097,9 @@ def main(argv=None):
         p.add_argument(
             "--bucket",
             default=None,
-            help="tag shown before the project, [work] or [personal]. Default: the bucket whose folder holds the "
-            "repo, from ~/.claude/focus/config.json (the focus skill's buckets). none hides it",
+            help="tag shown before the project, [work] or [personal]. Default: none, or with "
+            "TKRISZTIAN95_RENAME_BUCKET=1 the bucket whose folder holds the repo, from "
+            "~/.claude/focus/config.json (the focus skill's buckets). none hides it",
         )
         p.add_argument("--pr", default=None, type=int, help="the PR the session is about, when it is not the branch's")
         p.add_argument("--cwd", default=None)

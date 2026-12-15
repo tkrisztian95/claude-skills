@@ -70,6 +70,7 @@ class Base(unittest.TestCase):
             os.environ, CLAUDE_PROJECTS_DIR=self.projects, CLAUDE_CODE_SESSION_ID=SID, CLAUDE_FOCUS_DIR=self.focus
         )
         self.env.pop("TKRISZTIAN95_RENAME_SUGGEST", None)
+        self.env.pop("TKRISZTIAN95_RENAME_BUCKET", None)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -661,7 +662,21 @@ class PhaseHookTest(Base):
 
 
 class BucketTest(Base):
-    """The focus skill's bucket rules tag the name: `[work] shop-api - ...`."""
+    """With TKRISZTIAN95_RENAME_BUCKET=1, the focus skill's bucket rules tag the name: `[work] shop-api - ...`."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "1"
+
+    def test_off_by_default(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        del self.env["TKRISZTIAN95_RENAME_BUCKET"]
+        out = self.suggest("--task", "cart", "--status", "no PR")
+        self.assertEqual(out["name"], "shop-api - cart (no PR)")
+        self.assertIsNone(out["bucket"])
+        self.assertIn("`/rename shop-api - <task> (planning, no PR)`", self.hook(tool("EnterPlanMode")))
+        out = self.suggest("--task", "cart", "--status", "no PR", "--bucket", "work")
+        self.assertEqual(out["name"], "[work] shop-api - cart (no PR)")  # the flag still sets it
 
     def set_buckets(self, buckets):
         os.makedirs(self.focus, exist_ok=True)

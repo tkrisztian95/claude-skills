@@ -5,7 +5,7 @@ description: >-
   type, `/rename-suggest` builds it in a fixed format per kind of session,
   so parallel sessions stay apart in `claude --resume` and `/recap`. Your
   own work: `[bucket] <Project> - <TICKET> <task> (<phase>, <status>)`. The
-  bucket tag (`[work]`, `[personal]`) comes from your bucket folders; the
+  optional bucket tag (`[work]`, `[personal]`) comes from your folders; the
   phase says what the session does now (planning, implementing, testing,
   debugging, self-review, fixing review, fixing CI, rebasing). E.g.
   `[work] shop-api - ABC-690 agent access gate (planning, no PR)` or
@@ -51,7 +51,7 @@ does:
 
 | Part | Where it comes from |
 |---|---|
-| bucket | `[work]`, `[personal]` ...: the bucket whose folder holds the repo, so work and personal sessions are told apart at a glance. Read from the `buckets` path rules in `~/.claude/focus/config.json` (the `focus` skill's file; `$CLAUDE_FOCUS_DIR` moves it), for example `[{"name": "work", "paths": ["~/code/work"]}, {"name": "personal", "paths": ["~/code/personal"]}]`. The longest matching path wins; the main checkout decides, also from a worktree. No file or no match: no tag. `--bucket <name>` overrides it, `--bucket none` hides it. |
+| bucket | Optional, off by default. `[work]`, `[personal]` ...: the bucket whose folder holds the repo, so work and personal sessions are told apart at a glance. Turn it on with `TKRISZTIAN95_RENAME_BUCKET=1` in `env` of `~/.claude/settings.json`. Read from the `buckets` path rules in `~/.claude/focus/config.json` (the `focus` skill's file; `$CLAUDE_FOCUS_DIR` moves it), for example `[{"name": "work", "paths": ["~/code/work"]}, {"name": "personal", "paths": ["~/code/personal"]}]`. The longest matching path wins; the main checkout decides, also from a worktree. No file or no match: no tag. `--bucket <name>` overrides it, `--bucket none` hides it. |
 | Project | The repo's folder name (the main checkout, also from a worktree). |
 | TICKET | The ticket key in the branch name or the PR title (`ABC-123`, or `#42` for a GitHub issue). For a review, the reviewed PR's branch and title. Left out when there is none. |
 | task | 2-6 words on what the session does. You write them. For a review, the PR title when you give none. |
