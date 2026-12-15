@@ -27,9 +27,11 @@ class Overlap(unittest.TestCase):
         with open(os.path.join(d, "SKILL.md"), "w") as f:
             f.write(f"---\nname: {name}\n{desc}allowed-tools: Bash\n---\n\n# {name}\n")
 
-    def run_main(self, *argv, env=None):
+    def run_main(self, *argv, ci=False):
+        # Set GITHUB_ACTIONS either way: CI itself sets it to "true" for every step.
         buf = io.StringIO()
-        with mock.patch.dict(os.environ, env or {}, clear=False), contextlib.redirect_stdout(buf):
+        env = {"GITHUB_ACTIONS": "true" if ci else "false"}
+        with mock.patch.dict(os.environ, env, clear=False), contextlib.redirect_stdout(buf):
             code = trigger_overlap.main(["--root", self.root, *argv])
         return code, buf.getvalue()
 
@@ -65,7 +67,7 @@ class Overlap(unittest.TestCase):
         code, out = self.run_main()
         self.assertEqual(code, 0)
         self.assertIn('warn billing: trigger "export refund report" ranks refunds first', out)
-        code, out = self.run_main("--strict", env={"GITHUB_ACTIONS": "true"})
+        code, out = self.run_main("--strict", ci=True)
         self.assertEqual(code, 1)
         self.assertIn("::warning file=skills/productivity/billing/SKILL.md::billing:", out)
 
