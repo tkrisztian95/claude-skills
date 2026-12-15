@@ -138,8 +138,14 @@ def cluster(texts: list[str], threshold: float = 0.5, min_size: int = 2) -> list
         if not vec:
             continue
         best, best_sim = -1, threshold
-        for g in sorted({g for t in vec for g in by_term.get(t, ())}):
-            sim = cosine(vec, sums[g]) / math.sqrt(squares[g])
+        # Dot products with every group that shares a word, accumulated word by word: a word in
+        # most texts ("error") costs one multiply per group, not a full vector walk per group.
+        dots: dict[int, float] = {}
+        for t, w in vec.items():
+            for g in by_term.get(t, ()):
+                dots[g] = dots.get(g, 0.0) + w * sums[g][t]
+        for g in sorted(dots):
+            sim = dots[g] / math.sqrt(squares[g])
             if sim >= best_sim:
                 best, best_sim = g, sim
         if best < 0:

@@ -149,23 +149,30 @@ names exactly as the template writes them — the gate parses them.
 ## 3. Probe each claim
 
 **Look up past cases first.** Every PR addressed before left a ledger, so a
-similar claim may already have been settled. Search all of them:
+similar claim may already have been settled. Search the ledgers of this
+repo's owner:
 
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/scripts/ledger_search.py" search "<the claim in a few words>" \
-  --path <file> --skip-pr <owner>/<repo>#<N>
+  --path <file> --owner <owner> --skip-pr <owner>/<repo>#<N>
 ```
 
-`--skip-pr` leaves this PR's own records out; `--also "<other wording>"` adds a
-wording, `--reviewer <name>` keeps one reviewer's records. It prints a
-`status` record, up to 5 `hit` records (PR, thread, reviewer, location,
-verdict, claim, both probes, fix or follow-up) and a `summary` of their
-verdicts. Use a hit as a lead: the probe that settled it last time, a guard
-someone already found, a reviewer who was often wrong about this kind of
-thing. Mention a useful one in the record ("similar to acme/shop#12
-PRRT_aaa111"). **Never copy a past probe, result or verdict into this record**:
-the gate checks fields, not where they came from, and only what you observed
-on this PR counts. No hits, or `records: 0`, is normal for a new ledger.
+`--owner` keeps the PRs of this repo's owner (org or user), so another org's
+names and claims never come up; `--skip-pr` leaves this PR's own records out;
+`--also "<other wording>"` adds a wording, `--reviewer <name>` keeps one
+reviewer's records. Only settled records are searched (a real claim and a
+verdict); the `status` record counts the others as `unsettled`. It prints that
+`status`, up to 5 `hit` records (PR, thread, reviewer, location, verdict,
+claim, both probes, fix or follow-up) and a `summary` of their verdicts.
+
+Use a hit as a lead: the probe that settled it last time, a guard someone
+already found, a reviewer who was often wrong about this kind of thing. Note a
+useful one in the record by its PR only ("similar case: acme/shop#12"), never
+by its thread id, and keep past PR names and thread ids out of replies: a
+reply that names another thread makes the gate check that thread's record
+too. **Never copy a past probe, result or verdict into this record**: only
+what you observed on this PR counts. No hits, or `records: 0`, is normal for a
+new ledger.
 
 Fill the record as you go. Each field is something you **observed**.
 

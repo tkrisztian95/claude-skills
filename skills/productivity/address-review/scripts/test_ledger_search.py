@@ -71,8 +71,8 @@ class Search(unittest.TestCase):
         return code, recs
 
     def test_reads_records_skips_template_and_maps_pr(self):
-        records, files = ledger_search.read_ledger(self.root)
-        self.assertEqual(files, 2)
+        records, files, unsettled = ledger_search.read_ledger(self.root)
+        self.assertEqual((files, unsettled), (2, 0))
         self.assertEqual(
             sorted((r["pr"], r["thread"]) for r in records),
             [
@@ -107,6 +107,40 @@ class Search(unittest.TestCase):
         self.assertEqual(recs[1]["thread"], "PRRT_bbb222")
         _, recs = self.run_main("logged out user", "--also", "token undefined")
         self.assertEqual(recs[1]["thread"], "PRRT_bbb222")
+
+    def test_placeholder_and_unsettled_records_are_not_past_cases(self):
+        extra = """# other/app PR 5
+
+## PRRT_ddd444 — copilot — src/cart.ts:1
+- Claim: <the reviewer's claim, restated in your own words>
+- Verdict: real
+
+## PRRT_eee555 — copilot — src/cart.ts:2
+- Claim: empty cart total shows NaN
+- Verdict: <real | not-reproducible | reviewer-wrong | needs-discussion>
+
+## PRRT_fff666 — copilot — src/cart.ts:3
+- Claim: empty cart total NaN again
+"""
+        d = os.path.join(self.root, "other", "app")
+        os.makedirs(d)
+        with open(os.path.join(d, "pr-5.md"), "w") as fh:
+            fh.write(extra)
+        _, recs = self.run_main("cart total NaN when empty", "--limit", "10")
+        threads = {r["thread"] for r in recs if r["kind"] == "hit"}
+        self.assertEqual(threads, {"PRRT_aaa111", "PRRT_ccc333"})
+        self.assertEqual(recs[-1]["verdicts"], {"real": 2})
+        self.assertEqual(recs[0]["unsettled"], 3)
+
+    def test_owner_filter_keeps_one_owner(self):
+        d = os.path.join(self.root, "other", "app")
+        os.makedirs(d)
+        with open(os.path.join(d, "pr-5.md"), "w") as fh:
+            fh.write("## PRRT_ggg777 — x — src/cart.ts:9\n- Claim: cart total NaN when empty\n- Verdict: real\n")
+        _, recs = self.run_main("cart total NaN when empty", "--owner", "acme")
+        self.assertEqual({r["pr"].split("/")[0] for r in recs if r["kind"] == "hit"}, {"acme"})
+        _, recs = self.run_main("cart total NaN when empty")
+        self.assertIn("other/app#5", {r["pr"] for r in recs if r["kind"] == "hit"})
 
     def test_no_ledger_folder_is_a_status_not_a_crash(self):
         code, recs = self.run_main("anything", root=os.path.join(self.tmp.name, "missing"))

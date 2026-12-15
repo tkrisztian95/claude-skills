@@ -12,7 +12,7 @@ right.
 
 Usage:
   ledger_search.py search "<claim words>" [--path FILE] [--also "other wording"]
-                   [--reviewer NAME] [--skip-pr OWNER/REPO#N] [--limit 5]
+                   [--reviewer NAME] [--owner OWNER] [--skip-pr OWNER/REPO#N] [--limit 5]
 
 Prints JSON Lines: a status record (records read, hits, top score), one
 record per hit (best first) and a summary with the hits' verdicts. Past
@@ -39,6 +39,9 @@ HEADING = re.compile(r"^##\s+(.+?)\s*$", re.M)
 FIELD = re.compile(r"^\s*(?:[-*]\s+)?\**\s*([A-Za-z][A-Za-z ()/?-]*?)\s*\**\s*:\s*\**\s*(.*?)\s*$")
 PR_FILE = re.compile(r"^pr-(\d+)\.md$")
 TEMPLATE_ID = re.compile(r"^PRRT_x+$")
+# The gate's rules (review-reply-gate.py): a placeholder counts as empty, and these are the verdicts.
+PLACEHOLDER_RE = re.compile(r"^(?:todo|tbd|\?+|-+|…|\.\.\.|_+|<[^>]*>|n/?a)$", re.I)
+VERDICTS = ("real", "not-reproducible", "reviewer-wrong", "needs-discussion")
 
 
 def ledger_dir() -> str:
@@ -76,9 +79,19 @@ def pr_of(root: str, path: str) -> str:
     return rel
 
 
-def read_ledger(root: str) -> tuple[list[dict], int]:
-    """(records, files read). A record is one `## <id> — <reviewer> — <location>` section with a Claim."""
-    records, files = [], 0
+def settled(f: dict[str, str]) -> bool:
+    """A real claim with a verdict the gate accepts: only those say how a claim was settled."""
+    claim = f.get("claim", "")
+    return bool(claim) and not PLACEHOLDER_RE.match(claim) and first_token(f.get("verdict", "")) in VERDICTS
+
+
+def read_ledger(root: str) -> tuple[list[dict], int, int]:
+    """(settled records, files read, unsettled records skipped).
+
+    A record is one `## <id> — <reviewer> — <location>` section. Records still being filled in (a
+    placeholder claim, no verdict yet) are skipped and only counted.
+    """
+    records, files, unsettled = [], 0, 0
     for dirpath, _dirs, names in os.walk(root):
         for name in sorted(names):
             if not name.endswith(".md"):
@@ -96,7 +109,10 @@ def read_ledger(root: str) -> tuple[list[dict], int]:
                 parts = [p.strip() for p in re.split(r"\s+[—–-]\s+", h.group(1), maxsplit=2)]
                 thread = parts[0]
                 f = fields_of(body)
-                if TEMPLATE_ID.match(thread) or not f.get("claim"):
+                if TEMPLATE_ID.match(thread) or not (f.get("claim") or f.get("verdict")):
+                    continue
+                if not settled(f):
+                    unsettled += 1
                     continue
                 records.append(
                     dict(
@@ -107,7 +123,7 @@ def read_ledger(root: str) -> tuple[list[dict], int]:
                         fields=f,
                     )
                 )
-    return records, files
+    return records, files, unsettled
 
 
 def search(records: list[dict], query: str, also: list[str], path: str | None, limit: int) -> list[tuple[dict, float]]:
@@ -155,17 +171,20 @@ def main(argv=None) -> int:
     s.add_argument("--also", action="append", default=[], metavar="WORDS", help="another wording (repeatable)")
     s.add_argument("--path", help="the file the claim is about; its words count as well")
     s.add_argument("--reviewer", help="only records from this reviewer (case-insensitive substring)")
+    s.add_argument("--owner", help="only records from PRs of this owner (org or user), e.g. the current repo's")
     s.add_argument("--skip-pr", action="append", default=[], metavar="OWNER/REPO#N", help="leave this PR's records out")
     s.add_argument("--limit", type=int, default=5)
     a = ap.parse_args(argv)
 
     root = ledger_dir()
-    records, files = read_ledger(root) if os.path.isdir(root) else ([], 0)
+    records, files, unsettled = read_ledger(root) if os.path.isdir(root) else ([], 0, 0)
     skip = {p.lower() for p in a.skip_pr}
     pool = [
         r
         for r in records
-        if r["pr"].lower() not in skip and (not a.reviewer or a.reviewer.lower() in r["reviewer"].lower())
+        if r["pr"].lower() not in skip
+        and (not a.reviewer or a.reviewer.lower() in r["reviewer"].lower())
+        and (not a.owner or r["pr"].lower().startswith(a.owner.lower().rstrip("/") + "/"))
     ]
     hits = search(pool, a.query, a.also, a.path, a.limit)
     print(
@@ -177,6 +196,7 @@ def main(argv=None) -> int:
                 ledger=root,
                 files=files,
                 records=len(records),
+                unsettled=unsettled,
                 searched=len(pool),
                 hits=len(hits),
                 top=hits[0][1] if hits else 0.0,
