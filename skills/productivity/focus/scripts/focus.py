@@ -702,6 +702,15 @@ GENERIC_WORDS = frozenset(
 )
 
 
+def generic_stems():
+    """GENERIC_WORDS and their -s/-es/-ed/-ing forms, tokenized like the prompt (bm25 strips endings)."""
+    forms = set()
+    for w in GENERIC_WORDS:
+        base = w[:-1] if w.endswith("e") else w
+        forms |= {w, w + "s", w + "es", w + "d", base + "ed", base + "ing", w + w[-1] + "ing", w + w[-1] + "ed"}
+    return {t for f in forms for t in bm25.tokenize(f)}
+
+
 def log_line(name, text):
     """Append one line to a log under CLAUDE_FOCUS_DIR. Never raises."""
     try:
@@ -742,7 +751,7 @@ def suggest_topic(reg, data, prompt):
     second = ranked[1][1] if len(ranked) > 1 else 0.0
     if second and top < SUGGEST_LEAD * second:
         return None
-    words = set(bm25.tokenize(prompt)) - GENERIC_WORDS
+    words = set(bm25.tokenize(prompt)) - generic_stems()
     shared = sorted(words & set(bm25.tokenize(" ".join(docs[best].values()))))
     if len(shared) < SUGGEST_MIN_TERMS:
         return None

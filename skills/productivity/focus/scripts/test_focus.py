@@ -175,6 +175,25 @@ class PromptHook(FocusCase):
         self.two_topics(r)
         self.assertNotIn("matches topic", self.ctx(self.hook(r, "prompt", prompt="fix the login page")))
 
+    def test_inflected_generic_words_are_not_shared_words(self):
+        r = self.repo(self.work, "api", "main")
+        self.ok(
+            r,
+            "new",
+            "auth",
+            "--title",
+            "Login flow",
+            "--goal",
+            "login fixes, updated and running checks",
+            "--no-branch",
+        )
+        self.ok(r, "new", "billing", "--title", "Billing", "--goal", "invoice export", "--no-branch")
+        for i, prompt in enumerate(("fixes for the login page", "updated the login page", "running login again")):
+            with self.subTest(prompt=prompt):
+                c = self.ctx(self.hook(r, "prompt", sid=f"g{i}", prompt=prompt))
+                self.assertNotIn("matches topic", c)
+        self.assertIn("matches topic", self.ctx(self.hook(r, "prompt", sid="g9", prompt="login flow checks")))
+
     def test_close_scores_suggest_nothing(self):
         r = self.repo(self.work, "api", "main")
         self.ok(r, "new", "a", "--title", "Login page", "--goal", "login redirect", "--no-branch")
