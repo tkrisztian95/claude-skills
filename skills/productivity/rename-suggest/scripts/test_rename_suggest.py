@@ -21,7 +21,14 @@ SID = "0f0e0d0c-1111-2222-3333-444455556666"
 FAKE_GH = """#!/usr/bin/env python3
 import os, sys
 args = sys.argv[1:]
-if args[:2] == ["pr", "view"] and os.environ.get("FAKE_GH_PR"):
+if os.environ.get("FAKE_GH_LOG"):
+    with open(os.environ["FAKE_GH_LOG"], "a") as fh:
+        fh.write(" ".join(args) + "\\n")
+if args[:2] == ["pr", "list"]:
+    head = args[args.index("--head") + 1] if "--head" in args else None
+    ok = os.environ.get("FAKE_GH_PR_LIST") and head == os.environ.get("FAKE_GH_HEAD")
+    print(os.environ["FAKE_GH_PR_LIST"] if ok else "[]")
+elif args[:2] == ["pr", "view"] and os.environ.get("FAKE_GH_PR"):
     print(os.environ["FAKE_GH_PR"])
 elif args[:2] == ["api", "user"] and os.environ.get("FAKE_GH_LOGIN"):
     print(os.environ["FAKE_GH_LOGIN"])
@@ -219,6 +226,105 @@ class ReviewHookTest(Base):
     def test_branch_start_after_review_suggests_work_name(self):
         self.set_name("shop-api - review cart totals (approved PR #88)")
         self.assertIn("(no PR)", self.hook(bash("git switch -c abc-9-follow-up")))
+
+
+class ContinuedPrTest(Base):
+    """A new branch made from another branch's PR head (to rebase or fix that PR) is not `no PR`.
+
+    The repo gets a real bare remote with branch feat-x; a fake gh says feat-x is the head of draft PR #9.
+    """
+
+    def setUp(self):
+        super().setUp()
+        bare = os.path.join(self.tmp.name, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
+        self.git("remote", "add", "origin", bare)
+        self.git("branch", "feat-x")
+        self.git("push", "-q", "origin", "main", "feat-x")
+        self.git("fetch", "-q", "origin")
+        self.git("branch", "-D", "feat-x")
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.log = os.path.join(self.tmp.name, "gh.log")
+        pr = {
+            "number": 9,
+            "state": "OPEN",
+            "isDraft": True,
+            "title": "ABC-44 tidy imports",
+            "headRefName": "feat-x",
+            "author": {"login": "me"},
+            "reviews": [],
+        }
+        self.env = dict(
+            self.env,
+            PATH=bindir + os.pathsep + self.env.get("PATH", ""),
+            FAKE_GH_PR_LIST=json.dumps([pr]),
+            FAKE_GH_HEAD="feat-x",
+            FAKE_GH_LOGIN="me",
+            FAKE_GH_LOG=self.log,
+        )
+
+    def gh_calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def test_worktree_from_pr_head_takes_that_prs_status(self):
+        wt = os.path.join(self.tmp.name, "rebase-pr-9")
+        cmd = f"cd {self.repo} && git worktree add -q {wt} -b rebase-pr-9 origin/feat-x && cd {wt} && git rebase origin/main"
+        self.git("worktree", "add", "-q", wt, "-b", "rebase-pr-9", "origin/feat-x")
+        hint = self.hook(bash(cmd), env=self.env)
+        self.assertIn("`/rename shop-api - ABC-44 <task> (draft PR #9)`", hint)
+        self.assertNotIn("(no PR)", hint)
+        self.assertIn("continues open PR #9", hint)
+        self.assertIn('--kind work --status "draft PR #9"', hint)
+        self.assertIn("Keep PR numbers and the status out of <task>", hint)
+
+    def test_checkout_start_point_without_upstream(self):
+        self.git("-c", "branch.autoSetupMerge=false", "checkout", "-q", "-b", "fix-it", "origin/feat-x")
+        hint = self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env)
+        self.assertIn("(draft PR #9)", hint)
+
+    def test_worktree_on_existing_branch(self):
+        self.git("branch", "-q", "feat-x", "origin/feat-x")
+        wt = os.path.join(self.tmp.name, "feat-x-wt")
+        self.git("worktree", "add", "-q", wt, "feat-x")
+        self.assertIn("(draft PR #9)", self.hook(bash(f"git worktree add {wt} feat-x"), env=self.env))
+
+    def test_enter_existing_worktree_by_path(self):
+        wt = os.path.join(self.tmp.name, "rebase-pr-9")
+        self.git("worktree", "add", "-q", wt, "-b", "rebase-pr-9", "origin/feat-x")
+        payload = {"tool_name": "EnterWorktree", "tool_input": {"path": wt}, "tool_response": "ok"}
+        self.assertIn("(draft PR #9)", self.hook(payload, env=self.env))
+
+    def test_branch_off_default_branch_is_no_pr_without_gh_call(self):
+        self.git("checkout", "-q", "-b", "abc-9-thing", "origin/main")
+        hint = self.hook(bash("git checkout -b abc-9-thing origin/main"), env=self.env)
+        self.assertIn("`/rename shop-api - ABC-9 <task> (no PR)`", hint)
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_start_branch_without_open_pr_stays_no_pr(self):
+        self.env["FAKE_GH_HEAD"] = "other"
+        self.git("checkout", "-q", "-b", "fix-it", "origin/feat-x")
+        self.assertIn("(no PR)", self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env))
+        self.assertIn("pr list --head feat-x --state open", " ".join(self.gh_calls()))
+
+    def test_continued_pr_updates_a_work_name(self):
+        self.set_name("shop-api - ABC-1 login (PR #3 merged)")
+        self.git("checkout", "-q", "-b", "fix-it", "origin/feat-x")
+        self.assertIn("(draft PR #9)", self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env))
+
+    def test_suggest_on_branch_tracking_a_pr_head(self):
+        self.git("checkout", "-q", "-b", "rebase-pr-9", "origin/feat-x")
+        proc = self.run_script("suggest", "--cwd", self.repo, "--task", "PR 9 rebase onto main", env=self.env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertEqual(out["name"], "shop-api - ABC-44 rebase onto main (draft PR #9)")
+        self.assertEqual(out["kind"], "work")
 
 
 def skill(name, args=""):

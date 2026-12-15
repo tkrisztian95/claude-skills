@@ -46,7 +46,11 @@ The hook adds context when a milestone happens. Milestones it watches:
 
   work start   `git checkout -b`, `git switch -c`, `git worktree add`, or the
                EnterWorktree tool: status `no PR`. Only when the session has no
-               name yet, or its name does not follow the pattern.
+               name yet, or its name does not follow the pattern. When the new
+               branch starts from (or tracks) another branch that has an open PR,
+               for example `git worktree add -b rebase-pr-9 <dir> origin/feat-x`
+               to rebase PR #9, the status is that PR's (`draft PR #9`), not
+               `no PR`: the session works on an existing PR.
   PR opened    `gh pr create`, `glab mr create`, an MCP create_pull_request:
                `draft PR #N` (with --draft / draft: true), else `PR #N in review`.
   PR ready     `gh pr ready`, an MCP update_pull_request with draft: false.
@@ -72,6 +76,7 @@ stderr and exits 1, which Claude Code shows as a non-blocking hook error.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -119,6 +124,7 @@ PLAN_SUFFIX_RE = re.compile(rf"\(({PLAN_STATUS})\)\s*$")
 PLAN_SKILL_RE = re.compile(r"(?:^|:)game-plan$")
 PUBLISH_TOOLS = ("publishversion", "publishfiles")
 KINDS = ("auto", "work", "review", "investigate", "plan")
+PR_FIELDS = "number,state,isDraft,title,headRefName,author,reviews"
 
 HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
@@ -126,7 +132,7 @@ HELD_RE = re.compile(r"\x00(\d+)\x00")
 SEGMENT_RE = re.compile(r"&&|\|\||;|\||\n")
 _ENV = r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*"
 _GIT = _ENV + r"git(?:\s+-C\s+\S+|\s+-c\s+\S+)*\s+"
-BRANCH_RE = re.compile(_GIT + r"(?:checkout\s+-[bB]|switch\s+-[cC]|switch\s+--create)\s+(\S+)")
+BRANCH_RE = re.compile(_GIT + r"(?:checkout\s+-[bB]|switch\s+-[cC]|switch\s+--create)\s+(\S+)(?:\s+(?!-)(\S+))?")
 WORKTREE_RE = re.compile(_GIT + r"worktree\s+add\b(.*)$")
 PR_CMD_RE = re.compile(_ENV + r"(gh\s+pr|glab\s+mr)\s+(create|ready|merge|close|review)\b(.*)$", re.S)
 NOOP_FLAG_RE = re.compile(r"(?:^|\s)(?:--help|-h|--dry-run)(?=$|\s)")
@@ -203,6 +209,34 @@ def response_obj(resp):
     return {}
 
 
+WORKTREE_VALUE_FLAGS = {"-b", "-B", "--reason"}
+
+
+def worktree_branch_and_start(args):
+    """(new branch, start point) of `git worktree add <args>`.
+
+    `add <dir> <branch>` checks out an existing branch: that branch is both. `add -b <new> <dir> [<start>]`
+    makes a new one. Without either, git names the branch after the folder and starts it at HEAD.
+    """
+    try:
+        words = shlex.split(args)
+    except ValueError:
+        words = args.split()
+    branch, positional, skip = None, [], False
+    for i, w in enumerate(words):
+        if skip:
+            skip = False
+            continue
+        if w in ("-b", "-B") and i + 1 < len(words):
+            branch = words[i + 1]
+        if w in WORKTREE_VALUE_FLAGS:
+            skip = True
+        elif not w.startswith("-"):
+            positional.append(w)
+    start = positional[1] if len(positional) > 1 else None
+    return (branch or start), start
+
+
 def pr_number(*texts):
     for text in texts:
         m = PR_URL_RE.search(text or "")
@@ -221,7 +255,11 @@ def mcp_tool(tool_name):
 
 
 def events(payload):
-    """[(status, pr, title_text)] for one tool call. status is None for a work start ("no PR")."""
+    """[(status, pr, title_text, start)] for one tool call.
+
+    `start` is (new branch, start point) for a work start ("no PR"), else None: the branch may continue an
+    existing PR, which `continued_pr` looks up.
+    """
     name = payload.get("tool_name") or ""
     tin = payload.get("tool_input") or {}
     resp = payload.get("tool_response")
@@ -235,11 +273,11 @@ def events(payload):
                 continue
             m = BRANCH_RE.match(masked)
             if m:
-                out.append(("no PR", None, m.group(1)))
+                out.append(("no PR", None, m.group(1), (m.group(1), m.group(2))))
                 continue
-            m = WORKTREE_RE.match(masked)
-            if m:
-                out.append(("no PR", None, full))
+            if WORKTREE_RE.match(masked):
+                m = WORKTREE_RE.match(full)
+                out.append(("no PR", None, full, worktree_branch_and_start(m.group(1) if m else "")))
                 continue
             m = PR_CMD_RE.match(masked)
             if not m:
@@ -265,7 +303,10 @@ def events(payload):
                     out.append((state, num, ""))
         return out
     if name == "EnterWorktree":
-        return [("no PR", None, json.dumps(tin))]
+        # `path` enters an existing worktree, whose branch may already have a PR; `name` makes a new branch.
+        path = tin.get("path")
+        branch = (git(path, "rev-parse", "--abbrev-ref", "HEAD") if path else "") or None
+        return [("no PR", None, json.dumps(tin), (branch, branch))]
     if name == "Skill":
         args = str(tin.get("args") or "").strip()
         if PLAN_SKILL_RE.search(str(tin.get("skill") or "")) and not re.match(r"watch\b", args):
@@ -334,6 +375,73 @@ def git(cwd, *args):
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
+def default_branches(cwd):
+    """Branch names a new branch usually starts from without continuing any PR: main, master, origin/HEAD's."""
+    names = {"main", "master"}
+    for remote in git(cwd, "remote").split():
+        head = git(cwd, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD")
+        if head.startswith(remote + "/"):
+            names.add(head[len(remote) + 1 :])
+    return names
+
+
+def head_branch(cwd, ref):
+    """The branch name a start point or upstream names (origin/feat-x -> feat-x), or None for a sha, a tag, HEAD."""
+    ref = (ref or "").strip()
+    if not ref or ref.startswith("-"):
+        return None
+    ref = ref.removeprefix("refs/remotes/").removeprefix("refs/heads/")
+    for remote in git(cwd, "remote").split():
+        if ref.startswith(remote + "/"):
+            return ref[len(remote) + 1 :] or None
+    if git(cwd, "rev-parse", "--verify", "--quiet", f"refs/heads/{ref}"):
+        return ref
+    return None
+
+
+def gh_pr_for_head(cwd, head):
+    """The open PR whose head branch is `head`, or None."""
+    try:
+        r = subprocess.run(
+            ["gh", "pr", "list", "--head", head, "--state", "open", "--limit", "1", "--json", PR_FIELDS],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    try:
+        prs = json.loads(r.stdout)
+    except ValueError:
+        return None
+    pr = prs[0] if isinstance(prs, list) and prs else None
+    return pr if isinstance(pr, dict) and pr.get("number") else None
+
+
+def continued_pr(cwd, branch, start=None):
+    """The open PR a branch continues, or None.
+
+    A branch made to rebase, fix or test an existing PR (`git worktree add -b rebase-pr-9 <dir> origin/feat-x`)
+    has no PR of its own, yet the session works on PR #9. Its upstream or its start point names the PR's head
+    branch. The default branch is skipped, so a plain new branch off main costs no `gh` call.
+    """
+    upstream = git(cwd, "rev-parse", "--abbrev-ref", "--symbolic-full-name", f"{branch}@{{u}}") if branch else ""
+    skip = default_branches(cwd)
+    seen = set()
+    for ref in (upstream, start):
+        head = head_branch(cwd, ref)
+        if not head or head in skip or head in seen:
+            continue
+        seen.add(head)
+        pr = gh_pr_for_head(cwd, head)
+        if pr:
+            return pr
+    return None
+
+
 def project_name(cwd):
     """The main checkout's folder name, so a worktree reports its repo, not the worktree folder."""
     common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -367,22 +475,27 @@ def hint(payload):
     evs = events(payload)
     if not evs:
         return ""
-    status, num, text = evs[-1]
+    status, num, text, *rest = evs[-1]
+    start = rest[0] if rest else None
     cwd = payload.get("cwd") or os.getcwd()
     name = current_name(payload.get("transcript_path"))
-    new_status = status_text(status, num)
+    continued = continued_pr(cwd, *start) if status == "no PR" and start else None
+    new_status = pr_status(continued) if continued else status_text(status, num)
     is_plan_name = bool(name and PLAN_NAME_RE.search(name))
     if status == "planning" and is_plan_name:
         return ""  # already a plan name; the later statuses come from the map and the watch
     if status == "published" and not is_plan_name:
         return ""  # an artifact outside a planning session says nothing about the session
-    if status == "no PR" and name and WORK_SUFFIX_RE.search(name):
+    if new_status == "no PR" and name and WORK_SUFFIX_RE.search(name):
         return ""  # a new branch in a session that already has a work-pattern name: leave it
     if name and name.rstrip().endswith(f"({new_status})"):
         return ""
     review = status in REVIEW_STATES or (status in ("merged", "closed") and bool(name and REVIEW_NAME_RE.search(name)))
     plan = status in PLAN_STATES
-    if status == "no PR":
+    if continued:
+        branch = continued.get("headRefName") or ""
+        text = f"{continued.get('title') or ''} {text or ''}"
+    elif status == "no PR":
         text = text or ""
         branch = text
     elif review or plan:
@@ -400,6 +513,11 @@ def hint(payload):
         middle = f"{PLAN_WORDS} " + middle
     suggestion = f"/rename {project} - {middle} ({new_status})"
     have = f'The current name is "{name}".' if name else "The session has no name the user set."
+    if continued:
+        have += (
+            f" The new branch continues open PR #{continued['number']} (head `{continued.get('headRefName') or '?'}`,"
+            f' "{continued.get("title") or ""}"), so the status is that PR\'s, not `no PR`.'
+        )
     keep = ""
     if name:
         keep = (
@@ -410,7 +528,8 @@ def hint(payload):
         f"[rename-suggest] This session's work changed state ({new_status}). {have} The user runs several "
         "sessions in parallel and finds them by name. At the end of your reply, add one line they can copy: "
         f"`{suggestion}`. Replace <task> with 2-6 words on what the session does, from the PR title, the "
-        "ticket or the conversation."
+        "ticket or the conversation. Keep PR numbers and the status out of <task>; the status in parentheses "
+        "names them."
         + (
             " This is a planning session: name the goal it plans (for example `checkout redesign`), not the "
             "planning; the name already says `game plan`."
@@ -428,6 +547,7 @@ def hint(payload):
         f'`python3 {os.path.abspath(__file__)} apply --task "<task>"'
         + (f' --kind review --status "{new_status}"' if review else "")
         + (f' --kind plan --status "{new_status}"' if plan else "")
+        + (f' --kind work --status "{new_status}"' if continued else "")
         + "`, which writes the same name the way `/rename` does, and report the name it printed."
     )
 
@@ -464,7 +584,7 @@ def gh_pr(cwd, num=None):
         "view",
         *([str(num)] if num else []),
         "--json",
-        "number,state,isDraft,title,headRefName,author,reviews",
+        PR_FIELDS,
     ]
     try:
         r = subprocess.run(
@@ -562,6 +682,8 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None)
     pr = me = None
     if kind not in ("investigate", "plan") and (status is None or num):
         pr = gh_pr(cwd, num)
+        if not pr and not num and branch and branch != "HEAD":
+            pr = continued_pr(cwd, branch)  # a local branch that rebases or fixes another branch's PR
     if pr and kind in ("auto", "review"):
         me = gh_login(cwd)
     if kind == "auto" and not pr and not num and current and PLAN_NAME_RE.search(current):
