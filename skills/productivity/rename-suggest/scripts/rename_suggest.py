@@ -17,11 +17,14 @@ and the session list then show a row of look-alike names.
 When a milestone happens it asks Claude to end its reply with one line the user
 can copy. One format per kind of session:
 
-  work         /rename <Project> - <TICKET> <task> (<phase>, <status>)
-  review       /rename <Project> - review <TICKET> <task> (<review status>)
-  investigate  /rename <Project> - <TICKET> <task> (investigating | done)
-  plan         /rename <Project> - game plan <TICKET> <task> (<plan status>)
+  work         /rename [bucket] <Project> - <TICKET> <task> (<phase>, <status>)
+  review       /rename [bucket] <Project> - review <TICKET> <task> (<review status>)
+  investigate  /rename [bucket] <Project> - <TICKET> <task> (investigating | done)
+  plan         /rename [bucket] <Project> - game plan <TICKET> <task> (<plan status>)
 
+  [bucket]  work, personal, ...: the bucket whose folder holds the repo, from the
+            `buckets` rules in ~/.claude/focus/config.json (the `focus` skill's
+            file, or $CLAUDE_FOCUS_DIR). Left out when no rule matches
   Project   the repo name (the main checkout's folder, also from a worktree)
   TICKET    the ticket key from the branch name or PR title (ABC-123, or #42
             for a GitHub issue); left out when there is none
@@ -575,6 +578,57 @@ def project_name(cwd):
     return os.path.basename(os.path.abspath(cwd or "."))
 
 
+def main_checkout(cwd):
+    """The main checkout's folder (also from a worktree), or None outside git."""
+    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("/")
+    if not common:
+        return None
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else common
+
+
+def bucket_rules():
+    """[(name, [paths])] from the `focus` skill's config (`buckets`), or [] when there is none."""
+    root = os.path.expanduser(os.environ.get("CLAUDE_FOCUS_DIR") or "~/.claude/focus")
+    try:
+        with open(os.path.join(root, "config.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    rules = []
+    for b in (data.get("buckets") or []) if isinstance(data, dict) else []:
+        name = b.get("name") if isinstance(b, dict) else None
+        if name and re.match(r"^[A-Za-z0-9_-]+$", name):
+            rules.append((name, [p for p in b.get("paths") or [] if isinstance(p, str)]))
+    return rules
+
+
+def bucket_name(cwd):
+    """The bucket (work, personal, ...) whose folder holds the repo, or None. The longest matching path wins.
+
+    The main checkout's folder decides, so a worktree kept elsewhere still shows its repo's bucket.
+    """
+    best, best_len = None, -1
+    for where in (main_checkout(cwd), cwd):
+        if not where:
+            continue
+        where = os.path.realpath(os.path.expanduser(where))
+        for name, paths in bucket_rules():
+            for p in paths:
+                p = os.path.realpath(os.path.expanduser(p)).rstrip(os.sep)
+                if (where == p or where.startswith(p + os.sep)) and len(p) > best_len:
+                    best, best_len = name, len(p)
+        if best:
+            return best
+    return None
+
+
+def label(cwd, bucket=None):
+    """`[bucket] project`, or the bare project name when the repo is in no bucket. bucket "none" hides it."""
+    bucket = bucket_name(cwd) if bucket is None else bucket
+    project = project_name(cwd)
+    return f"[{bucket}] {project}" if bucket and bucket.lower() != "none" else project
+
+
 def current_name(transcript_path):
     """The last name the user set with /rename, or None. Automatic titles do not count."""
     if not transcript_path or not os.path.isfile(transcript_path):
@@ -660,7 +714,7 @@ def phase_hint(cwd, name, phase):
     key = ticket_key(branch if branch != "HEAD" else "") or (
         ticket_key(STATUS_SUFFIX_RE.sub("", name)) if name else None
     )
-    project = project_name(cwd)
+    project = label(cwd)
     middle = f"{key} <task>" if key else "<task>"
     state = with_phase(phase, pr_part)
     notes = f" The session moved to the `{phase}` phase."
@@ -736,7 +790,7 @@ def hint(payload):
     key = ticket_key(branch, text) or (
         ticket_key(STATUS_SUFFIX_RE.sub("", name)) if (review or plan) and name else None
     )
-    project = project_name(cwd)
+    project = label(cwd)
     middle = f"{key} <task>" if key else "<task>"
     if review:
         middle = "review " + middle
@@ -910,7 +964,7 @@ def clean_task(task, key, kind="work"):
     return " ".join(words[:TASK_MAX_WORDS])
 
 
-def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None, phase=None):
+def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None, phase=None, bucket=None):
     cwd = os.path.abspath(cwd or os.getcwd())
     branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
     pr = me = None
@@ -956,16 +1010,19 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None,
     # Task words that only repeated the kind, key or PR number fall back to the PR title.
     task = clean_task(task, key, kind) or clean_task((pr or {}).get("title", ""), key, kind)
     project = project_name(cwd)
+    bucket = bucket_name(cwd) if bucket is None else (None if bucket.lower() == "none" else bucket)
+    shown_project = label(cwd, bucket or "none")
     lead = {"review": "review", "plan": PLAN_WORDS}.get(kind, "")
     middle = " ".join(x for x in (lead, key, task) if x)
     phase = phase if kind == "work" else ""
     shown = with_phase(phase, status)
-    name = f"{project} - {middle} ({shown})" if middle else f"{project} ({shown})"
+    name = f"{shown_project} - {middle} ({shown})" if middle else f"{shown_project} ({shown})"
     return {
         "name": name,
         "rename": f"/rename {name}",
         "kind": kind,
         "project": project,
+        "bucket": bucket,
         "ticket": key,
         "task": task,
         "status": status,
@@ -1009,7 +1066,7 @@ def main(argv=None):
     import argparse
 
     ap = argparse.ArgumentParser(
-        description="Session names in one format: <Project> - [review | game plan] <TICKET> <task> ([<phase>, ]<status>)"
+        description="Session names in one format: [bucket] <Project> - [review | game plan] <TICKET> <task> ([<phase>, ]<status>)"
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("hook", help="PostToolUse hook; reads the payload on stdin")
@@ -1032,6 +1089,12 @@ def main(argv=None):
             "plan: a planning session (game-plan); auto (default): review when the PR's author is not you, "
             "plan when the current name is a plan name and there is no PR, else work",
         )
+        p.add_argument(
+            "--bucket",
+            default=None,
+            help="tag shown before the project, [work] or [personal]. Default: the bucket whose folder holds the "
+            "repo, from ~/.claude/focus/config.json (the focus skill's buckets). none hides it",
+        )
         p.add_argument("--pr", default=None, type=int, help="the PR the session is about, when it is not the branch's")
         p.add_argument("--cwd", default=None)
         if c == "apply":
@@ -1045,7 +1108,7 @@ def main(argv=None):
     if args.cmd == "apply":
         sid = args.session
     current = current_name(transcript_for(sid or ""))
-    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current, args.phase)
+    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current, args.phase, args.bucket)
     out["current"] = current
     out["up_to_date"] = out["current"] == out["name"]
     if args.cmd == "apply":

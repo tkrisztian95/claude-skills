@@ -547,8 +547,9 @@ is author-added, leave it.
   `fixing CI` or `rebasing`; leave it out once the PR is merged or closed, or
   when the session only waits. Status is one of `no PR`, `draft PR #N`,
   `PR #N in review`, `PR #N merged`, `PR #N closed`; leave the ticket out
-  when there is none. If the `rename-suggest` skill is installed, build the
-  name with its script (`rename_suggest.py suggest --phase "<phase>" --task
+  when there is none. The script may lead the name with a bucket tag such as
+  `[work]` or `[personal]`; keep it. If the `rename-suggest` skill is
+  installed, build the name with its script (`rename_suggest.py suggest --phase "<phase>" --task
   "<2-5 words>"`) instead of typing it, and run `apply` only when the user
   says yes. Otherwise write the line by hand. Claude cannot run `/rename`:
   end the reply with one line the user can copy, such as "Rename this

@@ -2,17 +2,17 @@
 name: rename-suggest
 description: >-
   Companion to Claude Code's built-in `/rename`: `/rename` sets a name you
-  type, `/rename-suggest` builds it for you, in a fixed format per kind of
-  session, so parallel sessions stay apart in `claude --resume`, `/recap`
-  and the session list. Your own work: `<Project> - <TICKET> <task>
-  (<phase>, <status>)`, where the phase says what the session does now
-  (planning, implementing, testing, debugging, self-review, fixing review,
-  fixing CI, rebasing), e.g. `shop-api - ABC-690 agent access gate
-  (planning, no PR)` or `shop-api - ABC-123 fix login redirect (self-review,
-  draft PR #42)`. Someone else's PR: `shop-api - review ABC-77 cart totals
-  (approved alice's PR #88)`. No PR planned: `shop-api - slow checkout
-  (investigating)`. A planning-only session: `shop-api - game plan ABC-300
-  checkout redesign (plan published)`. Reads project, ticket key, PR status
+  type, `/rename-suggest` builds it in a fixed format per kind of session,
+  so parallel sessions stay apart in `claude --resume` and `/recap`. Your
+  own work: `[bucket] <Project> - <TICKET> <task> (<phase>, <status>)`. The
+  bucket tag (`[work]`, `[personal]`) comes from your bucket folders; the
+  phase says what the session does now (planning, implementing, testing,
+  debugging, self-review, fixing review, fixing CI, rebasing). E.g.
+  `[work] shop-api - ABC-690 agent access gate (planning, no PR)` or
+  `shop-api - ABC-123 fix login redirect (self-review, draft PR #42)`. Also
+  review (`- review ABC-77 cart totals (approved alice's PR #88)`), investigate
+  (`(investigating)`) and planning-only (`- game plan ABC-300 checkout
+  redesign (plan published)`) names. Reads project, ticket key, PR status
   and your review state from git and `gh`. Suggests the `/rename` line, or
   applies the name when asked. A bundled hook suggests it when a branch
   starts, a PR changes state, you check out someone else's PR or submit a review, `game-plan` starts or
@@ -20,8 +20,9 @@ description: >-
   `address-review`, `ci-triage`, brainstorming or debugging skills). Use
   when the user says "/rename-suggest", "name this session", "rename this
   session", "suggest a session name", "update the session name", "rename it
-  to the PR status", "show the phase in the name", "name this review
-  session", "name this planning session", or "I'm lost between my sessions".
+  to the PR status", "show the phase in the name", "show work or personal
+  in the name", "name this review session", or "I'm lost between my
+  sessions".
 argument-hint: "[apply] [review <PR> | investigate | plan] [phase] [task words]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py *)
 ---
@@ -43,13 +44,14 @@ does:
 
 | Kind | Format | When |
 |---|---|---|
-| work | `<Project> - <TICKET> <task> (<phase>, <status>)` | Your own branch and PR. The default. |
-| review | `<Project> - review <TICKET> <task> (<review status>)` | Someone else's PR: reviewing, testing or quizzing it. |
-| investigate | `<Project> - <TICKET> <task> (investigating)` | No PR planned: debugging, a question, a spike. `(done)` when finished. |
-| plan | `<Project> - game plan <TICKET> <task> (<plan status>)` | A planning session: it breaks a goal into steps (the `game-plan` skill), maybe publishes a map as an artifact, and builds nothing itself. The `game plan` words make it stand out from the work sessions it hands off to. |
+| work | `[bucket] <Project> - <TICKET> <task> (<phase>, <status>)` | Your own branch and PR. The default. |
+| review | `[bucket] <Project> - review <TICKET> <task> (<review status>)` | Someone else's PR: reviewing, testing or quizzing it. |
+| investigate | `[bucket] <Project> - <TICKET> <task> (investigating)` | No PR planned: debugging, a question, a spike. `(done)` when finished. |
+| plan | `[bucket] <Project> - game plan <TICKET> <task> (<plan status>)` | A planning session: it breaks a goal into steps (the `game-plan` skill), maybe publishes a map as an artifact, and builds nothing itself. The `game plan` words make it stand out from the work sessions it hands off to. |
 
 | Part | Where it comes from |
 |---|---|
+| bucket | `[work]`, `[personal]` ...: the bucket whose folder holds the repo, so work and personal sessions are told apart at a glance. Read from the `buckets` path rules in `~/.claude/focus/config.json` (the `focus` skill's file; `$CLAUDE_FOCUS_DIR` moves it), for example `[{"name": "work", "paths": ["~/code/work"]}, {"name": "personal", "paths": ["~/code/personal"]}]`. The longest matching path wins; the main checkout decides, also from a worktree. No file or no match: no tag. `--bucket <name>` overrides it, `--bucket none` hides it. |
 | Project | The repo's folder name (the main checkout, also from a worktree). |
 | TICKET | The ticket key in the branch name or the PR title (`ABC-123`, or `#42` for a GitHub issue). For a review, the reviewed PR's branch and title. Left out when there is none. |
 | task | 2-6 words on what the session does. You write them. For a review, the PR title when you give none. |
@@ -62,6 +64,8 @@ Examples:
 
 ```
 shop-api - ABC-690 agent access gate (planning, no PR)
+[work] shop-api - ABC-690 agent access gate (planning, no PR)
+[personal] dotfiles - zsh startup cleanup (implementing, no PR)
 shop-api - ABC-130 rate limit webhooks (implementing, no PR)
 shop-api - ABC-123 fix login redirect (self-review, draft PR #42)
 shop-api - ABC-123 fix login redirect (fixing review, PR #42 in review)

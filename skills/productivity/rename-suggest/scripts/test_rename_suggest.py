@@ -65,7 +65,10 @@ class Base(unittest.TestCase):
         self.transcript = os.path.join(self.projects, "-tmp-shop-api", SID + ".jsonl")
         with open(self.transcript, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"type": "ai-title", "aiTitle": "auto title"}) + "\n")
-        self.env = dict(os.environ, CLAUDE_PROJECTS_DIR=self.projects, CLAUDE_CODE_SESSION_ID=SID)
+        self.focus = os.path.join(self.tmp.name, "focus")  # no config: no bucket, whatever the real one says
+        self.env = dict(
+            os.environ, CLAUDE_PROJECTS_DIR=self.projects, CLAUDE_CODE_SESSION_ID=SID, CLAUDE_FOCUS_DIR=self.focus
+        )
         self.env.pop("TKRISZTIAN95_RENAME_SUGGEST", None)
 
     def tearDown(self):
@@ -655,6 +658,72 @@ class PhaseHookTest(Base):
     def test_new_branch_quiet_when_name_is_phased_work_name(self):
         self.set_name("shop-api - ABC-1 login (implementing, no PR)")
         self.assertEqual(self.hook(bash("git checkout -b abc-2-next")), "")
+
+
+class BucketTest(Base):
+    """The focus skill's bucket rules tag the name: `[work] shop-api - ...`."""
+
+    def set_buckets(self, buckets):
+        os.makedirs(self.focus, exist_ok=True)
+        with open(os.path.join(self.focus, "config.json"), "w", encoding="utf-8") as fh:
+            json.dump({"buckets": buckets}, fh)
+
+    def suggest(self, *args, cwd=None):
+        proc = self.run_script("suggest", "--cwd", cwd or self.repo, *args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_no_config_no_tag(self):
+        out = self.suggest("--task", "cart", "--status", "no PR")
+        self.assertEqual(out["name"], "shop-api - cart (no PR)")
+        self.assertIsNone(out["bucket"])
+
+    def test_longest_matching_bucket_tags_the_name(self):
+        self.set_buckets(
+            [
+                {"name": "other", "paths": ["/nowhere"]},
+                {"name": "work", "paths": [self.tmp.name]},
+                {"name": "personal", "paths": [self.repo + "-not"]},
+            ]
+        )
+        out = self.suggest("--task", "cart", "--phase", "planning", "--status", "no PR")
+        self.assertEqual(out["name"], "[work] shop-api - cart (planning, no PR)")
+        self.assertEqual(out["bucket"], "work")
+        self.assertEqual(out["project"], "shop-api")
+
+    def test_worktree_elsewhere_takes_the_main_checkouts_bucket(self):
+        self.set_buckets([{"name": "personal", "paths": [self.repo]}])
+        wt = os.path.join(self.tmp.name, "wt-abc-5")
+        self.git("worktree", "add", "-q", wt, "-b", "abc-5-thing")
+        out = self.suggest("--task", "thing", "--status", "no PR", cwd=wt)
+        self.assertEqual(out["name"], "[personal] shop-api - ABC-5 thing (no PR)")
+
+    def test_bucket_flag_overrides_and_none_hides(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        self.assertEqual(
+            self.suggest("--task", "cart", "--status", "no PR", "--bucket", "personal")["name"],
+            "[personal] shop-api - cart (no PR)",
+        )
+        self.assertEqual(
+            self.suggest("--task", "cart", "--status", "no PR", "--bucket", "none")["name"], "shop-api - cart (no PR)"
+        )
+
+    def test_review_and_plan_names_keep_their_lead_word(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        out = self.suggest("--kind", "plan", "--task", "checkout redesign", "--status", "planning")
+        self.assertEqual(out["name"], "[work] shop-api - game plan checkout redesign (planning)")
+
+    def test_hook_suggestion_carries_the_tag(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        hint = self.hook(bash("git checkout -b abc-130-rate-limit"))
+        self.assertIn("`/rename [work] shop-api - ABC-130 <task> (<phase>, no PR)`", hint)
+        self.assertIn("`/rename [work] shop-api - <task> (planning, no PR)`", self.hook(tool("EnterPlanMode")))
+
+    def test_bad_config_is_no_tag(self):
+        os.makedirs(self.focus, exist_ok=True)
+        with open(os.path.join(self.focus, "config.json"), "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "shop-api - cart (no PR)")
 
 
 class SuggestApplyTest(Base):
