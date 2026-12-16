@@ -359,7 +359,10 @@ def scan(path: str, cutoff: datetime, catalog: Catalog) -> dict | None:
             for c in content:
                 if not isinstance(c, dict):
                     continue
-                if c.get("type") == "text" and "[Request interrupted by user" in (c.get("text") or ""):
+                # A denied tool call also writes "[Request interrupted by user for
+                # tool use]"; it is counted as a denial below, not as an interrupt.
+                text = (c.get("text") or "") if c.get("type") == "text" else ""
+                if "[Request interrupted by user" in text and "for tool use" not in text:
                     if active is not None:
                         active["interrupts"] += 1
                 if c.get("type") != "tool_result":

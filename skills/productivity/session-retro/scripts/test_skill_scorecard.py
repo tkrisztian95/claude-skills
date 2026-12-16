@@ -234,6 +234,21 @@ class Outcomes(Fixture):
         self.assertEqual(rec["markers"]["failed"], 3)
         self.assertNotEqual(rec["verdict"], "fix steps")
 
+    def test_a_denial_is_not_also_an_interrupt(self):
+        s = self.scan(
+            [
+                human(0, "go"),
+                say(1, skill="mine:open-pr", tool_id="a"),
+                result(2, "x", "The user doesn't want to proceed with this tool use."),
+                dict(
+                    type="user",
+                    timestamp=ts(3),
+                    message=dict(content=[dict(type="text", text="[Request interrupted by user for tool use]")]),
+                ),
+            ]
+        )
+        self.assertEqual((s["uses"][0]["denials_user"], s["uses"][0]["interrupts"]), (1, 0))
+
 
 class Verdict(unittest.TestCase):
     def rec(self, uses, rough=0, started=None, missed=0, hit=0, failed=0):
