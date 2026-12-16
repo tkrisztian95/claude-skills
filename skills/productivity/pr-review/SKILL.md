@@ -430,14 +430,17 @@ Monitor(
 
 - Each stdout line is one event: `push`, `review`, `new-thread`,
   `thread-reply`, `comment`, `edited`, `resolved` / `unresolved`, `checks`,
-  `conflicts`, `decision`, `draft` / `ready`, `merged` / `closed`, `error`.
-  The first line, `watching …`, is the baseline, not news. Activity by the
+  `conflicts`, `behind`, `decision`, `draft` / `ready`, `merged` / `closed`,
+  `error`. The first line, `watching …`, is the baseline, not news. Activity by the
   authenticated `gh` user is skipped.
 - Run one watcher per PR. Before starting one, check that none is running.
 - A Monitor ends after at most 30 minutes. When it expires and the PR is
   still open, start it again with the same command, without telling the user.
   The script keeps what it has seen in `$TMPDIR/pr-watch/`, so a restarted
   watcher reports what happened in between and repeats nothing.
+- A watch that expires with no events is not "nothing new": the watcher sees
+  only the events above. Do not report silence to the user as "nothing new"
+  or "still quiet".
 - It exits by itself when the PR is merged or closed. Stop it with TaskStop
   when the user says stop or the work on this PR ends.
 - Without a Monitor tool (other hosts), run the same command with `--once` as
@@ -456,7 +459,7 @@ When an event arrives:
   approval, as everywhere else in this skill.
 - For an event that changes what the user does next (a new review,
   `CHANGES_REQUESTED`, a new thread or reply, failed checks, conflicts,
-  merged or closed), also send a PushNotification when that tool is available.
+  behind its base, merged or closed), also send a PushNotification when that tool is available.
   Do not push for edits or passing checks.
 - An `error` line means 3 polls failed in a row (often `gh auth status` or a
   rate limit). Tell the user; the script keeps retrying.

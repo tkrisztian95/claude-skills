@@ -24,6 +24,7 @@ def gql(**over):
         "state": "OPEN",
         "isDraft": True,
         "mergeable": "MERGEABLE",
+        "mergeStateStatus": "CLEAN",
         "reviewDecision": None,
         "headRefOid": SHA_A,
         "commits": {
@@ -176,6 +177,47 @@ class Diff(unittest.TestCase):
         self.old, self.new = self.new, copy.deepcopy(self.new)
         self.new["mergeable"] = "MERGEABLE"
         self.assertEqual(self.events()[0], ["conflicts: cleared"])
+
+    def test_behind_base(self):
+        # A base that moved on, with branch protection requiring an up-to-date
+        # branch: GitHub shows "Update branch" while mergeable stays MERGEABLE.
+        self.new["mergeState"] = "BEHIND"
+        self.assertEqual(
+            self.events()[0],
+            ["behind: the PR is behind its base, update the branch https://github.com/o/r/pull/7"],
+        )
+        self.old, self.new = self.new, copy.deepcopy(self.new)
+        self.new["mergeState"] = "CLEAN"
+        self.assertEqual(self.events()[0], ["behind: cleared, up to date with its base"])
+
+    def test_behind_ignores_unknown(self):
+        # GitHub computes the merge state lazily; UNKNOWN in between is not news.
+        self.new["mergeState"] = "UNKNOWN"
+        self.assertEqual(self.events()[0], [])
+        self.old, self.new = self.new, copy.deepcopy(self.new)
+        self.new["mergeState"] = "BEHIND"
+        self.assertEqual(self.events()[0], [])
+
+    def test_behind_to_conflicts_is_not_cleared(self):
+        self.old["mergeState"] = "BEHIND"
+        self.new["mergeState"] = "DIRTY"
+        self.new["mergeable"] = "CONFLICTING"
+        self.assertEqual(
+            self.events()[0], ["conflicts: the PR now conflicts with its base https://github.com/o/r/pull/7"]
+        )
+
+    def test_behind_after_upgrade_from_old_state(self):
+        # A state file written before mergeState existed must not crash, and a
+        # PR that is already behind is reported once.
+        del self.old["mergeState"]
+        self.assertEqual(self.events()[0], [])
+        self.new["mergeState"] = "BEHIND"
+        self.assertEqual(self.events()[0][0].split(":")[0], "behind")
+
+    def test_summary_says_behind(self):
+        self.new["mergeState"] = "BEHIND"
+        self.assertIn("behind its base", w.summary(self.new))
+        self.assertNotIn("behind", w.summary(self.old))
 
     def test_decision_and_draft(self):
         self.new["reviewDecision"] = "APPROVED"

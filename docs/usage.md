@@ -138,8 +138,8 @@ Notes on the branches:
 - **Watching a PR after review.** `pr-review` (after it posts) and
   `address-review` (after a round of replies) start a watcher. It polls the PR
   every 60 s through the Monitor tool and reports new replies, reviews, pushes,
-  check results, conflicts and the merge in the session, so you never say
-  "check the PR again". It skips your own activity, posts nothing, and stops
+  check results, conflicts, a branch behind its base and the merge in the
+  session, so you never say "check the PR again". It skips your own activity, posts nothing, and stops
   when the PR merges or closes or the session ends. Say "stop watching" to end
   it sooner.
 - **Start of day.** `wrap` is an end-of-session sweep. Run in a fresh session,
