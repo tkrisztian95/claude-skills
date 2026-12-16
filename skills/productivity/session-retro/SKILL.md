@@ -13,8 +13,9 @@ description: >-
   you use: how often it loads on its own versus being typed, friction after it
   loads (interrupts, denials, corrections), prompts that should have loaded it
   and did not, and installed skills you never use, each with a verdict (keep,
-  fix description, fix steps, unused). It tracks scores over time, so each retro
-  shows the trend since the last one. Report stays local. Use when the user says
+  fix description, fix steps, check trigger, unused, too few uses). It tracks
+  scores over time, so each retro shows the trend since the last one. Report
+  stays local. Use when the user says
   "retro", "retrospective", "review my sessions", "review my conversations",
   "how am I using Claude", "rate my interactions", "what slipped this week",
   "weekly review", "what did I forget", "where are my gaps", "retro on my skill
@@ -41,13 +42,23 @@ Parse the arguments: the first number is the window in days (default 10). The
 word `skills` asks for the skill scorecard only (see "Skills only" below). Any
 other word is a regex on the project folder name.
 
+The second script scores the skills. Skills are used less often than
+messages are typed, so its window is at least 30 days. Run both in one shell
+call:
+
 ```bash
 RETRO_DIR="${SESSION_RETRO_DIR:-$HOME/.claude/retros}"
 WORK="$(mktemp -d)"
+echo "WORK=$WORK RETRO_DIR=$RETRO_DIR"
 python3 -I "${CLAUDE_SKILL_DIR}/scripts/extract.py" --days <N> --out-dir "$WORK" --retro-dir "$RETRO_DIR" --cluster \
   --tz "$(readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##' || echo UTC)" \
   [--project '<regex>']
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/skill_scorecard.py" --days <max(N, 30)> --out "$WORK/skills.json" \
+  [--skip-session <this session's id, if you know it>] [--project '<regex>']
 ```
+
+Shell variables do not carry over to your next shell call. In later steps,
+use the `WORK=` and `RETRO_DIR=` paths this prints, written out.
 
 <!-- shared:relay-warnings -->
 The user sees only what you write, not this script's stderr or text a hook
@@ -55,15 +66,7 @@ injects. Repeat every warning and error the script prints, word for word. Do
 not summarize one away.
 <!-- /shared:relay-warnings -->
 
-Then score the skills. Skills are used less often than messages are typed, so
-the window is at least 30 days:
-
-```bash
-python3 -I "${CLAUDE_SKILL_DIR}/scripts/skill_scorecard.py" --days <max(N, 30)> --out "$WORK/skills.json" \
-  [--skip-session <this session's id, if you know it>] [--project '<regex>']
-```
-
-Repeat its `warning:` lines word for word, as above.
+This holds for the scorecard's `warning:` lines too.
 
 The scripts are read-only and use only the standard library. They write:
 
@@ -132,16 +135,30 @@ Skip the current session's own retro turns when you judge behaviour.
 
 ### Skills only
 
-With the `skills` argument, run only `skill_scorecard.py` (window: the number
-given, else 30 days). Skip the extractor, the rubric and the open-loop check.
-Then go to "Skill scorecard" in step 5. Write the report with only that section
-and "Since last retro", and present as in step 6.
+With the `skills` argument, skip the extractor, the rubric and the open-loop
+check. The window is the number given, but at least 30 days. Run:
+
+```bash
+RETRO_DIR="${SESSION_RETRO_DIR:-$HOME/.claude/retros}"
+mkdir -p "$RETRO_DIR"
+WORK="$(mktemp -d)"
+echo "WORK=$WORK RETRO_DIR=$RETRO_DIR"
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/skill_scorecard.py" --days <max(N, 30)> --out "$WORK/skills.json" \
+  [--skip-session <this session's id, if you know it>] [--project '<regex>']
+```
+
+Then do step 2, and "Skill scorecard" in step 5. Write the report with only
+that section and "Since last retro", save it and the scores file as step 5
+says, and delete the `WORK` folder. Present as in step 6, without the rubric
+scorecard, the slips and the focus dimension.
 
 ## 2. Load the history
 
-List `$RETRO_DIR/*.scores.json`. If there is one, read the newest. Read its
-report too, for the actions it proposed. You need both for the trend and for
-the "Since last retro" section.
+List `$RETRO_DIR/*.scores.json`. For the rubric trend, read the newest file
+that has `scores`: a skills-only run writes none. For the scorecard trend, read
+the newest file with a `skills` block. Read the newest file's report too, for
+the actions it proposed. You need these for the trends and for the "Since last
+retro" section.
 
 ## 3. Read the corpus
 
@@ -205,7 +222,7 @@ Follow `${CLAUDE_SKILL_DIR}/references/report-template.md`.
   keep after checking can become a `skill` action:
   - sharpen or drop a trigger phrase;
   - fix the step where uses go rough;
-  - move the skill to an unshipped folder, or remove it;
+  - move the skill out of the set you ship or install, or remove it;
   - uninstall a plugin you never use.
 
   Only the user decides. Removing a skill from a repo they own goes through
