@@ -261,6 +261,45 @@ class Contractions(unittest.TestCase):
         self.assertEqual(cat.matches("let's see what is left"), {})
 
 
+class Coverage(Fixture):
+    def test_a_plugin_without_a_skills_list_uses_its_skills_folder(self):
+        plugin = os.path.join(self.tmp.name, "cache", "other", "2.0")
+        write_skill(os.path.join(plugin, "skills", "lint"), "lint", 'Lint. Use for "lint my code".')
+        with open(self.plugins_file, "w") as fh:
+            json.dump({"plugins": {"other@market": [{"installPath": plugin}]}}, fh)
+        skills, _ = sc.load_catalog(self.plugins_file, [])
+        self.assertEqual([s["name"] for s in skills], ["other:lint"])
+
+    def test_a_broken_plugin_list_warns(self):
+        with open(self.plugins_file, "w") as fh:
+            fh.write("{not json")
+        skills, warnings = sc.load_catalog(self.plugins_file, [self.skills_dir])
+        self.assertEqual([s["name"] for s in skills], ["notes"])
+        self.assertIn("could not read", warnings[0])
+
+    def test_a_queued_message_counts_as_your_message(self):
+        queued = dict(
+            type="attachment",
+            timestamp=ts(2),
+            attachment=dict(type="queued_command", origin=dict(kind="human"), prompt="no, wrong branch"),
+        )
+        s = self.scan([human(0, "go"), say(1, skill="mine:open-pr", tool_id="a"), queued])
+        self.assertEqual(s["uses"][0]["corrections"], ["no, wrong branch"])
+
+    def test_repeats_and_unused_order(self):
+        recs = [human(0, "the PR is merged"), human(1, "the PR is merged again")]
+        recs += [human(2, "go"), say(3, skill="mine:open-pr", tool_id="a"), say(4, skill="mine:open-pr", tool_id="b")]
+        d = sc.aggregate([self.scan(recs)], self.catalog, set(), 3)
+        self.assertEqual(d["skills"][0]["repeats"], 1)
+        self.assertEqual(
+            [(r["skill"], r["verdict"]) for r in d["unused"]],
+            [
+                ("mine:post-merge", "fix description"),
+                ("notes", "unused"),
+            ],
+        )
+
+
 class Verdict(unittest.TestCase):
     def rec(self, uses, rough=0, started=None, missed=0, hit=0, failed=0):
         recall = round(100 * hit / (hit + missed), 1) if hit + missed else None
@@ -325,6 +364,33 @@ class Main(Fixture):
         d, printed = self.run_main()
         self.assertIn("transcript format may have changed", d["status"]["warnings"][0])
         self.assertIn("warning: no skill use found", printed)
+
+    def test_since_sets_the_window(self):
+        self.transcript([human(0, "open a PR for this"), say(1, skill="mine:open-pr", tool_id="a")])
+        later = (T0 + timedelta(days=1)).strftime("%Y-%m-%d")
+        d, _ = self.run_main("--since", later)
+        self.assertEqual(d["status"]["uses"], 0)
+        with self.assertRaises(SystemExit):
+            self.run_main("--since", "not-a-date")
+
+    def test_an_empty_catalog_warns(self):
+        self.transcript([human(0, "go"), say(1, skill="mine:open-pr", tool_id="a")])
+        out = os.path.join(self.tmp.name, "out", "e.json")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            sc.main(
+                [
+                    "--projects-root",
+                    self.projects,
+                    "--plugins-file",
+                    os.path.join(self.tmp.name, "x.json"),
+                    "--skills-dir",
+                    os.path.join(self.tmp.name, "none"),
+                    "--out",
+                    out,
+                ]
+            )
+        self.assertIn("the skill catalog is empty", buf.getvalue())
 
     def test_skip_session_and_plugin_filter(self):
         self.transcript([human(0, "x"), say(1, skill="notes")], sid="retro")
