@@ -134,6 +134,18 @@ class HelperTests(unittest.TestCase):
     def test_summary_is_clipped(self):
         self.assertTrue((rr.summary_of("x " * 400, n=50) or "").endswith("…"))
 
+    def test_size_label_by_files_and_lines(self):
+        self.assertEqual(rr.size_label(1, 10, 5), "tiny")
+        self.assertEqual(rr.size_label(2, 30, 20), "tiny")
+        self.assertEqual(rr.size_label(3, 10, 5), "small")
+        self.assertEqual(rr.size_label(5, 200, 100), "small")
+        self.assertEqual(rr.size_label(6, 10, 5), "big")
+        self.assertEqual(rr.size_label(2, 300, 50), "big")
+
+    def test_size_label_unknown_without_counts(self):
+        self.assertIsNone(rr.size_label(None, 10, 5))
+        self.assertIsNone(rr.size_label(3, None, None))
+
 
 class StackTests(unittest.TestCase):
     def rows(self, *specs):

@@ -85,8 +85,10 @@ The output is JSON Lines:
 
 - `session`: the seed session(s) and each related one, with `why` (shares a
   PR, same branch, same ticket, same topic).
-- `pr`: `ref`, `url`, `title`, `state`, `draft`, `base`, `head`, size,
-  `review_decision`, `requested`, `reviewers` (requested users and teams
+- `pr`: `ref`, `url`, `title`, `state`, `draft`, `base`, `head`, size
+  (`files`, `additions`, `deletions`, and `size_label`: `tiny` for up to 2
+  files and 50 changed lines, `small` for up to 5 files and 300 lines, `big`
+  above that, null when GitHub gave no counts), `review_decision`, `requested`, `reviewers` (requested users and teams
   plus anyone who already reviewed, minus the author), `openspec` (each
   active OpenSpec change the PR touches, with `change`, `dir`, `done` and
   `total` tasks from its `tasks.md` at the PR head), `attention` (`draft`,
@@ -181,11 +183,27 @@ Layout:
 <0-3 footer lines>
 ```
 
+- **Size.** Tell the reviewer up front how much reading the ask is. Take
+  the word from `size_label`, and fold it into the opener:
+
+  | `size_label` | One PR | Several PRs |
+  |---|---|---|
+  | `tiny` | "Tiny one to review:" | "3 tiny PRs for <topic>, quick to review." |
+  | `small` | "Small PR to review:" | "3 small PRs for <topic> are ready for review." |
+  | `big` | "Bigger PR to review, <N> files:" | "Next 3 PRs for <topic> are ready, one of them bigger." |
+
+  When the PRs of a batch differ in size, the opener names the largest
+  ("mostly small, #43 is bigger") and the line of each `big` PR ends with
+  "(bigger, <N> files)". Null `size_label`: say nothing about size, never
+  guess.
 - **Opener.** When the user gives one ("give me a slack like: Next stack for
-  the editor:"), use it word for word as the first line. Otherwise one plain
-  line: "Next 3 stacked PRs for <topic> are ready for review."
-- **One PR:** no headers. "Could someone review this small one? <url>", then
-  one or two sentences: what it changes, why, and how it was checked.
+  the editor:"), use it word for word as the first line, and put the size
+  word in the intent sentence after it instead. Otherwise one plain line
+  that carries the size word: "Next 3 small stacked PRs for <topic> are
+  ready for review."
+- **One PR:** no headers. The size opener and the URL ("Small PR to review:
+  <url>"), then one or two sentences: what it changes, why, and how it was
+  checked.
 - **Only a stack, or only standalone PRs:** drop the header that has no
   items.
 - **Each line:** the full PR URL (Slack links a pasted URL, not `#N`), the
@@ -198,11 +216,15 @@ Layout:
   the reviewer.
 - **Length:** 5 to 15 lines.
 - **`short`:** no opener, no headers, no intent paragraph. One PR is one
-  line: `Please review <url> (<TICKET>): <what it adds or changes, with its
+  line: `<Size> PR to review: <url> (<TICKET>): <what it adds or changes, with its
   default and how to turn it on>. <what the user sees, in one sentence>.`
+  `<Size> PR to review:` is "Tiny one to review:", "Small PR to review:" or
+  "Bigger PR to review:"; plain `Please review` when `size_label` is null.
   The last sentence is the one footer fact that matters most, often "No
   visible change yet." when the PR only lays groundwork behind a flag.
-  Several PRs: `Please review in this order:` then one such line per PR
+  Several PRs: `Please review in
+  this order:`, with the size word folded in ("Please review these 3 small
+  PRs in this order:"), then one such line per PR
   (numbered for a stack, `•` for standalone), and at most one closing line.
 - **Format:** Slack mrkdwn: `*bold*` (single asterisks), `•` or `1.` lists, no
   `#` headings, no Markdown tables. Emoji: none, or one at most.
@@ -210,7 +232,7 @@ Layout:
 Example, a stack plus one standalone PR:
 
 ```
-Next batch for the export feature is ready for review. Together these let a user export a finished report as CSV; the first PR adds the API, the next two build the UI on it. Please review the stack in order:
+Next 4 small PRs for the export feature are ready for review. Together these let a user export a finished report as CSV; the first PR adds the API, the next two build the UI on it. Please review the stack in order:
 
 *Stack*, each on the one before, merge bottom-up:
 1. https://github.com/acme/app/pull/41 (PROJ-12): adds the export endpoint, streaming rows so large reports don't time out
@@ -226,7 +248,7 @@ All behind the `report-export` flag. Screenshots and test plan in each PR.
 Example, `short` for one PR:
 
 ```
-Please review https://github.com/acme/app/pull/52 (PROJ-21): adds the auto-save setting, off by default, with a toggle in the dev settings. No visible change yet.
+Small PR to review: https://github.com/acme/app/pull/52 (PROJ-21): adds the auto-save setting, off by default, with a toggle in the dev settings. No visible change yet.
 ```
 
 ## 5. Deliver
