@@ -63,7 +63,7 @@ from typing import Any
 
 # python3 -I leaves this script's folder off sys.path; the helpers sit next to it.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bm25  # noqa: E402
+import bm25  # noqa: E402  a copy of scripts/lib/bm25.py, kept identical by scripts/check-shared-files.sh
 import extract  # noqa: E402
 
 # Your messages after a use that count as your reaction to it.
