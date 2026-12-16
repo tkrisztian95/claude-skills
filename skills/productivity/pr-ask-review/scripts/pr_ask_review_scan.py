@@ -10,7 +10,7 @@ sessions, and the rest of every stack they sit in. Then reads each PR with
   session   a seed session or a related one: id, title, cwd, branches, end,
             state, why it is related, and the PRs it linked or mentioned
   pr        one PR: ref, url, title, state, draft, base, head, size (files,
-            additions, deletions, size_label tiny/small/big), review
+            additions, deletions, size_label tiny/small/medium/big), review
             decision, requested reviewers, reviewers so far, tickets, a short
             summary from its body, where it came from (sources), its place in
             a stack, the OpenSpec changes it touches with their task counts,
@@ -374,14 +374,16 @@ def reviewers_of(p: dict) -> list[str]:
     return out
 
 
-# Size buckets for the ask's wording ("Tiny one", "Small PR", "Bigger PR").
-# A PR is in a bucket only when both its file count and its changed lines fit.
+# Size buckets for the ask's wording ("Tiny one", "Small PR", "Medium PR",
+# "Big PR"). tiny and small need both the file count and the changed lines to
+# fit; big needs only one of them to reach its threshold.
 TINY_FILES, TINY_LINES = 2, 50
 SMALL_FILES, SMALL_LINES = 5, 300
+BIG_FILES, BIG_LINES = 30, 1500
 
 
 def size_label(files, additions, deletions) -> str | None:
-    """tiny, small or big from the changed files and lines; None when GitHub gave no counts."""
+    """tiny, small, medium or big from the changed files and lines; None when GitHub gave no counts."""
     if files is None or (additions is None and deletions is None):
         return None
     lines = (additions or 0) + (deletions or 0)
@@ -389,7 +391,9 @@ def size_label(files, additions, deletions) -> str | None:
         return "tiny"
     if files <= SMALL_FILES and lines <= SMALL_LINES:
         return "small"
-    return "big"
+    if files >= BIG_FILES or lines >= BIG_LINES:
+        return "big"
+    return "medium"
 
 
 def attention_of(p: dict) -> list[str]:

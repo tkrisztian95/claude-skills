@@ -88,7 +88,8 @@ The output is JSON Lines:
 - `pr`: `ref`, `url`, `title`, `state`, `draft`, `base`, `head`, size
   (`files`, `additions`, `deletions`, and `size_label`: `tiny` for up to 2
   files and 50 changed lines, `small` for up to 5 files and 300 lines, `big`
-  above that, null when GitHub gave no counts), `review_decision`, `requested`, `reviewers` (requested users and teams
+  from 30 files or 1500 lines, `medium` in between, null when GitHub gave no
+  counts), `review_decision`, `requested`, `reviewers` (requested users and teams
   plus anyone who already reviewed, minus the author), `openspec` (each
   active OpenSpec change the PR touches, with `change`, `dir`, `done` and
   `total` tasks from its `tasks.md` at the PR head), `attention` (`draft`,
@@ -190,12 +191,13 @@ Layout:
   |---|---|---|
   | `tiny` | "Tiny one to review:" | "3 tiny PRs for <topic>, quick to review." |
   | `small` | "Small PR to review:" | "3 small PRs for <topic> are ready for review." |
-  | `big` | "Bigger PR to review, <N> files:" | "Next 3 PRs for <topic> are ready, one of them bigger." |
+  | `medium` | "Medium PR to review, <N> files:" | "3 PRs for <topic> are ready for review, medium size." |
+  | `big` | "Big PR to review, <N> files:" | "Next 3 PRs for <topic> are ready, one of them big." |
 
   When the PRs of a batch differ in size, the opener names the largest
-  ("mostly small, #43 is bigger") and the line of each `big` PR ends with
-  "(bigger, <N> files)". Null `size_label`: say nothing about size, never
-  guess.
+  ("mostly small, #43 is big") and the line of each `medium` or `big` PR
+  ends with its size and file count ("(big, 42 files)"). Null `size_label`:
+  say nothing about size, never guess.
 - **Opener.** When the user gives one ("give me a slack like: Next stack for
   the editor:"), use it word for word as the first line, and put the size
   word in the intent sentence after it instead. Otherwise one plain line
@@ -218,8 +220,9 @@ Layout:
 - **`short`:** no opener, no headers, no intent paragraph. One PR is one
   line: `<Size> PR to review: <url> (<TICKET>): <what it adds or changes, with its
   default and how to turn it on>. <what the user sees, in one sentence>.`
-  `<Size> PR to review:` is "Tiny one to review:", "Small PR to review:" or
-  "Bigger PR to review:"; plain `Please review` when `size_label` is null.
+  `<Size> PR to review:` is "Tiny one to review:", "Small PR to review:",
+  "Medium PR to review:" or "Big PR to review:"; plain `Please review` when
+  `size_label` is null.
   The last sentence is the one footer fact that matters most, often "No
   visible change yet." when the PR only lays groundwork behind a flag.
   Several PRs: `Please review in

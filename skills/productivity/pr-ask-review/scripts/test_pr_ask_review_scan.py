@@ -139,8 +139,11 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(rr.size_label(2, 30, 20), "tiny")
         self.assertEqual(rr.size_label(3, 10, 5), "small")
         self.assertEqual(rr.size_label(5, 200, 100), "small")
-        self.assertEqual(rr.size_label(6, 10, 5), "big")
-        self.assertEqual(rr.size_label(2, 300, 50), "big")
+        self.assertEqual(rr.size_label(6, 10, 5), "medium")
+        self.assertEqual(rr.size_label(2, 300, 50), "medium")
+        self.assertEqual(rr.size_label(29, 1000, 400), "medium")
+        self.assertEqual(rr.size_label(30, 10, 5), "big")
+        self.assertEqual(rr.size_label(10, 1200, 400), "big")
 
     def test_size_label_unknown_without_counts(self):
         self.assertIsNone(rr.size_label(None, 10, 5))
