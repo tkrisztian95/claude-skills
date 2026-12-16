@@ -9,12 +9,18 @@ description: >-
   interrupts, denials and compactions. Then it scores your interactions 1–5 on
   an 8-dimension rubric with evidence, finds what slipped (open PRs, stale
   follow-ups, unverified merges), lists learnings, and proposes concrete fixes
-  (memory notes, CLAUDE.md rules, hooks, skills). It tracks scores over time, so
-  each retro shows the trend since the last one. Report stays local. Use when the
-  user says "retro", "retrospective", "review my sessions", "review my
-  conversations", "how am I using Claude", "rate my interactions", "what slipped
-  this week", "weekly review", "what did I forget", or "where are my gaps".
-argument-hint: "[days=10] [project-regex]"
+  (memory notes, CLAUDE.md rules, hooks, skills). It also scores every skill
+  you use: how often it loads on its own versus being typed, friction after it
+  loads (interrupts, denials, corrections), prompts that should have loaded it
+  and did not, and installed skills you never use, each with a verdict (keep,
+  fix description, fix steps, unused). It tracks scores over time, so each retro
+  shows the trend since the last one. Report stays local. Use when the user says
+  "retro", "retrospective", "review my sessions", "review my conversations",
+  "how am I using Claude", "rate my interactions", "what slipped this week",
+  "weekly review", "what did I forget", "where are my gaps", "retro on my skill
+  usage", "which skills work", "which skills do I never use", "evaluate my
+  skills" or "skill scorecard".
+argument-hint: "[days=10] [project-regex] [skills]"
 ---
 
 # Session retro
@@ -31,7 +37,8 @@ appeared.
 
 ## 1. Extract
 
-Parse the arguments: the first number is the window in days (default 10). Any
+Parse the arguments: the first number is the window in days (default 10). The
+word `skills` asks for the skill scorecard only (see "Skills only" below). Any
 other word is a regex on the project folder name.
 
 ```bash
@@ -48,7 +55,17 @@ injects. Repeat every warning and error the script prints, word for word. Do
 not summarize one away.
 <!-- /shared:relay-warnings -->
 
-The script is read-only and uses only the standard library. It writes:
+Then score the skills. Skills are used less often than messages are typed, so
+the window is at least 30 days:
+
+```bash
+python3 -I "${CLAUDE_SKILL_DIR}/scripts/skill_scorecard.py" --days <max(N, 30)> --out "$WORK/skills.json" \
+  [--skip-session <this session's id, if you know it>] [--project '<regex>']
+```
+
+Repeat its `warning:` lines word for word, as above.
+
+The scripts are read-only and use only the standard library. They write:
 
 - `stats.json`: the window-wide numbers. Read it in full. `base_merges`
   counts commands that merged the base into a feature branch (`git merge
@@ -77,8 +94,48 @@ The script is read-only and uses only the standard library. It writes:
   title, `ts`, text). Messages with fewer than 3 distinct words are left out.
   The grouping is by shared words (TF-IDF cosine), so a group can mix two
   asks that share vocabulary: check the examples before you count it.
+- `skills.json` (from `skill_scorecard.py`): the skill scorecard. Its catalog
+  is every installed skill (`~/.claude/plugins/installed_plugins.json` and
+  `~/.claude/skills`).
+  - `skills`: one record per skill used in the window, most used first.
+    - `started`: how each use began. `slash` means you typed it. `named`
+      means Claude loaded it because your message named it. `auto` means the
+      description alone made Claude load it. `chained` means another skill
+      handed over to it.
+    - `outcomes` and `friction_pct`: a use is `rough` when an interrupt, a
+      tool call you denied, or a correction in your next 2 messages followed
+      it. Classifier denials are counted apart: they are policy, not friction.
+    - `markers`: `result:` / `failed:` / `needs input:` lines after it.
+    - `triggers`: your messages that held every word of one of its quoted
+      trigger phrases. `hit_used` means it loaded. `missed` means nothing
+      loaded. `competed` means another skill loaded instead (see
+      `competed_with`). `in_context` means it had already loaded earlier in
+      the session. `phrases` names the phrases that matched, most hits first.
+    - `verdict` and `why`, plus `examples` of rough uses with your reaction.
+  - `unused`: installed skills with no use in the window, from plugins you
+    used and from `~/.claude/skills`. A skill whose triggers missed 2 or more
+    times gets `fix description` instead of `unused`.
+  - `plugins`: per plugin, its skills, how many you used, and total uses. A
+    plugin with 0 used costs context in every session for nothing.
+  - `status`: what was scanned, the catalog size, slash commands that are not
+    skills, and warnings.
+
+  The verdicts are proposals from fixed thresholds. Check each one against its
+  examples before you report it:
+  - A missed trigger can be a phrase too generic to mean the skill ("follow-up",
+    "check again"). Then the fix is to drop or sharpen that phrase.
+  - A rough use can be an interrupt about something else.
+  - Some skills are meant to be typed by hand. A `check trigger` verdict on one
+    of those is fine.
 
 Skip the current session's own retro turns when you judge behaviour.
+
+### Skills only
+
+With the `skills` argument, run only `skill_scorecard.py` (window: the number
+given, else 30 days). Skip the extractor, the rubric and the open-loop check.
+Then go to "Skill scorecard" in step 5. Write the report with only that section
+and "Since last retro", and present as in step 6.
 
 ## 2. Load the history
 
@@ -138,6 +195,21 @@ Follow `${CLAUDE_SKILL_DIR}/references/report-template.md`.
   over a resolution to try harder. Point each action at the gap it fixes.
 - **Since last retro:** for each earlier action, say whether it happened and
   whether its target score moved.
+- **Skill scorecard:** follow the template's section. Give one row per skill
+  with 3 or more uses, plus every skill whose verdict is not `keep` or `too few
+  uses`. Give each verdict its evidence: the `why`, one example, and the
+  matching phrase for a trigger verdict. Then list unused skills, and plugins
+  with 0 used. Compare with the `skills` block of the last scores file, if it
+  has one: name verdicts that changed and skills whose friction moved by 20
+  points or more. Each `fix description`, `fix steps` or unused verdict you
+  keep after checking can become a `skill` action:
+  - sharpen or drop a trigger phrase;
+  - fix the step where uses go rough;
+  - move the skill to an unshipped folder, or remove it;
+  - uninstall a plugin you never use.
+
+  Only the user decides. Removing a skill from a repo they own goes through
+  that repo's normal flow.
 
 Save the report as `$RETRO_DIR/<YYYY-MM-DD>.md`. Save the scores as
 `$RETRO_DIR/<YYYY-MM-DD>.scores.json`:
@@ -147,8 +219,12 @@ Save the report as `$RETRO_DIR/<YYYY-MM-DD>.md`. Save the scores as
  "scores": {"intent": 0, "consent": 0, "decisions": 0, "verification": 0,
             "loops": 0, "sessions": 0, "codify": 0, "data": 0},
  "overall": 0, "focus": "consent",
- "actions": [{"id": 1, "type": "hook", "summary": "..."}]}
+ "actions": [{"id": 1, "type": "hook", "summary": "..."}],
+ "skills": {"plugin:skill": {"uses": 0, "friction_pct": 0, "missed": 0, "verdict": "keep"}}}
 ```
+
+In a skills-only run, leave `scores` and `overall` out and write `"skills"`
+and `"actions"` only.
 
 Delete `$WORK` when you are done, because it holds a copy of the transcripts.
 
@@ -157,10 +233,12 @@ Delete `$WORK` when you are done, because it holds a copy of the transcripts.
 In chat, show:
 
 1. The scorecard table.
-2. The top 3 slips.
-3. The focus dimension.
-4. The proposed actions as a numbered list.
-5. The report path.
+2. The skill scorecard: the 5 most used skills, every `fix steps` and `fix
+   description` verdict, and the count of unused skills and unused plugins.
+3. The top 3 slips.
+4. The focus dimension.
+5. The proposed actions as a numbered list.
+6. The report path.
 
 Then ask which actions to apply. Apply nothing until the user picks.
 - **Memory notes and rule text:** write them once approved.

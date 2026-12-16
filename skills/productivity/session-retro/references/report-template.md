@@ -32,6 +32,24 @@ line each:
 
 - {date} {repo} PR {n}: {none given | no reason}
 
+## Skill scorecard
+
+From `skills.json` ({since} to {until}, {uses} uses of {n} skills). Verdicts are
+checked against their examples. One row per skill with 3 or more uses, plus
+every skill whose verdict is not `keep` or `too few uses`:
+
+| Skill | Uses | Started (typed / named / auto / chained) | Rough | Triggers (loaded / missed) | Verdict | Why (evidence) |
+| --- | --- | --- | --- | --- | --- | --- |
+| open-pr | 78 | 2 / 2 / 66 / 8 | 0% | 36 / 36 | keep | 50% of matching messages loaded it |
+| wrap | 3 | 3 / 0 / 0 / 0 | 0% | 0 / 24 | fix description | phrase "follow-up" matched 25 messages that were not wrap-ups: too generic |
+
+**Unused** (installed, no use in the window): {skills, grouped by plugin}.
+
+**Plugins you never used:** {plugin (n skills)}, … They cost context in every
+session.
+
+**Changed since last retro:** {verdict changes; friction moves of 20+ points}.
+
 ## Open loops
 
 Things started in the window that are not closed. One line each, with a link
