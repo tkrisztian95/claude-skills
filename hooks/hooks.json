@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_CONSENT_GATE\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/consent-gate.py\"; if [ ! -f \"$f\" ]; then echo \"consent gate: script not found at $f, gate is OFF\" >&2; exit 1; fi; exec python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_CONSENT_GATE\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/consent-gate.py\"; if [ ! -f \"$f\" ]; then echo \"consent gate: script not found at $f, gate is OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 15
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_CONSENT_GATE\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/consent-gate.py\"; if [ ! -f \"$f\" ]; then echo \"consent gate: script not found at $f, gate is OFF\" >&2; exit 1; fi; exec python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_CONSENT_GATE\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/consent-gate.py\"; if [ ! -f \"$f\" ]; then echo \"consent gate: script not found at $f, gate is OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 15
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/pr-quiz-gate.py\"; if [ ! -f \"$f\" ]; then echo \"pr-quiz gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "command": "p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/pr-quiz-gate.py\"; if [ ! -f \"$f\" ]; then echo \"pr-quiz gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 15
           }
         ]
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/pr-quiz-gate.py\"; if [ ! -f \"$f\" ]; then echo \"pr-quiz gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "command": "p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/pr-quiz-gate.py\"; if [ ! -f \"$f\" ]; then echo \"pr-quiz gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 15
           }
         ]
@@ -46,7 +46,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_READY_GATE\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ready-gate.py\"; if [ ! -f \"$f\" ]; then echo \"ready gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_READY_GATE\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ready-gate.py\"; if [ ! -f \"$f\" ]; then echo \"ready gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 15
           }
         ]
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_READY_GATE\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ready-gate.py\"; if [ ! -f \"$f\" ]; then echo \"ready gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_READY_GATE\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *gh*|*pull_request*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ready-gate.py\"; if [ ! -f \"$f\" ]; then echo \"ready gate: script not found at $f, gate is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 15
           }
         ]
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook session-start",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook session-start",
             "timeout": 10
           }
         ]
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook prompt",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook prompt",
             "timeout": 10
           }
         ]
@@ -87,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_CWD_CHECK\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *github.com*|*\\#[0-9]*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/cwd-check.py\"; if [ ! -f \"$f\" ]; then echo \"cwd check: script not found at $f, check is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_CWD_CHECK\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *github.com*|*\\#[0-9]*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/cwd-check.py\"; if [ ! -f \"$f\" ]; then echo \"cwd check: script not found at $f, check is OFF for this call\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 10
           }
         ]
@@ -99,7 +99,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook post-tool",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook post-tool",
             "timeout": 10
           }
         ]
@@ -109,7 +109,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook post-tool",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook post-tool",
             "timeout": 10
           }
         ]
@@ -119,7 +119,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *git*|*\"gh \"*|*acli*|*jira*|*linear*|*glab*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *git*|*\"gh \"*|*acli*|*jira*|*linear*|*glab*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 10
           }
         ]
@@ -129,7 +129,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 10
           }
         ]
@@ -139,7 +139,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec python3 \"$f\"",
+            "command": "[ \"$TKRISZTIAN95_TICKET_START\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/scripts/ticket-start.py\"; if [ ! -f \"$f\" ]; then echo \"ticket-start hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\"",
             "timeout": 10
           }
         ]
@@ -149,7 +149,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *\"gh pr \"*|*\"glab mr \"*|*checkout*|*switch*|*worktree*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\" hook",
+            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *\"gh pr \"*|*\"glab mr \"*|*checkout*|*switch*|*worktree*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook",
             "timeout": 10
           }
         ]
@@ -159,7 +159,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook",
+            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook",
             "timeout": 10
           }
         ]
@@ -169,7 +169,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *game-plan*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | python3 \"$f\" hook",
+            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *game-plan*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook",
             "timeout": 10
           }
         ]
@@ -180,7 +180,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec python3 \"$f\" hook stop",
+            "command": "[ \"$TKRISZTIAN95_FOCUS\" = 1 ] || exit 0; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/focus/scripts/focus.py\"; if [ ! -f \"$f\" ]; then echo \"focus hook: script not found at $f, hints are OFF\" >&2; exit 1; fi; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook stop",
             "timeout": 10
           }
         ]

@@ -216,7 +216,7 @@ merge, submit, resolve, publish, share or mark. **Never gated:** `git push`,
 `gh pr edit`, reads, local files, and Claude in Chrome's `tabs_*` tools, which
 only open, close or switch a tab on your machine.
 
-It is off by default. It needs `python3`.
+It is off by default. It needs Python 3 (`python3`, `python` or `py`).
 
 **Enable** it by setting the env var in `~/.claude/settings.json` (or in a
 project's `.claude/settings.local.json` for one repo only), then start a new
@@ -301,7 +301,7 @@ hard-mode skip.
 answer cannot be parsed, the hook allows the call. Claude Code then shows a
 hook-error notice whose first line is
 `pr-quiz gate: <reason>, gate is OFF for this call`. The hook never blocks on
-its own error. It needs `python3`.
+its own error. It needs Python 3 (`python3`, `python` or `py`).
 
 The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
 [`scripts/pr-quiz-gate.py`](./scripts/pr-quiz-gate.py). As with the consent
@@ -335,7 +335,7 @@ question is not an override.
 server's approving review tools and `update_pull_request` with `draft: false`.
 
 It is on by default. **Disable** it with `TKRISZTIAN95_READY_GATE=0` in `env`
-of `~/.claude/settings.json`. It needs `python3` and `gh`.
+of `~/.claude/settings.json`. It needs Python 3 (`python3`, `python` or `py`) and `gh`.
 
 **Failure.** The gate never blocks on its own error. If `gh` is missing or
 fails, there is no network or an answer cannot be parsed, it allows the call,
@@ -378,7 +378,7 @@ connected to them, and only once the PR exists.
   it. Any other ticket write still needs your words.
 
 State is one file per session in `~/.claude/ticket-start/` (or
-`$TICKET_START_DIR`), deleted after 14 days. It needs `python3`.
+`$TICKET_START_DIR`), deleted after 14 days. It needs Python 3 (`python3`, `python` or `py`).
 
 It is on by default because it only adds context. **Disable** it with
 `TKRISZTIAN95_TICKET_START=0` in `env` of `~/.claude/settings.json`.
@@ -421,7 +421,7 @@ out from the work sessions: `(planning)` when the Skill tool loads
 artifact (MCP `publish_version` or `publish_files`). Say yes and Claude runs the `rename-suggest` skill's `apply`,
 which writes the name the way `/rename` does. It stays quiet when the name
 already ends with that status. On a new branch it stays quiet when the name
-already follows the format. It needs `python3` and `git`.
+already follows the format. It needs Python 3 (`python3`, `python` or `py`) and `git`.
 
 It is on by default because it only adds context. **Disable** it with
 `TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of `~/.claude/settings.json`.
@@ -453,7 +453,7 @@ warning when the folder is not a git repo, has no GitHub remote, or when the
 named repo is one of its remotes (`origin`, or `upstream` in a fork).
 
 State is one file per session in `~/.claude/cwd-check/` (or `$CWD_CHECK_DIR`),
-deleted after 14 days. It needs `python3` and `git`.
+deleted after 14 days. It needs Python 3 (`python3`, `python` or `py`) and `git`.
 
 It is on by default because it only adds context. **Disable** it with
 `TKRISZTIAN95_CWD_CHECK=0` in `env` of `~/.claude/settings.json`.
@@ -503,7 +503,7 @@ and `off` shows nothing and only adds context.
 
 It is off by default. **Enable** it with `TKRISZTIAN95_FOCUS=1` in `env` of
 `~/.claude/settings.json` (or a project's `.claude/settings.local.json`), then
-start a new session. It needs `python3` and `git`.
+start a new session. It needs Python 3 (`python3`, `python` or `py`) and `git`.
 
 **Failure.** The hooks never block. A broken config or registry shows
 `focus hook: <reason>, hints are OFF for this call`. A missing script shows
