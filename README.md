@@ -122,6 +122,7 @@ fails CI when a PR forgets. After the merge, installed users run
 |-------|--------------|
 | [address-review](./skills/productivity/address-review/SKILL.md) | Address review feedback on your PR with evidence: probe each claim (reproduce it and try to disprove it), fix with red→green plus an inverse check, move pre-existing issues to a follow-up unless the PR needs the fix. Keeps a per-PR ledger; an optional PreToolUse hook blocks thread replies/resolves until the ledger holds the evidence. Shows every reply as one batch and posts only after you name the action. |
 | [focus](./skills/productivity/focus/SKILL.md) | Keep track of what you are working on: one private Claude artifact board per topic (a project or problem domain) with its goal, in/out of scope, every linked PR across repos (checks, review decision, open threads, address-review ledger progress), "Needs you, in suggested order" and "Waiting on others" cards, a topic tree of what branched off and what needs follow-up, the sessions on it and a drift log. Topics are grouped into buckets by folder, so work and personal never mix. Sessions on a topic's branch join it and update its board; opt-in hooks (`TKRISZTIAN95_FOCUS=1`) give hints in untracked sessions and warn on every off-topic prompt. |
+| [followups](./skills/productivity/followups/SKILL.md) | Bring back post-merge checks that would otherwise be forgotten. A read-only scanner finds open issues labeled `post-merge-check` and merged PRs whose test plan still has unticked, untracked boxes. It reads each check's `verify after:` trigger (deploy, merge + N days, a date) and sorts them into due now, stale, ticked but still open, and not due yet. Then it helps run each due check and, on your yes, ticks it, closes the issue, snoozes it or tracks it. An optional weekly digest issue, kept current by a scheduled routine, notifies you through GitHub; `wrap` flags it when the routine stops. A SessionStart hook (on by default) says when checks are due in the repo you open. |
 | [github-image-upload](./skills/productivity/github-image-upload/SKILL.md) | Attach an image, screenshot, GIF or short video to a GitHub PR, issue or comment, which `gh` cannot do: upload it through the web comment box with browser automation, copy the `user-attachments` URL, clear the box without posting, then put the URL in the description (editing only the image section) or in a comment or review reply posted through `gh` after your OK. Checks the image for secrets first, never invents a URL, and checks that the image renders. Crops with a bundled script (ImageMagick, or CoreGraphics on macOS) instead of an improvised one. |
 | [handoff](./skills/productivity/handoff/SKILL.md) | Hand unfinished work to an independent agent or a fresh session that cannot see this conversation. Writes one self-contained file per ticket or task to `~/.claude/handoffs/<repo>/<ticket>.md` (outside the repo; `CLAUDE_HANDOFF_DIR` moves it): worktree and branch, identity check, state, exact steps, decisions already made, what not to do now, finish checks and where to stop. Then either replies with only one kickoff line per handoff to paste into the agents view (manual), or starts one named background session per handoff with `claude --bg`, confirms it in `claude agents` and gives the attach command (automatic; checks first that the skills the agent needs can load in a background session). Searches the tracker for an existing ticket when the work has none. Flags files that two parallel handoffs both touch, and uncommitted work a new worktree cannot see. Pushes, posts and moves nothing; starts sessions only in automatic mode, which you pick. |
 | [jira](./skills/productivity/jira/SKILL.md) | Create/edit/comment/transition/search Jira work items via the `acli` CLI, with an ADF rich-text reference. Org-agnostic — reads site/project from config. |
@@ -140,7 +141,7 @@ fails CI when a PR forgets. After the merge, installed users run
 ## Attribution footer
 
 Skills that write a PR body or post a comment under your account (`open-pr`,
-`ci-triage`, `pr-review`, `address-review`, `post-merge`, `wrap`,
+`ci-triage`, `pr-review`, `address-review`, `post-merge`, `wrap`, `followups`,
 `github-image-upload`) end it with an attribution footer. By default it is:
 
 ```
@@ -455,6 +456,33 @@ The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
 [`rename_suggest.py`](./skills/productivity/rename-suggest/scripts/rename_suggest.py).
 A `link-skills.sh` symlink install must copy its three `PostToolUse` entries
 into its own `settings.json`, as for the gates above.
+
+### Followups hint (on by default)
+
+A `SessionStart` hook for one failure: a post-merge check was tracked in a
+ticket, its trigger came and went, and nobody opened the ticket again.
+
+In a repo with a GitHub `origin`, it reads a per-repo cache in
+`~/.cache/tkrisztian95-skills/followups/` (or `$XDG_CACHE_HOME`). When
+post-merge checks are due there, it asks Claude to say so once at the end of
+its first reply and to suggest `/followups`. A cache older than 6 hours is
+refreshed in the background with the `followups` scanner, so the count can lag
+by one session. It stays silent outside a GitHub repo and when nothing is due.
+It needs Python 3 (`python3`, `python` or `py`), `git`, and `gh` for the
+refresh.
+
+It is on by default because it only adds context. **Disable** it with
+`TKRISZTIAN95_FOLLOWUPS=0` in `env` of `~/.claude/settings.json`.
+
+**Failure.** The hook never blocks. A failed refresh (gh missing or signed
+out) shows `followups hook: <reason>, post-merge checks for <repo> not
+checked`; a missing script shows `followups hook: script not found at
+<path>, hint is OFF`. Due checks still show up in `/followups` and `/wrap`.
+
+The hook ships in [`hooks/hooks.json`](./hooks/hooks.json) and runs
+[`followups_scan.py`](./skills/productivity/followups/scripts/followups_scan.py).
+A `link-skills.sh` symlink install must copy its `SessionStart` entry into its
+own `settings.json`, as for the gates above.
 
 ### Wrong-folder warning (on by default)
 

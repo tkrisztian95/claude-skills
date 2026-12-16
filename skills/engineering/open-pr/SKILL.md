@@ -197,6 +197,22 @@ is forgotten.
   - Link the item to where it is tracked: `- [ ] Verify X in prod — tracked in
     PROJ-123`. Show the ticket edit or the new issue as a draft first, and write
     it only after the user's OK.
+- **Mark it so it comes back.** A check in a ticket is still forgotten when
+  nothing raises it again. Give every tracked check a way back, in the same
+  draft:
+  - the `post-merge-check` label on the issue or ticket that holds it. On
+    GitHub, create the label once per repo when `gh label list` lacks it:
+    `gh label create post-merge-check --description "Check to run after
+    merge or deploy"`. In Linear or Jira, use a label of the same name;
+  - the PR it came from on the check's line (`from owner/repo#41`), so a
+    trigger can count from the merge;
+  - a trigger at the end of the check's line when it is not due right after
+    the merge: `(verify after: deploy)`, `(verify after: merge + 3d)` or
+    `(verify after: 2027-01-15)`.
+
+  The `followups` skill, if installed, finds labeled checks again and says
+  which are due. Remove the label, or close the issue, once every check on it
+  has passed.
 <!-- /shared:post-merge-followup -->
 
 1. **Spot them** while writing the test plan: anything that cannot be checked
@@ -207,7 +223,9 @@ is forgotten.
    (`gh issue list --state open --search "<words>"`).
 3. **Draft the follow-up** per the rule above: the checklist item or comment for
    the originating ticket, or a new issue (title, what to verify, how, where,
-   what "done" looks like, the PR URL). Show the drafts with the PR draft.
+   what "done" looks like, the PR URL). Add the `post-merge-check` label, the
+   PR reference and a `verify after:` trigger when it is not due right at the
+   merge (see "Mark it so it comes back"). Show the drafts with the PR draft.
 4. **Write them only after the user's OK.** Create the PR first, then edit the
    ticket or create the issue with the PR URL in it, then add the link to each
    test-plan item with the safe-edit flow in "Updating an existing PR body".

@@ -205,6 +205,11 @@ class GateTest(unittest.TestCase):
         self.e.answer(body=body, checks=GREEN)
         self.assertAllowed(self.run_gate(bash("gh pr ready 12 -R o/r")))
 
+    def test_verify_after_trigger_marks_post_merge(self):
+        body = "## Test plan\n- [x] unit tests\n- [ ] error rate stays low (verify after: merge + 3d)\n"
+        self.e.answer(body=body, checks=GREEN)
+        self.assertAllowed(self.run_gate(bash("gh pr ready 12 -R o/r")))
+
     def test_boxes_in_code_and_comments_are_ignored(self):
         body = (
             "## Test plan\n- [x] done\n```\n- [ ] example in a fence\n```\n<!-- template:\n- [ ] a template hint\n-->\n"

@@ -245,7 +245,11 @@ Two transitions need more words:
   goes into the originating ticket, or a new issue when there is none. `open-pr`
   and `ship-stack` draft that before the merge. `post-merge` offers to track
   any that are still untracked right after you say "merged", and `wrap` flags
-  merged PRs whose unticked items are not tracked anywhere.
+  merged PRs whose unticked items are not tracked anywhere. Every tracked
+  check gets the `post-merge-check` label and an optional `verify after:`
+  trigger (deploy, merge + N days, a date). `followups` finds them again and
+  says which are due. Three things bring it back to you: a session-start hint
+  in that repo, a line in `wrap`, and an optional weekly digest issue.
 
 ## 3. What runs without you asking
 
@@ -260,6 +264,7 @@ flowchart LR
     setup["/tkrisztian95-skills-setup<br/>user only"]
     ship["/ship-stack<br/>personal, not shipped"]
     wrap["/wrap"]
+    followups["/followups"]
     retro["/session-retro"]
     focusc["/focus"]
   end
@@ -289,6 +294,7 @@ flowchart LR
     readygate{{"readiness gate<br/>ready, approve"}}
     replygate{{"review-reply gate<br/>thread replies"}}
     focushints{{"focus hints<br/>topic, drift, PR events"}}
+    followhint{{"followups hint<br/>checks due in this repo"}}
   end
 
   ship --> openpr
@@ -298,6 +304,9 @@ flowchart LR
   wrap -.->|"hands off"| openpr
   wrap -.->|"hands off"| addr
   postmerge -.->|"ticket to Done, post-merge checks, on your yes"| tracker
+  wrap -.->|"due count"| followups
+  followhint -.->|"suggests"| followups
+  followups -.->|"tick, close, snooze, on your yes"| tracker
   retro -->|"reads"| qlog
   setup -.->|"writes, on your yes"| qcfg
   setup -.->|"env var, on your yes"| consent
@@ -356,7 +365,8 @@ tool names, not skills, so it covers any skill that runs these:
 - `linear` writes through the Linear MCP tools (`save_issue`, `save_comment`);
 - `wrap`'s outward items: comments, marking ready, closing a PR, ticket moves;
 - `post-merge`'s ticket moves and new issues (its remote-branch delete is a
-  `git push`, held only by the skill's own rule).
+  `git push`, held only by the skill's own rule);
+- `followups`' issue closes, comments and the digest issue it creates.
 
 It never covers `gh pr edit` or `git push`. So `ship-stack`'s reviewer requests
 and retargets, every PR-body edit, and pushes are held only by the skills' own
@@ -393,6 +403,9 @@ The calls, with their source:
 | `wrap` | `recap` | lists today's other sessions with `recap`'s scanner; one FYI line when `recap` is not installed | `wrap` section 2 |
 | `focus` | `wrap` | `/focus done` runs `wrap` first, if installed | `focus` "Other commands" |
 | `post-merge` | `jira`, `linear` or `gh issue` | moves the linked ticket to Done and tracks untracked post-merge checks, each on your yes | `post-merge` section 6 |
+| `wrap` | `followups` | one line with the count of post-merge checks due, and a stale weekly digest; one FYI line when `followups` is not installed | `wrap` section 4 |
+| `followups` | `gh issue`, `linear` or `jira` | ticks, closes, snoozes or tracks a check, each on your yes | `followups` sections 2 and 4 |
+| `followups` | `schedule` | creates the weekly digest routine, on your yes | `followups` section 5 |
 | `focus` | review ledger | reads each linked PR's `address-review` ledger for the board's progress bar | `focus` "/focus (no arguments)" |
 | `sonar-gate` | none | not a skill call: it offers to write `.claude/sonar.md`, or tells you to run `/tkrisztian95-skills-setup` | `sonar-gate` "Configuration" |
 
@@ -407,9 +420,10 @@ The calls, with their source:
 | **Ticket start** (`scripts/ticket-start.py`) | nothing: `PostToolUse` (Bash, `EnterWorktree`, MCP issue/ticket/work-item tools and `create_pull_request`) remembers tickets created in the session and their state. When work on one starts (a branch, worktree, commit or PR that names its key) while it is still not started, it tells Claude, once per ticket, to read its state and move it to In Progress, without asking, and say so in one line. Works with any tracker that has an MCP server or the `acli`, `jira`, `gh`, `glab` or `linear` CLI. The consent gate lets that one move through | on by default; `TKRISZTIAN95_TICKET_START=0` turns it off | Never blocks. Shows `ticket-start hook: <reason>, hint is OFF for this call`, or `ticket-start hook: script not found at <path>, hint is OFF`. A ticket it missed still shows up in `/wrap` ticket drift. |
 | **Wrong-folder warning** (`scripts/cwd-check.py`) | nothing: `UserPromptSubmit`. When a prompt names a GitHub PR, issue or repo URL, or `OWNER/REPO#N`, that matches none of the folder's GitHub remotes, it asks Claude to warn you once per repo per session, and to suggest a session in that repo or a worktree of it, since transcripts and per-project memory are filed by folder | on by default; `TKRISZTIAN95_CWD_CHECK=0` turns it off | Never blocks. Shows `cwd check: <reason>, check is OFF for this call`, or `cwd check: script not found at <path>, check is OFF for this call`. |
 | **Rename suggest** (`rename-suggest/scripts/rename_suggest.py hook`) | nothing: `UserPromptSubmit` (a prompt that asks to review a linked PR) and `PostToolUse` (Bash, `EnterWorktree`, `EnterPlanMode`, `ExitPlanMode`, `Skill`, MCP pull-request, review and artifact publish tools). When a branch or worktree starts, a PR is opened, marked ready, merged or closed, you ask for a review of someone else's PR, check it out or submit a review, the Skill tool loads `game-plan`, a session with a plan name publishes an artifact, or the work changes phase (plan mode on or off, the Skill tool loading `self-review`, `address-review`, `ci-triage`, a brainstorming or debugging skill), it asks Claude to end its reply with a `/rename [bucket] <Project> - <TICKET> <task> (<phase>, <status>)` line (optional `[work]` / `[personal]` from the focus config's bucket folders; a session that goes on after its PR keeps it: `(draft PR #45, after #42)`) (`<Project> - review <TICKET> <task> (alice's PR #N)` for a review of someone else's PR, `<Project> - game plan <TICKET> <goal> (<plan status>)` for a planning session), and to run `rename_suggest.py apply` if you say yes. Quiet when the name already ends with that status or names that phase | on by default; `TKRISZTIAN95_RENAME_SUGGEST=0` turns it off; `TKRISZTIAN95_RENAME_BUCKET=1` adds the bucket tag, `short` as `[w]` / `[p]` | Never blocks. Shows `rename-suggest hook: <reason>, hint is OFF for this call`, or `rename-suggest hook: script not found at <path>, hint is OFF`. |
+| **Followups hint** (`followups/scripts/followups_scan.py hook session-start`) | nothing: `SessionStart`. In a GitHub repo it reads a per-repo cache in `~/.cache/tkrisztian95-skills/followups/` and, when post-merge checks are due there, asks Claude to say so once and suggest `/followups`. It refreshes a cache older than 6 hours in the background, so the count can lag one session | on by default; `TKRISZTIAN95_FOLLOWUPS=0` turns it off | Never blocks. A failed refresh (gh missing or signed out) shows `followups hook: <reason>, post-merge checks for <repo> not checked`, or `followups hook: script not found at <path>, hint is OFF`. Due checks still show up in `/followups` and `/wrap`. |
 | **Focus hints** (`focus/scripts/focus.py hook`) | nothing: `SessionStart`, `UserPromptSubmit` and `PostToolUse` (Bash, and the GitHub MCP server's PR tools) add context and a status line. They name the session's topic and board, restate its scope for the drift check, hint in untracked sessions, and ask to link new PRs and branches or refresh the board. `Stop` counts drift warnings and turns marker lines in Claude's reply (`↳ Follow-up:`, `⑂ Branch:`, `⏸ Parked:`, `⏳ Waiting:`, `✓ Done:`) into topic tree items | `TKRISZTIAN95_FOCUS=1`, like the consent gate. `hints` in `~/.claude/focus/config.json` sets how much shows: `all`, `start` or `off` | Never blocks. Shows `focus hook: <reason>, hints are OFF for this call`, or `focus hook: script not found at <path>, hints are OFF`. |
 
-The consent, pr-quiz and readiness gates, the ticket-start and rename-suggest hooks, the wrong-folder warning and the focus hints ship in `hooks/hooks.json` and load only with the
+The consent, pr-quiz and readiness gates, the ticket-start, rename-suggest and followups hooks, the wrong-folder warning and the focus hints ship in `hooks/hooks.json` and load only with the
 plugin. A `link-skills.sh --all` install must copy them into its own
 `settings.json`, as the [README hooks section](../README.md#hooks) shows. The
 review-reply gate is part of the skill, so it works for both installs.
@@ -436,6 +450,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "retro", "what slipped this week" | `session-retro` | the same slip every week | `SESSION_RETRO_DIR` (default `~/.claude/retros`) |
 | "/focus", "what am I working on", "I lost track" | `focus` | losing the thread across sessions, repos and PRs; drifting off-topic in one session; follow-ups that branch off and get forgotten | `~/.claude/focus/config.json` (buckets by folder, hint level), or `CLAUDE_FOCUS_DIR`; `TKRISZTIAN95_FOCUS=1` for the hooks |
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks, sessions left waiting on you | none |
+| "followups", "what post-merge checks are due", "set up the weekly follow-up digest" | `followups` | post-merge checks tracked in a ticket and never run, a check ticked without evidence, a digest routine that stopped without anyone noticing | label `post-merge-check`; `TKRISZTIAN95_FOLLOWUPS=0` turns the hook off; needs `gh` |
 | "merged", "merged, clean up", "merged, what now?" | `post-merge` | a leftover remote branch, worktree or local branch; discarded uncommitted work; a ticket left In Review; post-merge checks nobody tracks; an installed plugin that never got the change | none; needs `gh`; reads `~/.claude/plugins` (or `CLAUDE_CONFIG_DIR`) for the installed marketplace |
 | "give me a slack to ask review for the stack", "short slack for PR 123" | `pr-ask-review` | a review ask with no "why", a stack listed out of order, PRs from a related session forgotten, a draft nobody is notified about, a message posted without your word | none; needs `gh`; reads `~/.claude/projects` and, when used, `~/.claude/focus` |
 | "/recap", "what was that session about", "where did I leave off" | `recap` | forgetting what a session was for, resuming a session that is still running, a recap that leaves your machine | none; reads `~/.claude/projects` and `~/.claude/sessions` |

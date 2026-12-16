@@ -74,6 +74,22 @@ These rules hold in every step, in auto and bypass permission modes too.
   - Link the item to where it is tracked: `- [ ] Verify X in prod — tracked in
     PROJ-123`. Show the ticket edit or the new issue as a draft first, and write
     it only after the user's OK.
+- **Mark it so it comes back.** A check in a ticket is still forgotten when
+  nothing raises it again. Give every tracked check a way back, in the same
+  draft:
+  - the `post-merge-check` label on the issue or ticket that holds it. On
+    GitHub, create the label once per repo when `gh label list` lacks it:
+    `gh label create post-merge-check --description "Check to run after
+    merge or deploy"`. In Linear or Jira, use a label of the same name;
+  - the PR it came from on the check's line (`from owner/repo#41`), so a
+    trigger can count from the merge;
+  - a trigger at the end of the check's line when it is not due right after
+    the merge: `(verify after: deploy)`, `(verify after: merge + 3d)` or
+    `(verify after: 2027-01-15)`.
+
+  The `followups` skill, if installed, finds labeled checks again and says
+  which are due. Remove the label, or close the issue, once every check on it
+  has passed.
 <!-- /shared:post-merge-followup -->
 - **Outward actions need an explicit verb.** Marking ready, requesting
   reviewers, retargeting a PR, deleting a remote branch, posting to a shared
