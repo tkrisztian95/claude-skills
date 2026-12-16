@@ -250,6 +250,17 @@ class Outcomes(Fixture):
         self.assertEqual((s["uses"][0]["denials_user"], s["uses"][0]["interrupts"]), (1, 0))
 
 
+class Contractions(unittest.TestCase):
+    def test_a_contraction_adds_no_one_letter_word(self):
+        found = dict(sc.phrases('Use for "it\'s merged" or "what\'s left open".'))
+        self.assertNotIn("it's merged", found)  # one real word left: too weak to match on
+        self.assertEqual(found["what's left open"], frozenset({"left", "open"}))
+
+    def test_a_contraction_in_a_message_does_not_complete_a_phrase(self):
+        cat = sc.Catalog([dict(name="w", short="w", plugin=None, description="", phrases=sc.phrases('"what\'s left"'))])
+        self.assertEqual(cat.matches("let's see what is left"), {})
+
+
 class Verdict(unittest.TestCase):
     def rec(self, uses, rough=0, started=None, missed=0, hit=0, failed=0):
         recall = round(100 * hit / (hit + missed), 1) if hit + missed else None

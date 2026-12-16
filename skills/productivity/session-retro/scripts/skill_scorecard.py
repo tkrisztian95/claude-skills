@@ -108,11 +108,16 @@ def read_skill(path: str) -> tuple[str, str] | None:
     return (name.group(1) if name else folder), description
 
 
+def words_of(text: str) -> set[str]:
+    """bm25 tokens without 1-letter ones: a contraction ("it's") leaves an "s" that almost every message has."""
+    return {t for t in bm25.tokenize(text) if len(t) > 1}
+
+
 def phrases(description: str) -> list[tuple[str, frozenset[str]]]:
     """(phrase, its token set) for the phrases quoted in a description that have at least 2 distinct words."""
     found = []
     for p in dict.fromkeys(QUOTED.findall(description)):
-        toks = frozenset(bm25.tokenize(p))
+        toks = frozenset(words_of(p))
         if len(toks) >= 2:
             found.append((p, toks))
     return found
@@ -215,7 +220,7 @@ class Catalog:
 
     def matches(self, text: str) -> dict[str, str]:
         """{skill: the longest of its quoted trigger phrases whose every word is in text}."""
-        toks = set(bm25.tokenize(text))
+        toks = words_of(text)
         hits: dict[str, tuple[int, str]] = {}
         for tok in toks:
             for name, phrase, ph in self.index.get(tok, ()):
