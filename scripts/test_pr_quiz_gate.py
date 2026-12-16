@@ -2,7 +2,8 @@
 """Tests for pr-quiz-gate.py. Run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
 Each test builds a temp plugin root holding a copy of the gate (and the
-consent-gate.py parser it imports), a fake `gh` on PATH and a fake
+consent-gate.py parser it imports, and the py.sh interpreter picker the hook
+commands run it through), a fake `gh` on PATH and a fake
 pr_quiz.py resolver that prints a canned `status` / `mode` answer. Both fakes
 record their calls, so a test can assert that a non-gated command never reaches
 `gh`. Exit codes: 0 = allow, 2 = block, 1 = fail open with a visible notice.
@@ -27,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 GATE = os.path.join(HERE, "pr-quiz-gate.py")
 PARSER = os.path.join(HERE, "consent-gate.py")
+PY_SH = os.path.join(HERE, "py.sh")
 HOOKS_JSON = os.path.join(ROOT, "hooks", "hooks.json")
 RESOLVER_REL = os.path.join("skills", "productivity", "pr-quiz", "scripts", "pr_quiz.py")
 REAL_RESOLVER = os.environ.get("PR_QUIZ_RESOLVER_UNDER_TEST") or os.path.join(ROOT, RESOLVER_REL)
@@ -207,6 +209,7 @@ class Env:
         os.makedirs(os.path.join(self.plugin, "scripts"))
         shutil.copy(GATE, os.path.join(self.plugin, "scripts", "pr-quiz-gate.py"))
         shutil.copy(PARSER, os.path.join(self.plugin, "scripts", "consent-gate.py"))
+        shutil.copy(PY_SH, os.path.join(self.plugin, "scripts", "py.sh"))
         self.resolver = os.path.join(self.plugin, RESOLVER_REL)
         os.makedirs(os.path.dirname(self.resolver))
         if real_resolver:
