@@ -21,6 +21,9 @@ Each poll is one `gh api graphql` call. Events, one line each:
     checks       the head commit's check rollup left PENDING (SUCCESS,
                  FAILURE, ERROR) or changed between terminal states
     conflicts    the PR started or stopped conflicting with its base
+    behind       the PR fell behind its base (GitHub's "Update branch") or
+                 caught up again; GitHub reports it only when branch protection
+                 requires an up-to-date branch
     decision     the review decision changed
     draft / ready  the draft flag changed
     merged / closed  the PR ended; the watcher exits 0
@@ -59,7 +62,7 @@ QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      url state isDraft mergeable reviewDecision headRefOid
+      url state isDraft mergeable mergeStateStatus reviewDecision headRefOid
       commits(last: 1) { nodes { commit {
         oid author { name user { login } } statusCheckRollup { state }
       } } }
@@ -125,6 +128,7 @@ def normalize(data: dict) -> dict:
         "state": pr["state"],
         "isDraft": pr["isDraft"],
         "mergeable": pr["mergeable"],
+        "mergeState": pr.get("mergeStateStatus") or "UNKNOWN",
         "reviewDecision": pr.get("reviewDecision") or "NONE",
         "head": {"oid": pr["headRefOid"], "author": head_author},
         "checks": rollup,
@@ -191,6 +195,15 @@ def diff(old: dict, new: dict, me: str = "") -> tuple[list[str], bool]:
         elif old["mergeable"] == "CONFLICTING":
             events.append("conflicts: cleared")
 
+    # A state file from before mergeState existed has no key: report a PR that
+    # is already behind once, and nothing else.
+    old_ms, new_ms = old.get("mergeState"), new.get("mergeState") or "UNKNOWN"
+    if new_ms != old_ms and "UNKNOWN" not in (new_ms, old_ms):
+        if new_ms == "BEHIND":
+            events.append(f"behind: the PR is behind its base, update the branch {new['url']}")
+        elif old_ms == "BEHIND" and new_ms != "DIRTY":  # DIRTY reports as conflicts
+            events.append("behind: cleared, up to date with its base")
+
     if new["reviewDecision"] != old["reviewDecision"]:
         events.append(f"decision: {old['reviewDecision']} -> {new['reviewDecision']}")
 
@@ -207,10 +220,11 @@ def diff(old: dict, new: dict, me: str = "") -> tuple[list[str], bool]:
 
 def summary(snap: dict) -> str:
     unresolved = sum(1 for t in snap["threads"].values() if not t["resolved"])
+    behind = ", behind its base" if snap.get("mergeState") == "BEHIND" else ""
     return (
         f"watching {snap['url']}: head {snap['head']['oid'][:7]}, "
         f"{unresolved} unresolved thread(s), checks {snap['checks']}, "
-        f"decision {snap['reviewDecision']}"
+        f"decision {snap['reviewDecision']}{behind}"
     )
 
 
