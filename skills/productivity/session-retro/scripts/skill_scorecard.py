@@ -439,8 +439,9 @@ def verdict(rec: dict, min_uses: int = 3) -> tuple[str, str]:
         return "fix steps", (
             f"{rec['outcomes']['rough']} of {uses} uses had an interrupt, a denied tool call or a correction"
         )
-    if rec["markers"].get("failed", 0) * 4 >= uses:
-        return "fix steps", f"{rec['markers']['failed']} failed: marker(s) in {uses} uses"
+    failed = rec["outcomes"].get("failed", 0)
+    if failed * 4 >= uses:
+        return "fix steps", f"{failed} of {uses} uses ended with a failed: marker"
     if engine:
         return "keep", f"loaded by another skill in {chained} of {uses} uses; its own triggers are not judged"
     if rec["started"].get("slash", 0) == uses and uses >= 5:
@@ -481,7 +482,11 @@ def aggregate(sessions: list[dict], catalog: Catalog, plugins_filter: set[str], 
             sessions=len({u["session"] for u in us}),
             last_used=max(u["ts"] for u in us),
             started=dict(Counter(u["via"] for u in us)),
-            outcomes=dict(rough=n_rough, failed=failed, clean=sum(1 for u in us if not rough(u) and not failed)),
+            outcomes=dict(
+                rough=n_rough,
+                failed=failed,
+                clean=sum(1 for u in us if not rough(u) and not u["markers"].get("failed")),
+            ),
             friction_pct=extract.pct(n_rough, len(us)),
             corrections=sum(len(u["corrections"]) for u in us),
             interrupts=sum(u["interrupts"] for u in us),

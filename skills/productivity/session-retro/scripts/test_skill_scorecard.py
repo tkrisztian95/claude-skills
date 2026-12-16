@@ -213,14 +213,36 @@ class Triggers(Fixture):
         self.assertNotIn("mine:post-merge", t)
 
 
+class Outcomes(Fixture):
+    def agg(self, records):
+        return sc.aggregate([self.scan(records)], self.catalog, set(), 3)
+
+    def test_clean_counts_each_use_on_its_own(self):
+        recs = [human(0, "go")]
+        for i in range(8):
+            recs += [say(2 * i + 1, skill="mine:open-pr", tool_id=f"u{i}"), human(2 * i + 2, "ok")]
+        recs += [say(40, skill="mine:open-pr", tool_id="f"), say(41, "failed: could not push")]
+        out = self.agg(recs)["skills"][0]["outcomes"]
+        self.assertEqual(out, {"rough": 0, "failed": 1, "clean": 8})
+
+    def test_fix_steps_counts_failed_uses_not_failed_lines(self):
+        recs = [human(0, "go")]
+        for i in range(8):
+            recs += [say(2 * i + 1, skill="mine:open-pr", tool_id=f"u{i}"), human(2 * i + 2, "ok")]
+        recs += [say(40, skill="mine:open-pr", tool_id="f"), say(41, "failed: a\nfailed: b\nfailed: c")]
+        rec = self.agg(recs)["skills"][0]
+        self.assertEqual(rec["markers"]["failed"], 3)
+        self.assertNotEqual(rec["verdict"], "fix steps")
+
+
 class Verdict(unittest.TestCase):
     def rec(self, uses, rough=0, started=None, missed=0, hit=0, failed=0):
         recall = round(100 * hit / (hit + missed), 1) if hit + missed else None
         return dict(
             uses=uses,
             friction_pct=round(100 * rough / uses, 1) if uses else None,
-            outcomes=dict(rough=rough),
-            markers=dict(failed=failed) if failed else {},
+            outcomes=dict(rough=rough, failed=failed),
+            markers={},
             started=started or {"auto": uses},
             triggers=dict(missed=missed, hit_used=hit, recall_pct=recall),
         )
