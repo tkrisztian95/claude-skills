@@ -5,24 +5,24 @@ description: >-
   type, `/rename-suggest` builds it in a fixed format per kind of session,
   so parallel sessions stay apart in `claude --resume` and `/recap`. Your
   own work: `[bucket] <Project> - <TICKET> <task> (<phase>, <status>)`. The
-  optional bucket tag (`[work]`, `[personal]`) comes from your folders; the
-  phase says what the session does now (planning, implementing, fixing
-  review ...). Earlier PRs stay: `(draft PR #45, after #42)`. E.g.
+  bucket tag (`[work]`, `[personal]`) is optional; the phase says what the
+  session does now. Earlier PRs stay: `(draft PR #45, after #42)`. E.g.
   `shop-api - ABC-123 fix login redirect (self-review, draft PR #42)`. Also
   review (`- review ABC-77 cart totals (approved alice's PR #88)`), investigate
   (`(investigating)`) and planning-only (`- game plan ABC-300 checkout
-  redesign (plan published)`) names. Reads project, ticket key, PR status
+  redesign (plan published)`) names, and `OBSOLETE - ABC-123 fix login (now in
+  web-app)` for a session in the wrong place. Reads project, ticket key, PR status
   and your review state from git and `gh`. Suggests the `/rename` line, or
   applies it when asked. A bundled hook suggests it when a branch starts, a
-  PR changes state, you check out or review someone else's PR, `game-plan`
-  starts or publishes its map, or the work changes phase (plan mode, `self-review`,
-  `address-review`, `ci-triage`, brainstorming or debugging skills). Use
+  PR changes state, you review someone else's PR, `game-plan` starts or
+  publishes its map, or the work changes phase. Use
   when the user says "/rename-suggest", "name this session", "rename this
   session", "suggest a session name", "update the session name", "rename it
   to the PR status", "keep the earlier PRs in the name", "show the phase in
   the name", "show work or personal in the name", "name this review
-  session", or "I'm lost between my sessions".
-argument-hint: "[apply] [review <PR> | investigate | plan] [phase] [task words]"
+  session", "wrong session", "mark this session obsolete", or "I'm lost between
+  my sessions".
+argument-hint: "[apply] [review <PR> | investigate | plan | obsolete] [phase] [task words]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py *)
 ---
 
@@ -47,6 +47,7 @@ does:
 | review | `[bucket] <Project> - review <TICKET> <task> (<review status>)` | Someone else's PR: reviewing, testing or quizzing it. |
 | investigate | `[bucket] <Project> - <TICKET> <task> (investigating)` | No PR planned: debugging, a question, a spike. `(done)` when finished. |
 | plan | `[bucket] <Project> - game plan <TICKET> <task> (<plan status>)` | A planning session: it breaks a goal into steps (the `game-plan` skill), maybe publishes a map as an artifact, and builds nothing itself. The `game plan` words make it stand out from the work sessions it hands off to. |
+| obsolete | `OBSOLETE - <TICKET> <task> (now in <repo>)` | A session to leave: it was started in the wrong repo or folder, or all of its work was handed to another session. The word comes first, in capitals, with no bucket or project, so the row stands out in a list and in a title that is cut off. |
 
 | Part | Where it comes from |
 |---|---|
@@ -80,6 +81,7 @@ shop-api - review ABC-77 cart totals (changes requested on alice's PR #88)
 shop-api - ABC-140 why checkout is slow (investigating)
 shop-api - game plan ABC-300 checkout redesign (planning)
 shop-api - game plan ABC-300 checkout redesign (plan published)
+OBSOLETE - ABC-123 fix login redirect (now in web-app)
 ```
 
 ## Steps
@@ -92,6 +94,9 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
      as an artifact.
    - **investigate**: the session debugs or answers a question, and no
      branch or PR of its own is planned yet.
+   - **obsolete**: the user says this is the wrong session, or a handoff moved
+     all of its work to another session. Not for a side task handed off while
+     this session goes on.
    - **work**: anything else. When unsure, leave the kind out: `--kind auto`
      (the default) picks `review` when the PR's author is not the signed-in
      `gh` user, `plan` when the session already has a plan name and its
@@ -115,7 +120,12 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --pr <N> --task "<task words>"
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind investigate --task "<task words>"
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind plan --task "<goal words>" --status "plan published"
+   python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind obsolete --task "<task words>" --to <repo>
    ```
+
+   For `obsolete`, `--to` is the folder name of the repo the work went to; leave
+   it out when nobody knows yet. Without `--task` and `--ticket`, the key and
+   words of the current name are reused.
 
    Pass `--pr <N>` for a review whose PR is not the checked-out branch's: the
    kind is then `review` unless you wrote the PR. It prints JSON: `name`,
@@ -179,7 +189,15 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
   produced a plan. Use `--kind plan`.
 - Never put secrets or customer names in a session name.
 
+- Name work after the repo it is in. A branch or PR made in another repo
+  (`cd <other repo> && git worktree add ...`) gets that repo's name: pass
+  `--cwd <folder in that repo>`.
+
 ## The hook (on by default)
+
+**"Wrong session"** in a short message (also "wrong repo", "I'm in the wrong
+place") gets the `OBSOLETE` line. It stays quiet when the name already starts
+with that word, also when you typed it by hand.
 
 **A review you ask for** is named at once. `/pr-review <link or number>` (also
 `pr-findings`, `pr-quiz`, `code-review`), or a short message such as "review
