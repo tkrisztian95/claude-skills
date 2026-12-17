@@ -23,6 +23,7 @@ description: >-
 allowed-tools:
   - Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/wrap_scan.py *)
   - Bash(python3 ${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py *)
+  - Bash(python3 ${CLAUDE_SKILL_DIR}/../followups/scripts/followups_scan.py *)
 ---
 
 # Wrap — close the loops before you log off
@@ -237,6 +238,22 @@ belongs:
   - Link the item to where it is tracked: `- [ ] Verify X in prod — tracked in
     PROJ-123`. Show the ticket edit or the new issue as a draft first, and write
     it only after the user's OK.
+- **Mark it so it comes back.** A check in a ticket is still forgotten when
+  nothing raises it again. Give every tracked check a way back, in the same
+  draft:
+  - the `post-merge-check` label on the issue or ticket that holds it. On
+    GitHub, create the label once per repo when `gh label list` lacks it:
+    `gh label create post-merge-check --description "Check to run after
+    merge or deploy"`. In Linear or Jira, use a label of the same name;
+  - the PR it came from on the check's line (`from owner/repo#41`), so a
+    trigger can count from the merge;
+  - a trigger at the end of the check's line when it is not due right after
+    the merge: `(verify after: deploy)`, `(verify after: merge + 3d)` or
+    `(verify after: 2027-01-15)`.
+
+  The `followups` skill, if installed, finds labeled checks again and says
+  which are due. Remove the label, or close the issue, once every check on it
+  has passed.
 <!-- /shared:post-merge-followup -->
 
 Per item, propose one of:
@@ -248,6 +265,31 @@ Per item, propose one of:
   the draft first; writing it is outward, so it needs the user to name it;
 - **drop it**, with the user's reason, when the check no longer applies.
 
+### Tracked checks that are due
+
+A check that was tracked in a ticket has a link, so the merged-PR scan above
+no longer sees it. The `followups` skill, from the same plugin, finds those
+again (issues labeled `post-merge-check`, with `verify after:` triggers) and
+watches the weekly digest:
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/../followups/scripts/followups_scan.py scan
+```
+
+Repeat its failed `status` lines word for word. Use only its `summary` and
+`digest` records here, not each check:
+
+- `summary.due` above 0: one line under **Needs you now**, "N post-merge
+  checks due (M stale) → `/followups`".
+- `summary.all_ticked` above 0: one line under **Can close**, "N issues with
+  every check ticked, still open → `/followups`".
+- a `digest` record with `stale: true`: **FYI**, "weekly digest last updated
+  N days ago: check the routine with `/schedule list`".
+
+If the file is missing (`followups` not installed), add one FYI line,
+"tracked post-merge checks not checked: followups skill not installed", and
+go on.
+
 ## 5. Present the checklist
 
 Group, number continuously, one proposed action per line. Collapse repeats
@@ -256,9 +298,9 @@ screen.
 
 | Group | What goes there |
 |---|---|
-| **Needs you now** | PR `conflicting` (action: rebase onto the base, never merge it in), `checks_failing`, `changes_requested`, `unresolved_threads`, `approved_unmerged` (action: "ready for you to merge"; never merge). Merged PR with `test_items_no_followup` (step 4). Branch `unpushed` with an open PR. `uncommitted` / `operation_in_progress` in a worktree. Session handoffs and deferrals. Pending sessions from today (action: answer it, via its `resume` command). Ticket drift. |
-| **Can close** | Worktree with `removal.safe: true` (`git worktree remove <path>`, then `git branch -d <branch>`). `prunable` worktree (`git worktree prune`). Branch `pr_merged`/`pr_closed` with `deletion_safe: true`. `draft_stale` / `stale` PR (close, or mark ready and ping a reviewer). Old stashes (show `git stash show -p <ref>` first). |
-| **FYI** | Sessions still running or idle, and the count of done ones. `removal.safe: false` with its reasons. `behind_base` (action: rebase onto the base, never merge it in). `behind_remote`, `detached`, `no_commits_no_pr`, `never_pushed` with no PR. Skipped checks. |
+| **Needs you now** | PR `conflicting` (action: rebase onto the base, never merge it in), `checks_failing`, `changes_requested`, `unresolved_threads`, `approved_unmerged` (action: "ready for you to merge"; never merge). Merged PR with `test_items_no_followup` (step 4). Post-merge checks due (step 4, `followups`). Branch `unpushed` with an open PR. `uncommitted` / `operation_in_progress` in a worktree. Session handoffs and deferrals. Pending sessions from today (action: answer it, via its `resume` command). Ticket drift. |
+| **Can close** | Worktree with `removal.safe: true` (`git worktree remove <path>`, then `git branch -d <branch>`). `prunable` worktree (`git worktree prune`). Branch `pr_merged`/`pr_closed` with `deletion_safe: true`. `draft_stale` / `stale` PR (close, or mark ready and ping a reviewer). Old stashes (show `git stash show -p <ref>` first). Issues with every post-merge check ticked (step 4). |
+| **FYI** | Sessions still running or idle, and the count of done ones. `removal.safe: false` with its reasons. `behind_base` (action: rebase onto the base, never merge it in). `behind_remote`, `detached`, `no_commits_no_pr`, `never_pushed` with no PR. Stale weekly digest (step 4). Skipped checks. |
 
 A worktree with `index_age_hours` under 1 is probably in use by another
 session: list it under FYI as "active", never as removable.

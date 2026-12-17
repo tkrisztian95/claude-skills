@@ -51,7 +51,7 @@ POST_MERGE_RE = re.compile(
     r"\b(?:post[- ]?(?:merge|deploy(?:ment)?|release)|after\s+(?:the\s+)?(?:merge|merging|deploy(?:ment|ing)?|"
     r"release|releasing|rollout|roll-?out|it\s+(?:merges|is\s+merged|ships|is\s+deployed))|"
     r"once\s+(?:it\s+is\s+|it's\s+)?(?:merged|deployed|released|live|shipped)|"
-    r"(?:on|in)\s+prod(?:uction)?\b|after\s+go[- ]live)",
+    r"(?:on|in)\s+prod(?:uction)?\b|after\s+go[- ]live|verify\s+after\s*:)",
     re.I,
 )
 TICKET_RE = re.compile(
