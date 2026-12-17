@@ -639,10 +639,14 @@ background job, or when it is not available, ask in plain text and end the
 turn. The options:
 
 - **Verify them** (or a subset the user names): start verifier agents. A
-  verifier goes one step past the checker: it **runs a probe**, such as a
-  failing test, a script or a command, in a throwaway worktree at `$head`,
-  and at `$base` to tell whether the PR introduced the problem. State the cost
-  in the option: the number of findings, files, agents and their models. At
+  verifier goes one step past the checker: it **runs a probe** in a throwaway
+  worktree at `$head`, and at `$base` to tell whether the PR introduced the
+  problem. The probe runs where the problem would show: a test or a script for
+  plain logic, the repo's test harness or a local dev server for what only the
+  running app shows (a redirect, a header, a layout). Pick the level per
+  finding with `references/probe-levels.md` before you ask. State the cost
+  in the option: the number of findings, files, agents and their models, and
+  any app or harness that will be started. At
   most 4 verifier agents, a separate budget from the review's 10.
 - **Go on without verifying**: the findings stay as they are (counted, not
   shown). The user marks the PR ready, or asks for review, knowing they are
@@ -677,8 +681,10 @@ with `no-ask`: the caller asks it.
   round, which runs only when the user picks it, is the one place an agent
   writes and runs code. It does so only in detached worktrees it creates and
   removes, never in the user's working tree. No branch, no commit, no push,
-  no `gh` write, no production service, no real credentials. After the round,
-  check `git worktree list` for leftovers.
+  no `gh` write, no production service, no real credentials. A dev server runs
+  on localhost against local or stubbed services only, and the verifier that
+  started it stops it. After the round, check `git worktree list` and the used
+  ports for leftovers.
 - **Tickets are read, never written.** No transition, assignment or comment on
   a ticket from this skill or its agents. The report names the move.
 - **Nothing hidden.** A dropped, filtered or unchecked finding is counted in the

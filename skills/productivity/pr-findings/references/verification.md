@@ -199,8 +199,10 @@ in **Pre-existing (propose a follow-up)**, not in **Lower confidence**.
 
 The checker reads code and reasons about it. Some claims can't be settled that
 way: they score 50–79, or come back `UNSURE`. A **verifier** goes one step
-further: it **runs** something that proves or disproves the claim, such as a
-failing test, a script or a command. It works only in throwaway worktrees.
+further: it **runs** something that proves or disproves the claim: a failing
+test or a script, the repo's own test harness, or the app on a local dev server.
+Which one depends on the claim (see "Probe level" below). It works only in
+throwaway worktrees.
 This round never starts on its own. It runs only when the user picks it after
 the report (see SKILL.md, "After the report — verify or go on").
 
@@ -221,6 +223,19 @@ Findings below 50 and pre-existing findings are candidates only when the user
 names them. A `REFUTED` finding is a candidate only when the user brings it
 back from the "Dropped" line.
 
+### Probe level
+
+Not every claim can be settled by a unit test. Before you ask the user, give
+each candidate a level from `probe-levels.md` (next to this file): `code`,
+`harness` or `server`. Three things decide it: where the problem would show,
+what the repo can run, and whether it is safe to start here. Pick the lowest
+level at which the symptom is visible: `code` for a wrong return value, a
+`harness` or `server` for a redirect, a header, a layout or a console error.
+
+When any candidate needs `harness` or `server`, write the "Run setup" block from
+that file once and give it to those verifiers, so each one does not search for
+it again.
+
 ### Budget and models
 
 A separate round, with its own budget: **at most 4 verifier agents**, one per
@@ -232,8 +247,11 @@ is a bug, logic, edge-case or security finding; `sonnet` otherwise. If the
 model is not available, omit `model`.
 
 Before you start them, say what will run: "Verify 5 findings in 3 files with 3
-agents (2 opus, 1 sonnet). Each runs a probe in a throwaway worktree." That
-sentence is part of the question the user answers, so they approve the cost.
+agents (2 opus, 1 sonnet). Each runs a probe in a throwaway worktree: 3 at code
+level, 1 with the Playwright suite, 1 on a local dev server (`npm run dev` on a
+free port, in-memory database)." That sentence is part of the question the user
+answers, so they approve the cost and what gets started. A verifier never goes
+to a higher level than the user approved.
 
 **Running a probe runs the PR's code** (its tests, its install scripts, its
 build) on this machine. On the user's own PR that is their own code. On
@@ -247,9 +265,10 @@ setup, tell the verifiers to run the probe inside it.
 
 The same as a checker (see "What a checker gets, and what it does not"): the
 PR title and body, `$base`, `$head`, the file and its hunks, and each claim
-with its ID and `file:line`. Not the lens agent's reasoning, the severity, the
-suggested fix, the lens name, or the first checker's verdict and score. It
-must reach its own view.
+with its ID and `file:line`. Also the level you gave each claim, and the run
+setup when a level is `harness` or `server`. Not the lens agent's reasoning,
+the severity, the suggested fix, the lens name, or the first checker's verdict
+and score. It must reach its own view.
 
 ### Verifier prompt
 
@@ -257,8 +276,9 @@ Adapt this. Keep the sandbox rules and the return format word for word.
 
 `````text
 You are a verifier. You prove or disprove claims about a pull request by
-running a probe: a test, a script or a command that shows the problem happens
-or cannot happen. You do not review the PR for new problems and you do not
+running a probe: a test, a script, the repo's test harness or the app on a
+local dev server, whichever shows that the problem happens or cannot happen.
+You do not review the PR for new problems and you do not
 fix anything.
 
 Sandbox rules, all of them hard:
@@ -273,10 +293,27 @@ Sandbox rules, all of them hard:
 - No calls to production or shared services, no real credentials, no reading
   .env or secret files, no migrations against a real database. Use the
   project's test setup, an in-memory or local stand-in, or a stub.
-- One probe per claim, a few minutes each. If the probe can't run here (it
+- Start the app only for a claim at level `server`, or when the repo's harness
+  starts it itself, and only when everything it connects to is local, a stub or
+  a throwaway container. If you can't tell what it connects to, don't start it.
+  - Pick a free port (check that nothing listens on it) and bind to localhost.
+    Other verifiers run at the same time: never assume the default port is
+    yours, and never probe a server you did not start.
+  - Run it in the background, log to a file in your worktree, and wait for the
+    ready URL or log line with a time limit (3 minutes), not a fixed sleep.
+  - Docker Compose: use your own project name (`-p probe-<random>`).
+  - In a browser, use a headless one or a tab you opened yourself, on localhost
+    only. Never sign in with a real account.
+  - Stop everything you started before you return, also after a failure: the
+    process and its children, by the ID or port you recorded, and
+    `docker compose -p probe-<random> down -v`. Never stop a process or a
+    container you did not start.
+- One probe per claim, a few minutes each; up to 10 minutes at level `harness`
+  or `server`, start-up included. One running app may serve all your claims.
+  If the probe can't run here (it
   needs production data, a device, a paid or third-party service, or setup you
   can't do), stop and say so. Never guess a result.
-- Before you return, remove both worktrees:
+- Before you return, and after the app is stopped, remove both worktrees:
     git worktree remove --force "$head_dir"; git worktree remove --force "$base_dir"
 
 PR: <title>
@@ -286,14 +323,23 @@ base=<origin/baseRefName>   head=<headRefOid>
 File: <path>
 Diff hunk(s):
 <hunks>
+Run setup (omit when every claim is at level `code`):
+<run setup>
 
 For each claim below:
 1. Design the smallest probe that fails if the claim is true and passes if it
-   is false: a test that calls the code with the input the claim names, a
-   script, or a command.
+   is false, at the level the claim names. `code`: a test or a script that
+   calls the code with the input the claim names. `harness`: a test in the
+   repo's own integration, end-to-end or component setup. `server`: start the
+   app, then send the real request with curl, or drive the page in a browser
+   and read the status, the headers, the DOM or the console.
+   You may go to a lower level when it shows the problem directly. Never go to
+   a higher one: return UNSURE and name the level it needs.
 2. Run it on head. Red (the problem happens) = PROVEN. Green with the input
-   the claim names = DISPROVEN. Could not run, or the result does not decide
-   it = UNSURE, with the reason.
+   the claim names = DISPROVEN, but only at the level the claim names or
+   above. Green at a lower level, could not run, or the result does not decide
+   it = UNSURE, with the reason. An app that does not start is not red, unless
+   the claim is that it does not start.
 3. Scope: run the same probe on base. Red on head and on base = PRE-EXISTING.
    Red on head, green on base = INTRODUCED. Could not run on base = UNKNOWN.
 4. Confidence 0-100, on the checker's scale. A probe you ran that shows the
@@ -301,13 +347,15 @@ For each claim below:
    close to the claim scores 50 or less.
 
 Claims:
-<ID> | <file:line> | <claim>
+<ID> | <file:line> | <code|harness|server> | <claim>
 ...
 
 Return only these blocks, one per claim, nothing else:
-<ID> | PROVEN|DISPROVEN|UNSURE | INTRODUCED|PRE-EXISTING|UNKNOWN | <0-100> | probe: <command> -> <red|green|did not run: reason> | <file:line evidence>: <one sentence>
+<ID> | PROVEN|DISPROVEN|UNSURE | INTRODUCED|PRE-EXISTING|UNKNOWN | <0-100> | probe (<level that ran>): <command> -> <red|green|did not run: reason> | <file:line evidence>: <one sentence>
 ```<language>
-<the probe, 40 lines at most; omit the block when nothing ran>
+<the probe, 40 lines at most; at level `harness` or `server` also the start
+command with its port and the output line that shows the result; omit the block
+when nothing ran>
 ```
 `````
 
@@ -324,25 +372,32 @@ Return only these blocks, one per claim, nothing else:
   `verify: UNSURE — <reason>` added to its evidence.
 - **PRE-EXISTING** (with PROVEN or UNSURE) → move it to **Pre-existing
   (propose a follow-up)**, as for a checker.
-- A result with no `probe:` part, or a PROVEN verdict whose probe did not run,
-  counts as `UNSURE`.
+- A result with no `probe (<level>):` part, or a PROVEN verdict whose probe did
+  not run, counts as `UNSURE`. So does a DISPROVEN verdict whose probe ran at a
+  lower level than the claim's: a green unit test does not clear a claim about
+  the running app.
 
 After the round, check that no worktree was left behind: `git worktree list`
 must not show any of the verifiers' temporary directories. Remove any that is
-left (`git worktree remove --force <dir>`), and say so in the report.
+left (`git worktree remove --force <dir>`), and say so in the report. When a
+probe ran at level `harness` or `server`, check the same way that no app was
+left running: nothing listens on the ports the verifiers used, and
+`docker compose ls` shows no `probe-` project from this round. Stop only those.
 
 ### The updated report
 
 Do not reprint the whole report. Print the result of the round:
 
 ```
-Verified 5 of 5 findings with 3 agents: 2 proven, 1 disproven, 2 unsure.
+Verified 4 of 4 findings with 3 agents: 2 proven, 1 disproven, 1 unsure.
 ### Proven
-- Blocking | src/lib/session.ts:142 | resume() divides by `total` without guarding 0 | return early when total is 0 | 92 | PROVEN | probe: npm test -- session.resume -> red on head, green on base | src/lib/session.ts:138: no zero check before the division
+- Blocking | src/lib/session.ts:142 | resume() divides by `total` without guarding 0 | return early when total is 0 | 92 | PROVEN | probe (code): npm test -- session.resume -> red on head, green on base | src/lib/session.ts:138: no zero check before the division
   (the probe, in a code block)
+- Should fix | src/middleware.ts:31 | an expired session redirects /login to itself | skip the check on /login | 95 | PROVEN | probe (server): curl -sIL --max-redirs 5 -b session=expired localhost:4173/login -> red on head (redirect limit reached), green on base (200) | src/middleware.ts:31: the matcher includes /login
+  (the start command and the probe, in a code block)
 ### Still unsure
 - Should fix | src/lib/c.ts:9 | the retry loop has no upper bound | cap it at 3 attempts | 60 | UNSURE | verify: UNSURE — needs the production queue config
-Dropped after verifying (1): src/a.ts:12 — probe `node probe-a.js` -> green on head.
+Dropped after verifying (1): src/a.ts:12 — probe (code) `node probe-a.js` -> green on head.
 ```
 
 Then repeat the **Overall** paragraph only if the result changes it.

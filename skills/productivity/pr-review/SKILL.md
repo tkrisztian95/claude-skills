@@ -213,9 +213,11 @@ Offer two ways:
 
 - **Verify first.** Run the verifier round from
   `../pr-findings/references/verification.md`, "Second pass": up to 4 agents,
-  one per file, each running a probe (a failing test, a script or a command) in
-  a throwaway worktree at the head and the base. State the cost in the option
-  (findings, files, agents, models). This runs the PR author's code on the
+  one per file, each running a probe in a throwaway worktree at the head and the
+  base: a test or a script, the repo's test harness, or the app on a local dev
+  server, depending on the finding (`../pr-findings/references/probe-levels.md`).
+  State the cost in the option (findings, files, agents, models, and any app
+  that will be started). This runs the PR author's code on the
   user's machine: say so in the option, and say "from a fork" when the PR is
   one. After the round, come back to this gate
   with the updated findings: a `PROVEN` finding at 80 or more gets a draft

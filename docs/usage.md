@@ -133,7 +133,8 @@ Notes on the branches:
   Copilot threads) and does not re-post it. It shows the PR's technical and
   business impact, and whether the ticket's status fits the PR (it never moves
   the author's ticket). For findings under 80 you choose: verify them first
-  (agents run a failing test or script in a throwaway worktree), or approve
+  (agents run a test, the repo's test harness or a local dev server in a
+  throwaway worktree, depending on the finding), or approve
   without digging deeper. Before an
   approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
   hard mode. You can also run the quiz first to read the PR.

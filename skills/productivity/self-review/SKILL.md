@@ -109,8 +109,10 @@ that apply:
   Should fix findings at 50–79, unchecked Blocking and Should fix findings, and
   `UNSURE` ones. Follow `../pr-findings/references/verification.md`, "Second
   pass" (relative to this skill's directory): at most 4 verifier agents, each
-  running a probe in a throwaway worktree. State the cost (findings, files,
-  agents, models). Then come back to this question with the updated findings.
+  running a probe in a throwaway worktree: a test, the repo's test harness or a
+  local dev server, depending on the finding. State the cost (findings, files,
+  agents, models, and any app that will be started). Then come back to this
+  question with the updated findings.
 - **Go on.** Leave the findings as they are. Name each hidden Blocking finding
   by `file:line` in one line, so the user decides with them in view.
 - **Get a second opinion** — only from the third run in this conversation (two
@@ -149,9 +151,17 @@ user picked:
 
 1. **Red first.** Write the failing test or run the probe that shows the
    problem (the verifier's probe or the checker's evidence is a good start).
-   If it doesn't fail, the finding is wrong: drop it and say why.
-2. **Fix, then green.** The probe passes. Also check the opposite case still
-   works, so the fix doesn't break the inverse path.
+   Run it where the problem would show: a unit test for plain logic, the
+   repo's test harness or a local dev server for a redirect, a header, a layout
+   or anything else only the running app shows
+   (`../pr-findings/references/probe-levels.md`, relative to this skill's
+   directory). Start the app only against local or stubbed services, and stop
+   it when you are done.
+   If it doesn't fail at that level, the finding is wrong: drop it and say why.
+   If that level can't run here, a green unit test doesn't settle it: tell the
+   user what is still unproven.
+2. **Fix, then green.** The same probe passes, at the same level. Also check
+   the opposite case still works, so the fix doesn't break the inverse path.
 3. **Scope.** If the problem also exists on the base branch, it is
    pre-existing: propose a follow-up (an issue or a separate PR) instead of
    fixing it here, unless this PR cannot work without it. Create the follow-up
