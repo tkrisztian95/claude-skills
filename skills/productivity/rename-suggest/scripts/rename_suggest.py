@@ -28,8 +28,10 @@ can copy. One format per kind of session:
   task      2-6 words on what the session does; Claude writes it
   status    no PR | draft PR #N | PR #N in review | PR #N merged | PR #N closed
   review status
-            reviewing PR #N | commented on PR #N | changes requested on PR #N |
-            approved PR #N | PR #N merged | PR #N closed
+            <author>'s PR #N | commented on <author>'s PR #N | changes requested
+            on <author>'s PR #N | approved <author>'s PR #N | <author>'s PR #N
+            merged | <author>'s PR #N closed; without a known author
+            `reviewing PR #N`, `approved PR #N` ...
   plan status
             planning | plan published | watching | done
 
@@ -50,7 +52,12 @@ The hook adds context when a milestone happens. Milestones it watches:
                branch starts from (or tracks) another branch that has an open PR,
                for example `git worktree add -b rebase-pr-9 <dir> origin/feat-x`
                to rebase PR #9, the status is that PR's (`draft PR #9`), not
-               `no PR`: the session works on an existing PR.
+               `no PR`: the session works on an existing PR. When that PR is
+               someone else's, it is a `review` name.
+  PR looked at `git worktree add --detach <dir> <sha>` (how the review skills read
+               a PR's code) is never a work start. When the commit belongs to
+               someone else's open PR: a `review` name with `<author>'s PR #N`.
+               Otherwise (your own PR, a base commit, no PR) it stays quiet.
   PR opened    `gh pr create`, `glab mr create`, an MCP create_pull_request:
                `draft PR #N` (with --draft / draft: true), else `PR #N in review`.
   PR ready     `gh pr ready`, an MCP update_pull_request with draft: false.
@@ -81,6 +88,7 @@ import subprocess
 import sys
 
 ENV_VAR = "TKRISZTIAN95_RENAME_SUGGEST"
+GH_TIMEOUT = 20  # seconds per `gh` call; the hook lowers it, as hooks.json stops it after 10
 
 KEY_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,9})-([1-9][0-9]{0,6})(?![0-9])")
 # Ticket-shaped words that are standards, hashes or CVEs, not tickets.
@@ -112,7 +120,11 @@ NOT_KEY_PREFIXES = {"FIX", "FEAT", "FEATURE", "ISSUE", "ISSUES", "PR", "MR", "V"
 GH_ISSUE_BRANCH_RE = re.compile(r"(?:^|[/_-])(?:issue|issues|gh)[-_/]?(\d{1,7})(?![0-9])", re.I)
 PR_URL_RE = re.compile(r"https?://\S+?/(?:pull|merge_requests)/(\d+)")
 WORK_STATUS = r"no PR|draft PR #\d+|PR #\d+ (?:in review|merged|closed)"
-REVIEW_STATUS = r"reviewing(?: PR #\d+)?|commented on PR #\d+|changes requested on PR #\d+|approved PR #\d+"
+OWNER = r"[A-Za-z0-9][\w-]*'s "  # "alice's PR #88": whose PR a review session is about
+REVIEW_STATUS = (
+    rf"reviewing(?: PR #\d+)?|{OWNER}PR #\d+(?: (?:merged|closed))?"
+    rf"|(?:commented on|changes requested on|approved) (?:{OWNER})?PR #\d+"
+)
 INVESTIGATE_STATUS = r"investigating|done"
 PLAN_STATUS = r"planning|plan published|watching|done"
 STATUS_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS})\)\s*$")
@@ -143,6 +155,10 @@ REVIEW_FLAGS = (
     ("commented", re.compile(r"(?:^|\s)(?:--comment|-c)(?=$|\s)")),
 )
 REVIEW_EVENTS = {"APPROVE": "approved", "REQUEST_CHANGES": "changes", "COMMENT": "commented"}
+REPO_ARG_RE = re.compile(r"(?:^|\s)(?:-R|--repo)(?:\s+|=)([\w./-]+)")
+SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+# What git prints for a detached worktree; the command itself may name the commit by a shell variable.
+DETACHED_AT_RE = re.compile(r"(?:HEAD is now at|\(detached HEAD) ([0-9a-f]{7,40})\b")
 NUMBER_ARG_RE = re.compile(r"(?:^|\s)#?(\d+)(?=$|\s)")
 
 
@@ -237,6 +253,29 @@ def worktree_branch_and_start(args):
     return (branch or start), start
 
 
+def detached_start(args):
+    """The commit `git worktree add <args>` checks out without a branch, or None when it makes or uses a branch."""
+    try:
+        words = shlex.split(args)
+    except ValueError:
+        words = args.split()
+    if any(w in ("-b", "-B") for w in words):
+        return None
+    _, start = worktree_branch_and_start(args)
+    if any(w in ("--detach", "-d") for w in words):
+        return start or "HEAD"
+    return start if SHA_RE.fullmatch(start or "") else None
+
+
+def pr_repo(*texts):
+    """The owner/repo a PR command names with -R, --repo or a PR URL, or None for the current one."""
+    for text in texts:
+        m = REPO_ARG_RE.search(text or "") or re.search(r"https?://([^\s/]+/[^\s/]+/[^\s/]+)/pull/\d+", text or "")
+        if m:
+            return m.group(1)
+    return None
+
+
 def pr_number(*texts):
     for text in texts:
         m = PR_URL_RE.search(text or "")
@@ -255,10 +294,11 @@ def mcp_tool(tool_name):
 
 
 def events(payload):
-    """[(status, pr, title_text, start)] for one tool call.
+    """[(status, pr, title_text, extra)] for one tool call; `extra` is left out when there is none.
 
-    `start` is (new branch, start point) for a work start ("no PR"), else None: the branch may continue an
-    existing PR, which `continued_pr` looks up.
+    `extra` is (new branch, start point) for a work start ("no PR"): the branch may continue an existing PR,
+    which `continued_pr` looks up. For "detached" (a worktree without a branch) it is the commit, which may
+    be someone else's PR. For a submitted review it is the owner/repo of the PR, or None for the current one.
     """
     name = payload.get("tool_name") or ""
     tin = payload.get("tool_input") or {}
@@ -277,6 +317,10 @@ def events(payload):
                 continue
             if WORKTREE_RE.match(masked):
                 m = WORKTREE_RE.match(full)
+                at = detached_start(m.group(1)) if m else None
+                if at:
+                    out.append(("detached", None, "", at))
+                    continue
                 out.append(("no PR", None, full, worktree_branch_and_start(m.group(1) if m else "")))
                 continue
             m = PR_CMD_RE.match(masked)
@@ -300,12 +344,17 @@ def events(payload):
             elif verb == "review" and m.group(1).startswith("gh"):
                 state = next((st for st, rx in REVIEW_FLAGS if rx.search(rest)), None)
                 if state:  # no flag: interactive, nothing submitted yet
-                    out.append((state, num, ""))
+                    out.append((state, num, "", pr_repo(full_rest)))
+        if any(e[0] == "detached" for e in out):
+            printed = stdout + "\n" + (str(resp.get("stderr") or "") if isinstance(resp, dict) else "")
+            out.extend(("detached", None, "", sha) for sha in DETACHED_AT_RE.findall(printed))
         return out
     if name == "EnterWorktree":
         # `path` enters an existing worktree, whose branch may already have a PR; `name` makes a new branch.
         path = tin.get("path")
         branch = (git(path, "rev-parse", "--abbrev-ref", "HEAD") if path else "") or None
+        if branch == "HEAD":
+            return [("detached", None, "", git(path, "rev-parse", "HEAD"))]
         return [("no PR", None, json.dumps(tin), (branch, branch))]
     if name == "Skill":
         args = str(tin.get("args") or "").strip()
@@ -339,22 +388,25 @@ def events(payload):
         method = str(tin.get("method") or "").lower()
         state = REVIEW_EVENTS.get(str(tin.get("event") or "").upper())
         if state and method in ("", "create", "submitpending", "submit_pending"):
-            out.append((state, num, ""))
+            repo = f"{tin['owner']}/{tin['repo']}" if tin.get("owner") and tin.get("repo") else None
+            out.append((state, num, "", repo))
     return out
 
 
-def status_text(status, num):
+def status_text(status, num, owner=None):
+    """`owner` is the login of the PR's author, named only when the PR is someone else's."""
     n = f"#{num}" if num else "#N"
+    pr = f"{owner}'s PR {n}" if owner else f"PR {n}"
     return {
         "no PR": "no PR",
         "draft": f"draft PR {n}",
         "review": f"PR {n} in review",
-        "merged": f"PR {n} merged",
-        "closed": f"PR {n} closed",
-        "reviewing": f"reviewing PR {n}" if num else "reviewing",
-        "commented": f"commented on PR {n}",
-        "changes": f"changes requested on PR {n}",
-        "approved": f"approved PR {n}",
+        "merged": f"{pr} merged",
+        "closed": f"{pr} closed",
+        "reviewing": pr if owner else (f"reviewing {pr}" if num else "reviewing"),
+        "commented": f"commented on {pr}",
+        "changes": f"changes requested on {pr}",
+        "approved": f"approved {pr}",
         "planning": "planning",
         "published": "plan published",
     }[status]
@@ -399,26 +451,30 @@ def head_branch(cwd, ref):
     return None
 
 
+def gh_out(cwd, *args):
+    """stdout of `gh <args>`, or "" when it fails, times out or is missing."""
+    try:
+        r = subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True, timeout=GH_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def gh_open_prs(cwd, limit, *args):
+    """Up to `limit` open PRs that `gh pr list <args>` finds, or []."""
+    fields = PR_FIELDS + ",headRefOid"
+    out = gh_out(cwd, "pr", "list", *args, "--state", "open", "--limit", str(limit), "--json", fields)
+    try:
+        prs = json.loads(out or "[]")
+    except ValueError:
+        return []
+    return [p for p in prs if isinstance(p, dict) and p.get("number")] if isinstance(prs, list) else []
+
+
 def gh_pr_for_head(cwd, head):
     """The open PR whose head branch is `head`, or None."""
-    try:
-        r = subprocess.run(
-            ["gh", "pr", "list", "--head", head, "--state", "open", "--limit", "1", "--json", PR_FIELDS],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode != 0:
-        return None
-    try:
-        prs = json.loads(r.stdout)
-    except ValueError:
-        return None
-    pr = prs[0] if isinstance(prs, list) and prs else None
-    return pr if isinstance(pr, dict) and pr.get("number") else None
+    prs = gh_open_prs(cwd, 1, "--head", head)
+    return prs[0] if prs else None
 
 
 def continued_pr(cwd, branch, start=None):
@@ -440,6 +496,28 @@ def continued_pr(cwd, branch, start=None):
         if pr:
             return pr
     return None
+
+
+def pr_for_commit(cwd, ref):
+    """The open PR that commit `ref` is the head of, or else the only one that holds it, or None. A commit already on the default branch costs no `gh` call."""
+    ref = (ref or "").strip()
+    sha = git(cwd, "rev-parse", "--verify", "--quiet", ref + "^{commit}") if ref and not ref.startswith("-") else ""
+    if not sha:
+        return None
+    names = default_branches(cwd)
+    remotes = git(cwd, "remote").split()
+    refs = [f"refs/heads/{n}" for n in names] + [f"refs/remotes/{r}/{n}" for r in remotes for n in names]
+    bases = git(cwd, "for-each-ref", "--format=%(refname)", *refs).split()
+    if not git(cwd, "rev-list", "-1", sha, *(["--not", *bases] if bases else [])):
+        return None
+    prs = gh_open_prs(cwd, 100)  # also has fork PRs, and needs no search index
+    head = next((p for p in prs if p.get("headRefOid") == sha), None)
+    if head or not prs:
+        return head
+    # The author may have pushed since: ask which PRs hold the commit (GitHub leaves fork PRs out here).
+    numbers = gh_out(cwd, "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls", "--jq", ".[].number").split()
+    holding = [p for p in prs if str(p["number"]) in numbers]
+    return holding[0] if len(holding) == 1 else None  # several: a stack, cannot tell which one is meant
 
 
 def project_name(cwd):
@@ -475,13 +553,38 @@ def hint(payload):
     evs = events(payload)
     if not evs:
         return ""
-    status, num, text, *rest = evs[-1]
-    start = rest[0] if rest else None
     cwd = payload.get("cwd") or os.getcwd()
     name = current_name(payload.get("transcript_path"))
-    continued = continued_pr(cwd, *start) if status == "no PR" and start else None
-    new_status = pr_status(continued) if continued else status_text(status, num)
     is_plan_name = bool(name and PLAN_NAME_RE.search(name))
+    milestones = [e for e in evs if e[0] != "detached"]
+    status, num, text, *rest = (milestones or evs)[-1]
+    extra = rest[0] if rest else None
+    continued = theirs = owner = me = None  # theirs: someone else's PR, so this is a review session
+    if status == "detached":
+        if is_plan_name or (name and WORK_SUFFIX_RE.search(name) and not name.rstrip().endswith("(no PR)")):
+            return ""  # a look at some commit from a session that holds other work
+        theirs, me = someone_elses_pr(cwd, (pr_for_commit(cwd, e[3]) for e in evs))
+        if not theirs:
+            return ""  # your own PR, a base commit, or no PR: nothing started
+    elif status == "no PR" and extra:
+        continued = continued_pr(cwd, *extra)
+        theirs, me = someone_elses_pr(cwd, [continued or (pr_for_commit(cwd, extra[1]) if extra[1] else None)])
+    elif status in REVIEW_STATES:
+        reviewed = gh_pr(cwd, num, extra)
+        me = gh_login(cwd) if reviewed else None
+        owner = pr_owner(reviewed, me)
+        num = num or (reviewed or {}).get("number")
+        text = f"{(reviewed or {}).get('headRefName') or ''} {(reviewed or {}).get('title') or ''}"
+    elif status in ("merged", "closed") and num and name and REVIEW_NAME_RE.search(name):
+        m = re.search(rf"({OWNER})PR #{num}(?!\d)", name)
+        owner = m.group(1).removesuffix("'s ") if m else None
+    if theirs:
+        continued, status = None, "reviewing"
+        if name and REVIEW_NAME_RE.search(name) and re.search(rf"PR #{theirs['number']}(?!\d)", name):
+            return ""  # already named after this PR
+        new_status = review_status(theirs, theirs["number"], me)
+    else:
+        new_status = pr_status(continued) if continued else status_text(status, num, owner)
     if status == "planning" and is_plan_name:
         return ""  # already a plan name; the later statuses come from the map and the watch
     if status == "published" and not is_plan_name:
@@ -492,9 +595,10 @@ def hint(payload):
         return ""
     review = status in REVIEW_STATES or (status in ("merged", "closed") and bool(name and REVIEW_NAME_RE.search(name)))
     plan = status in PLAN_STATES
-    if continued:
-        branch = continued.get("headRefName") or ""
-        text = f"{continued.get('title') or ''} {text or ''}"
+    if continued or theirs:
+        pr = continued or theirs
+        branch = pr.get("headRefName") or ""
+        text = f"{pr.get('title') or ''} {text or ''}"
     elif status == "no PR":
         text = text or ""
         branch = text
@@ -517,6 +621,11 @@ def hint(payload):
         have += (
             f" The new branch continues open PR #{continued['number']} (head `{continued.get('headRefName') or '?'}`,"
             f' "{continued.get("title") or ""}"), so the status is that PR\'s, not `no PR`.'
+        )
+    if theirs:
+        have += (
+            f" The code checked out is open PR #{theirs['number']} by {pr_owner(theirs, me)}"
+            f' ("{theirs.get("title") or ""}"), not the user\'s own work, so this is a review session, not `no PR`.'
         )
     keep = ""
     if name:
@@ -545,7 +654,8 @@ def hint(payload):
         + keep
         + " Suggest it once; do not repeat it if ignored. If the user answers yes or asks you to rename, run "
         f'`python3 {os.path.abspath(__file__)} apply --task "<task>"'
-        + (f' --kind review --status "{new_status}"' if review else "")
+        + (f" --kind review --pr {theirs['number']}" if theirs else "")
+        + (f' --kind review --status "{new_status}"' if review and not theirs else "")
         + (f' --kind plan --status "{new_status}"' if plan else "")
         + (f' --kind work --status "{new_status}"' if continued else "")
         + "`, which writes the same name the way `/rename` does, and report the name it printed."
@@ -553,6 +663,8 @@ def hint(payload):
 
 
 def hook_main():
+    global GH_TIMEOUT
+    GH_TIMEOUT = 4
     if os.environ.get(ENV_VAR) == "0":
         return 0
     try:
@@ -576,62 +688,61 @@ TASK_MAX_WORDS = 6
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{8,64}$")
 
 
-def gh_pr(cwd, num=None):
-    """{number, state, isDraft, title, headRefName, author, reviews} of PR `num` (default: the current branch's), or None."""
-    cmd = [
-        "gh",
-        "pr",
-        "view",
-        *([str(num)] if num else []),
-        "--json",
-        PR_FIELDS,
-    ]
+def gh_pr(cwd, num=None, repo=None):
+    """PR_FIELDS of PR `num` (default: the current branch's) in `repo` (default: the one in `cwd`), or None."""
+    args = [*([str(num)] if num else []), *(["--repo", repo] if repo else []), "--json", PR_FIELDS]
     try:
-        r = subprocess.run(
-            cmd,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode != 0:
-        return None
-    try:
-        obj = json.loads(r.stdout)
+        obj = json.loads(gh_out(cwd, "pr", "view", *args) or "null")
     except ValueError:
         return None
     return obj if isinstance(obj, dict) and obj.get("number") else None
 
 
 def gh_login(cwd):
-    """The signed-in gh user's login, or None."""
-    try:
-        r = subprocess.run(["gh", "api", "user", "--jq", ".login"], cwd=cwd, capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return r.stdout.strip() or None if r.returncode == 0 else None
+    """The signed-in gh user's login in lower case (compare with `login_of`), or None."""
+    return gh_out(cwd, "api", "user", "--jq", ".login").lower() or None
 
 
 def login_of(obj):
     return str((obj or {}).get("login") or "").lower() or None
 
 
+def pr_owner(pr, me):
+    """The login to name in a review status, or None when the PR is yours or has no readable author."""
+    login = str(((pr or {}).get("author") or {}).get("login") or "")
+    if not login or login.lower() == me:
+        return None
+    login = login.removeprefix("app/").removesuffix("[bot]")
+    return login if re.fullmatch(OWNER, login + "'s ") else None
+
+
+def someone_elses_pr(cwd, prs):
+    """(pr, me): the first of `prs` whose author is known and is not the signed-in `gh` user, else (None, me)."""
+    me = None
+    for pr in prs:
+        if pr:
+            me = me or gh_login(cwd)
+            if me and pr_owner(pr, me):
+                return pr, me
+    return None, me
+
+
 def review_status(pr, num, me):
-    """reviewing / commented on / changes requested on / approved PR #N, or PR #N merged / closed.
+    """<author>'s PR #N, commented on / changes requested on / approved <author>'s PR #N, or ... merged / closed.
+
+    Without a known author, or on your own PR, it says `reviewing PR #N`, `approved PR #N` and so on.
 
     Mirrors GitHub: your latest approval or change request counts, a dismissal resets it, and a plain
     comment only counts when there is neither.
     """
     if not pr:
         return status_text("reviewing", num)
-    n = pr["number"]
+    n, owner = pr["number"], pr_owner(pr, me)
     state = str(pr.get("state") or "").upper()
     if state == "MERGED":
-        return status_text("merged", n)
+        return status_text("merged", n, owner)
     if state == "CLOSED":
-        return status_text("closed", n)
+        return status_text("closed", n, owner)
     verdict, commented = None, False
     for rv in pr.get("reviews") or []:
         if me and login_of(rv.get("author")) != me:
@@ -644,8 +755,8 @@ def review_status(pr, num, me):
         elif st == "COMMENTED":
             commented = True
     if not me:
-        return status_text("reviewing", n)  # cannot tell whose reviews these are
-    return status_text(verdict or ("commented" if commented else "reviewing"), n)
+        return status_text("reviewing", n, owner)  # cannot tell whose reviews these are
+    return status_text(verdict or ("commented" if commented else "reviewing"), n, owner)
 
 
 def pr_status(pr):
@@ -664,7 +775,9 @@ def clean_task(task, key, kind="work"):
     """2-6 plain words: no ticket key, PR number, status or conventional-commit prefix, one space between words."""
     t = STATUS_SUFFIX_RE.sub("", task or "")
     t = re.sub(r"^\s*[a-z]+(?:\([^)]*\))?!?:\s*", "", t)  # feat(x): ...
-    t = re.sub(r"(?<![A-Za-z0-9])(?:PR|MR)\s*#?\d+(?![0-9])", " ", t, flags=re.I)  # the status names the PR
+    t = re.sub(
+        rf"(?<![A-Za-z0-9])(?:{OWNER})?(?:PR|MR)\s*#?\d+(?![0-9])", " ", t, flags=re.I
+    )  # the status names the PR
     if kind == "review":
         t = re.sub(r"^\s*review(?:ing)?\b\s*:?", "", t, flags=re.I)  # the name adds "review"
     if kind == "plan":
@@ -684,6 +797,8 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None)
         pr = gh_pr(cwd, num)
         if not pr and not num and branch and branch != "HEAD":
             pr = continued_pr(cwd, branch)  # a local branch that rebases or fixes another branch's PR
+        elif not pr and not num and branch == "HEAD":
+            pr = pr_for_commit(cwd, "HEAD")  # a detached review worktree at a PR's head
     if pr and kind in ("auto", "review"):
         me = gh_login(cwd)
     if kind == "auto" and not pr and not num and current and PLAN_NAME_RE.search(current):
