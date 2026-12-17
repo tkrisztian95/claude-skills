@@ -121,7 +121,8 @@ Notes on the branches:
   is up. It runs `pr-findings` on your PR, then offers to verify the
   lower-confidence findings or to fix the shown ones on your branch (red
   before, green after, ask before pushing), and to run again on the new
-  commits. After a round of reviewer fixes, `address-review` offers the same
+  commits. It also checks the PR's ticket and offers to move one that is
+  behind, such as a ticket still in Backlog with a draft PR open. After a round of reviewer fixes, `address-review` offers the same
   re-run, so a fix that broke something shows up before the reviewer looks
   again.
 - **Reviewing someone else's PR.** `pr-review` gets findings (through
@@ -130,7 +131,8 @@ Notes on the branches:
   and posts only what you approve. It also shows what bots and reviewers
   already flagged (a SonarCloud gate that passed with new issues, CodeRabbit or
   Copilot threads) and does not re-post it. It shows the PR's technical and
-  business impact. For findings under 80 you choose: verify them first
+  business impact, and whether the ticket's status fits the PR (it never moves
+  the author's ticket). For findings under 80 you choose: verify them first
   (agents run a failing test or script in a throwaway worktree), or approve
   without digging deeper. Before an
   approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
@@ -336,8 +338,10 @@ Every other skill can also start from its description, when what you say
 matches it.
 
 `pr-findings` also starts its own read-only agents, which are not skills and are
-not drawn here: a skip check, one agent per review lens, and one checker agent
-per file that re-checks each blocking and should-fix finding. The whole run
+not drawn here: a skip check, one agent per review lens, one agent that
+cross-checks other open PRs, one that compares the ticket's status with the
+PR, and one checker agent per file that re-checks each blocking and should-fix
+finding. The whole run
 uses at most 10 lens and checker agents. Its report counts what it dropped,
 filtered or could not re-check.
 
