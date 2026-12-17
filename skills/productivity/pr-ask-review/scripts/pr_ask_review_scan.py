@@ -9,7 +9,8 @@ sessions, and the rest of every stack they sit in. Then reads each PR with
   status    what was scanned and what was skipped (and why)
   session   a seed session or a related one: id, title, cwd, branches, end,
             state, why it is related, and the PRs it linked or mentioned
-  pr        one PR: ref, url, title, state, draft, base, head, size, review
+  pr        one PR: ref, url, title, state, draft, base, head, size (files,
+            additions, deletions, size_label tiny/small/medium/big), review
             decision, requested reviewers, reviewers so far, tickets, a short
             summary from its body, where it came from (sources), its place in
             a stack, the OpenSpec changes it touches with their task counts,
@@ -371,6 +372,28 @@ def reviewers_of(p: dict) -> list[str]:
         if n and n != author and n not in out:
             out.append(n)
     return out
+
+
+# Size buckets for the ask's wording ("Tiny one", "Small PR", "Medium PR",
+# "Big PR"). tiny and small need both the file count and the changed lines to
+# fit; big needs only one of them to reach its threshold.
+TINY_FILES, TINY_LINES = 2, 50
+SMALL_FILES, SMALL_LINES = 5, 300
+BIG_FILES, BIG_LINES = 30, 1500
+
+
+def size_label(files, additions, deletions) -> str | None:
+    """tiny, small, medium or big from the changed files and lines; None when GitHub gave no counts."""
+    if files is None or (additions is None and deletions is None):
+        return None
+    lines = (additions or 0) + (deletions or 0)
+    if files <= TINY_FILES and lines <= TINY_LINES:
+        return "tiny"
+    if files <= SMALL_FILES and lines <= SMALL_LINES:
+        return "small"
+    if files >= BIG_FILES or lines >= BIG_LINES:
+        return "big"
+    return "medium"
 
 
 def attention_of(p: dict) -> list[str]:
@@ -758,6 +781,7 @@ def cmd_collect(args) -> int:
             additions=p.get("additions"),
             deletions=p.get("deletions"),
             files=p.get("changedFiles"),
+            size_label=size_label(p.get("changedFiles"), p.get("additions"), p.get("deletions")),
             review_decision=p.get("reviewDecision") or None,
             requested=[r for r in reqs if r],
             reviewers=reviewers_of(p),
