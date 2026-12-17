@@ -135,7 +135,9 @@ Notes on the branches:
   the author's ticket). For findings under 80 you choose: verify them first
   (agents run a test, the repo's test harness or a local dev server in a
   throwaway worktree, depending on the finding), or approve
-  without digging deeper. Before an
+  without digging deeper. A test-plan item meant for the reviewer gets ticked
+  in the PR description once the review proves it on the head commit and you
+  approve the tick; a failed or unrun item stays open. Before an
   approve, it offers `/pr-quiz <n> review` in soft mode and requires a pass in
   hard mode. You can also run the quiz first to read the PR.
 - **Watching a PR after review.** `pr-review` (after it posts) and

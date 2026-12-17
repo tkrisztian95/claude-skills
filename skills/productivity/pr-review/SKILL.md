@@ -190,6 +190,9 @@ Then show:
   done, canceled or blocked while the PR is open) is worth a question to the
   author: draft one sentence for the summary comment, without details from a
   private ticket;
+- the reviewer items in the PR description: which boxes you will tick, each
+  with its proof, and which stay open and why (see "Tick a reviewer item the
+  review proved");
 - on an approval after fixes, the author's summary comment(s) you will 👍
   (see "Approving after fixes");
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
@@ -398,6 +401,8 @@ Report the result in one short block per batch of events; step 6 still holds.
    description (`gh pr view <num> --json body`). Report whether it was added, and
    whether it still matches the code after later commits. A schema or flow that
    changes after the diagram was drawn makes the diagram stale; flag that too.
+   Do the same for each reviewer item you ticked: when a new commit touches what
+   the item covers, the proof is stale. Say so and offer to run it again.
 
 4. **Re-check the related PRs and the ticket.** On a `push`, and on a later
    visit, start the related-PRs agent again, alone, with
@@ -489,11 +494,77 @@ each open box:
 - **Distinguish merge-blockers from follow-ups.** "Blocked on PROJ-NNN" or
   optional items usually aren't blockers; core acceptance criteria ("tests pass",
   "deployed to staging") usually are.
+- **Find the reviewer's items.** An item is the reviewer's when its text or
+  heading says so ("Reviewer: …", "for the reviewer", "please check …",
+  `## Reviewer checklist`), or when the author assigned it to the user. These
+  are the review's own work: try to prove each one, don't only report it.
+
+### Tick a reviewer item the review proved
+
+An item the author left for the reviewer gets its tick from the reviewer. When
+the review proves one, tick it in the PR description, so the description shows
+what was checked.
+
+1. **Prove it.** Do what the item asks, on the PR's current head commit, and
+   observe the result it names. Pick the level with
+   `../pr-findings/references/probe-levels.md`. A check run counts when it is
+   green on the head commit and runs exactly what the item describes. These are
+   not proof: reading the code, an author's claim, a check that covers only part
+   of the item, a run on an older commit. Running the item runs the PR author's
+   code on the user's machine, so offer it at the gate next to "Verify first"
+   and start only when the user picks it. Then come back to the gate with the
+   results: a go-ahead given before the run doesn't cover what the run found.
+   An item only a person can judge ("does the copy read well?") is proven when
+   the user says they checked it.
+2. **Sort the result.**
+   - *Proven*: propose the tick.
+   - *Failed*: leave the box open. The failure is a `PROVEN` finding, with the
+     run as its probe; draft its comment for the gate. Don't propose `APPROVE`
+     while a reviewer item fails.
+   - *Not run, or partly proven*: leave the box open and say what is missing.
+   - *Post-merge or post-deploy item*: leave it open until it is checked there.
+3. **Show it at the gate.** List each tick as "☑ <item text> — <what ran, the
+   result, the commit>". The tick edits the author's description under the
+   user's account, so it needs the same go-ahead as a comment; the go-ahead for
+   the listed batch covers it. If the user drops one, leave it.
+4. **Change only that box.** First check that the head commit is still the one
+   you proved it on (`gh pr view <num> --json headRefOid`). If it moved and the
+   new commits touch what the item covers, run the item again. Fetch the body
+   again right before the edit too, because the author may have changed it.
+   Replace `[ ]` with `[x]` on that one line, look at the diff, then write it:
+
+   ```bash
+   d=$(mktemp -d)
+   gh pr view <num> --repo <owner>/<repo> --json body --jq .body > "$d/old.md"
+   cp "$d/old.md" "$d/new.md"   # edit new.md: only the proven items' boxes
+   diff "$d/old.md" "$d/new.md" # must show only those lines
+   gh pr edit <num> --repo <owner>/<repo> --body-file "$d/new.md"
+   ```
+
+   Never reword the item, add a note to the description or untick a box. If the
+   item's text changed since you proved it, don't tick it; show the new text.
+5. **Say what proved it.** A bare tick is a claim. Name the proof in one sentence
+   in the summary comment's Overall, without a checkbox (for example "Ran the
+   reviewer step on `<sha>`: the expired link redirects to `/login`").
+6. **Tick first, then post the comments, then the quiz, then approve.** The
+   summary can then say what was ticked, and a readiness check that blocks
+   approvals over open boxes sees the current state. Tick only what was proven,
+   never to get past such a check.
+
+No permission to edit the description (common on a repo where the user has no
+write access)? Leave the box, and say in the summary comment that the item is
+proven and the author can tick it.
+
+Don't tick the **author's** items, even when the review happened to prove one.
+Name it at the gate as "proven, the author can tick it"; tick it only when the
+user asks.
 
 ### Where it goes
 
 - **In the chat summary to the user:** an "Open items from the PR description"
   section is fine — list the unchecked boxes verbatim with your classification.
+  Split the reviewer's items into ticked, failed, and not run (with the reason,
+  such as post-deploy).
 - **In a posted PR comment:** do **not** reproduce the checkboxes. A `- [ ]` list
   inside a comment creates duplicate trackable items in GitHub's UI. Instead,
   mention briefly that the description has open items and characterize them in one
