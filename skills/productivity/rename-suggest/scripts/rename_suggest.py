@@ -21,6 +21,7 @@ can copy. One format per kind of session:
   review       /rename [bucket] <Project> - review <TICKET> <task> (<review status>)
   investigate  /rename [bucket] <Project> - <TICKET> <task> (investigating | done)
   plan         /rename [bucket] <Project> - game plan <TICKET> <task> (<plan status>)
+  obsolete     /rename OBSOLETE - <TICKET> <task> (now in <repo>)
 
   [bucket]  work, personal, ...: the bucket whose folder holds the repo, from the
             `buckets` rules in ~/.claude/focus/config.json (the `focus` skill's
@@ -52,7 +53,10 @@ your review of it, not a PR of yours. `investigate` is a session with no PR
 planned (debugging, a question, a spike). `plan` is a planning session (the
 `game-plan` skill): it breaks a goal into steps, maybe publishes a map as an
 artifact, and builds nothing itself; the `game plan` words make it stand out
-from the work sessions it hands off to. `--kind auto` (the default) picks
+from the work sessions it hands off to. `obsolete` is a session to leave: its work
+was started in the wrong place or handed to another session. The word comes first,
+in capitals and without a project, so the row stands out in a list and in a title
+that is cut off; `--to` names the repo the work went to. `--kind auto` (the default) picks
 `review` when the PR's author is not the signed-in `gh` user, `plan` when the
 session already has a plan name and the branch has no PR, else `work`.
 
@@ -96,6 +100,12 @@ The hook adds context when a milestone happens. Milestones it watches:
                (planning), systematic-debugging or diagnosing-bugs (debugging):
                the work name gets the new phase. Quiet in a review, game plan or
                investigate session, and once the PR is merged or closed.
+
+  wrong place  a short prompt that says "wrong session", "wrong repo" or "I'm in the
+               wrong place": the `obsolete` name. Quiet when the name already is one.
+
+A branch, worktree or PR command that runs in another repo (`cd <dir> &&`,
+`git -C <dir>`) is named after that repo, not after the session's folder.
 
 Claude Code cannot rename a session from a tool call, so this only adds context.
 It stays quiet when the current name (the last `/rename`, read from the
@@ -161,7 +171,10 @@ REVIEW_STATUS = (
 )
 INVESTIGATE_STATUS = r"investigating|done"
 PLAN_STATUS = r"planning|plan published|watching|done"
-STATUS_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS})\)\s*$")
+OBSOLETE_STATUS = r"now in [\w.-]+"
+STATUS_SUFFIX_RE = re.compile(
+    rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS}|{OBSOLETE_STATUS})\)\s*$"
+)
 WORK_SUFFIX_RE = re.compile(rf"\((?:({PHASE}), )?({PR_STATUS})({AFTER})\)\s*$")
 FULL_STATUS_RE = re.compile(rf"^(?:({PHASE}), )?({PR_STATUS})({AFTER})$")
 # Phases a work session moves through. Any 1-3 words work; these keep the names alike across sessions.
@@ -191,10 +204,12 @@ PHASE_SKILLS = {
 REVIEW_NAME_RE = re.compile(r"^.+? - review\b")
 PLAN_WORDS = "game plan"
 PLAN_NAME_RE = re.compile(rf"^.+? - {PLAN_WORDS}\b")
+OBSOLETE_WORD = "OBSOLETE"
+OBSOLETE_NAME_RE = re.compile(rf"^\s*{OBSOLETE_WORD}\b", re.I)  # also a hand-typed "obsolete"
 PLAN_SUFFIX_RE = re.compile(rf"\(({PLAN_STATUS})\)\s*$")
 PLAN_SKILL_RE = re.compile(r"(?:^|:)game-plan$")
 PUBLISH_TOOLS = ("publishversion", "publishfiles")
-KINDS = ("auto", "work", "review", "investigate", "plan")
+KINDS = ("auto", "work", "review", "investigate", "plan", "obsolete")
 PR_FIELDS = "number,state,isDraft,title,headRefName,author,reviews"
 
 HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
@@ -228,14 +243,55 @@ OWN_REVIEW_RE = re.compile(r"^\s*/|\b(?:self|address|ask)[- ]review\b|\b(?:my|ou
 # Notices the harness sends as a prompt; the user did not type them.
 NOTICE_RE = re.compile(r"<(?:task-notification|agent-message|system-reminder)\b|\[SYSTEM NOTIFICATION")
 REVIEW_PROMPT_MAX = 500  # a longer text with a link and the word "review" is a paste, not a request
+# "wrong folder" alone is often about the code ("the file is in the wrong folder"), so it needs "I'm in".
+WRONG_PLACE_RE = re.compile(
+    r"\bwrong\s+(?:session|repo(?:sitory)?|checkout)\b"
+    r"|\b(?:i\W?m|i am|we\W?re|we are|you\W?re|you are)\s+(?:\w+\s+)?in\s+(?:the\s+|a\s+)?wrong\s+"
+    r"(?:place|folder|project|director(?:y|ies))\b",
+    re.I,
+)
+WRONG_PROMPT_MAX = 300
 NUMBER_ARG_RE = re.compile(r"(?:^|\s)#?(\d+)(?=$|\s)")
 
 
 # --- parsing --------------------------------------------------------------------
 
 
+ASSIGN_RE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(\S+)$")
+CD_RE = re.compile(r"^(?:cd|pushd)(?=\s|$)")
+GIT_CMD_RE = re.compile(_ENV + r"git\s")
+VAR_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+
+
 def command_segments(cmd):
     """[(masked, full)] per command segment; heredoc bodies dropped, quoted strings masked in `masked`."""
+    return [(masked, full) for masked, full, _ in segments_in_folders(cmd, None)]
+
+
+def split_words(text):
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def resolve_folder(path, base, variables):
+    """`path` of a `cd` or `git -C` as an absolute folder, or None when the text alone does not say."""
+    path = VAR_RE.sub(lambda m: variables.get(m.group(1) or m.group(2), m.group(0)), path)
+    path = os.path.expanduser(path)
+    if re.search(r"[$`*?]", path) or path == "-":
+        return None
+    if os.path.isabs(path):
+        return os.path.normpath(path)
+    return os.path.normpath(os.path.join(base, path)) if base else None
+
+
+def segments_in_folders(cmd, cwd):
+    """[(masked, full, folder)] per command segment: `command_segments` plus the folder it runs in.
+
+    Follows `cd`, `git -C`, simple `NAME=value` assignments and ( subshells ). The folder is None when it
+    cannot be read from the text, for example after `cd "$(mktemp -d)"`.
+    """
     cmd = HEREDOC_RE.sub("<<heredoc", cmd or "")
     held = []
 
@@ -243,12 +299,34 @@ def command_segments(cmd):
         held.append(m.group(0))
         return f"\x00{len(held) - 1}\x00"
 
+    def restore(text):
+        return HELD_RE.sub(lambda m: held[int(m.group(1))], text)
+
     masked = QUOTED_RE.sub(hold, cmd)
-    out = []
+    out, folder, outer, variables = [], cwd, [], dict(os.environ)
     for seg in SEGMENT_RE.split(masked):
+        depth = seg.count("(") - seg.count(")")
+        outer.extend([folder] * depth)  # a subshell: its `cd` ends with it
         seg = seg.strip().lstrip("({ ").strip()
         if seg:
-            out.append((seg, HELD_RE.sub(lambda m: held[int(m.group(1))], seg)))
+            full = restore(seg)
+            where = folder
+            assigned = ASSIGN_RE.match(seg)
+            if assigned:
+                variables[assigned.group(1)] = "".join(split_words(restore(assigned.group(2))))
+            elif CD_RE.match(seg):
+                args = [w for w in split_words(restore(seg.rstrip(") "))) if not re.match(r"-[LP-]|\d*>", w)]
+                folder = resolve_folder(args[1] if len(args) > 1 else "~", folder, variables)
+            elif GIT_CMD_RE.match(seg):
+                words = split_words(full)
+                i = next((n for n, w in enumerate(words) if w == "git"), len(words)) + 1
+                while i + 1 < len(words) and words[i] in ("-C", "-c"):
+                    if words[i] == "-C":
+                        where = resolve_folder(words[i + 1], where, variables)
+                    i += 2
+            out.append((seg, full, where))
+        for _ in range(-depth):
+            folder = outer.pop() if outer else folder
     return out
 
 
@@ -378,6 +456,11 @@ def review_request(prompt):
     return (command.group(1), None) if command and command.group(1) and not links else None
 
 
+def says_wrong_place(prompt):
+    """True for a short prompt that says this session is the wrong one."""
+    return len(prompt) <= WRONG_PROMPT_MAX and not NOTICE_RE.search(prompt) and bool(WRONG_PLACE_RE.search(prompt))
+
+
 def events(payload):
     """[(status, pr, title_text, extra)] for one tool call; `extra` is left out when there is none.
 
@@ -388,7 +471,9 @@ def events(payload):
     """
     if payload.get("hook_event_name") == "UserPromptSubmit":
         asked = review_request(str(payload.get("prompt") or ""))
-        return [("asked", asked[0], "", asked[1])] if asked else []
+        if asked:
+            return [("asked", asked[0], "", asked[1])]
+        return [("obsolete", None, "")] if says_wrong_place(str(payload.get("prompt") or "")) else []
     name = payload.get("tool_name") or ""
     tin = payload.get("tool_input") or {}
     resp = payload.get("tool_response")
@@ -654,6 +739,22 @@ def main_checkout(cwd):
     return os.path.dirname(common) if os.path.basename(common) == ".git" else common
 
 
+def other_repo_folder(payload, cwd):
+    """The folder of another repo that the command's last branch, worktree or PR step runs in, or None."""
+    if payload.get("tool_name") != "Bash":
+        return None
+    found = None
+    for masked, _, folder in segments_in_folders((payload.get("tool_input") or {}).get("command", ""), cwd):
+        if NOOP_FLAG_RE.search(masked):
+            continue
+        if BRANCH_RE.match(masked) or WORKTREE_RE.match(masked) or PR_CMD_RE.match(masked):
+            found = folder
+    theirs = main_checkout(found) if found and os.path.isdir(found) else None
+    if not theirs or os.path.realpath(theirs) == os.path.realpath(main_checkout(cwd) or cwd):
+        return None
+    return found
+
+
 def bucket_rules():
     """[(name, [paths])] from the `focus` skill's config (`buckets`), or [] when there is none."""
     root = os.path.expanduser(os.environ.get("CLAUDE_FOCUS_DIR") or "~/.claude/focus")
@@ -789,7 +890,7 @@ def ask(state, suggestion, name, key, apply_flags, notes="", phase=False):
     """The additionalContext that asks Claude to end its reply with the /rename line."""
     have = f'The current name is "{name}".' if name else "The session has no name the user set."
     keep = ""
-    if name:
+    if name and not OBSOLETE_NAME_RE.search(name):
         keep = (
             " If the current name already has a ticket key or task words, keep them and change only what is "
             "out of date."
@@ -817,6 +918,8 @@ def ask(state, suggestion, name, key, apply_flags, notes="", phase=False):
 
 def phase_hint(cwd, name, phase):
     """A work session moved to a new phase (plan mode, self-review, address-review, ci-triage ...)."""
+    if name and OBSOLETE_NAME_RE.search(name):
+        return ""  # a session to leave has no phase
     if name and (REVIEW_NAME_RE.search(name) or PLAN_NAME_RE.search(name)):
         return ""  # a review or a game plan has its own status, not a work phase
     if name and STATUS_SUFFIX_RE.search(name) and not WORK_SUFFIX_RE.search(name):
@@ -853,12 +956,34 @@ def phase_hint(cwd, name, phase):
     )
 
 
+def obsolete_hint(name):
+    """The user said this is the wrong session: offer the name that says so."""
+    if name and OBSOLETE_NAME_RE.search(name):
+        return ""
+    have = f'The current name is "{name}".' if name else "The session has no name the user set."
+    return (
+        "[rename-suggest] The user's prompt may say that this session is the wrong one for its work. If it does "
+        "not (it is about code, or about another session), ignore this. "
+        f"{have} The user runs several sessions in parallel and must see at a glance which one to leave. At the "
+        f"end of your reply, add one line they can copy: `/rename {OBSOLETE_WORD} - <TICKET> <task> (now in <repo>)`. "
+        "Take the ticket key and 2-6 task words from the current name or the conversation; leave the key out when "
+        "there is none. Replace <repo> with the folder name of the repo the work belongs in; leave the brackets "
+        "out when nobody knows it yet. Suggest it once. If the user answers yes or asks you to rename, run "
+        f'`python3 {os.path.abspath(__file__)} apply --kind obsolete --task "<task>" --ticket <TICKET> --to <repo>` '
+        "(drop the flags you have no value for), and report the name it printed."
+    )
+
+
 def hint(payload):
     evs = events(payload)
     if not evs:
         return ""
     cwd = payload.get("cwd") or os.getcwd()
     name = current_name(payload.get("transcript_path"))
+    if evs[-1][0] == "obsolete":
+        return obsolete_hint(name)
+    elsewhere = other_repo_folder(payload, cwd)
+    cwd = elsewhere or cwd  # work in another repo is named after that repo
     is_plan_name = bool(name and PLAN_NAME_RE.search(name))
     milestones = [e for e in evs if e[0] != "detached"]
     status, num, text, *rest = (milestones or evs)[-1]
@@ -982,6 +1107,9 @@ def hint(payload):
         flags = f' --kind plan --status "{new_status}"'
     elif continued or phased or "#N" not in base_status:
         flags = f' --kind work --status "{base_status}"' + (' --phase "<phase>"' if phased else "")
+    if elsewhere:
+        flags += (f" --ticket '{key}'" if key else "") + f" --cwd {shlex.quote(elsewhere)}"
+        notes += f" The work is in another repo than the session's folder, so the name says `{project_name(cwd)}`."
     return ask(new_status, f"/rename {project} - {middle} ({shown})", name, key, flags, notes, phase=phased)
 
 
@@ -1114,6 +1242,30 @@ def clean_task(task, key, kind="work"):
     t = re.sub(r"[\s\-\u2013\u2014:|]+$", "", re.sub(r"^[\s\-\u2013\u2014:|]+", "", t))
     words = t.split()
     return " ".join(words[:TASK_MAX_WORDS])
+
+
+def build_obsolete(cwd, task, key=None, to=None, current=None):
+    """The name of a session to leave. No project or bucket: the word in front is the point."""
+    current = current or ""
+    held = STATUS_SUFFIX_RE.sub("", current)
+    branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
+    key = key or ticket_key(held) or ticket_key(branch)
+    if not clean_task(task, key) and " - " in held:  # the task words the current name already has
+        task = re.sub(rf"^(?:review|{PLAN_WORDS})\b", "", held.split(" - ", 1)[1])
+    task = clean_task(task, key)
+    to = re.sub(r"[^\w.-]", "", os.path.basename((to or "").strip().rstrip("/")))
+    status = f"now in {to}" if to else ""
+    name = " - ".join(x for x in (OBSOLETE_WORD, " ".join(x for x in (key, task) if x)) if x)
+    name += f" ({status})" if status else ""
+    return {
+        "name": name,
+        "rename": f"/rename {name}",
+        "kind": "obsolete",
+        "ticket": key,
+        "task": task,
+        "status": status,
+        "needs_task": not (task or key),
+    }
 
 
 def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None, phase=None, bucket=None, after=None):
@@ -1257,7 +1409,7 @@ def main(argv=None):
             default="auto",
             choices=KINDS,
             help="work: your branch and PR; review: someone else's PR; investigate: no PR planned; "
-            "plan: a planning session (game-plan); auto (default): review when the PR's author is not you, "
+            "plan: a planning session (game-plan); obsolete: a session to leave (see --to); auto (default): review when the PR's author is not you, "
             "plan when the current name is a plan name and there is no PR, else work",
         )
         p.add_argument(
@@ -1274,6 +1426,7 @@ def main(argv=None):
             help='work only: earlier PRs of this session, "42, 43", shown as "(draft PR #45, after #42, #43)". '
             'Default: the PRs the current name holds. "none" drops them',
         )
+        p.add_argument("--to", default=None, help="obsolete only: the repo the work went to, shown as (now in <repo>)")
         p.add_argument("--cwd", default=None)
         if c == "apply":
             p.add_argument(
@@ -1286,9 +1439,13 @@ def main(argv=None):
     if args.cmd == "apply":
         sid = args.session
     current = current_name(transcript_for(sid or ""))
-    out = build(
-        args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current, args.phase, args.bucket, args.after
-    )
+    if args.kind == "obsolete":
+        out = build_obsolete(os.path.abspath(args.cwd or os.getcwd()), args.task, args.ticket, args.to, current)
+    else:
+        out = build(
+            *(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr),
+            *(current, args.phase, args.bucket, args.after),
+        )
     out["current"] = current
     out["up_to_date"] = out["current"] == out["name"]
     if args.cmd == "apply":

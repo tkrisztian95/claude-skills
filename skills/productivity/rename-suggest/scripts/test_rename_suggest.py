@@ -998,6 +998,96 @@ class BucketTest(Base):
         self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "shop-api - cart (no PR)")
 
 
+class OtherRepoTest(Base):
+    """Work started in another repo from this session, and a session that turns out to be the wrong one."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = os.path.join(self.tmp.name, "docs-site")
+        os.makedirs(self.other)
+        subprocess.run(["git", "-C", self.other, "init", "-q", "-b", "main"], check=True)
+
+    def test_worktree_in_another_repo_is_named_after_that_repo(self):
+        for command in (
+            f"cd {self.other} && git worktree add ../docs-site-ABC-603 -b feature/ABC-603-states",
+            f"git -C {self.other} checkout -b feature/ABC-603-states",
+        ):
+            with self.subTest(command=command):
+                hint = self.hook(bash(command))
+                self.assertIn("`/rename docs-site - ABC-603 <task> (<phase>, no PR)`", hint)
+                self.assertIn(f"--ticket 'ABC-603' --cwd {self.other}", hint)
+                self.assertNotIn("shop-api", hint.split("apply")[0])
+
+    def test_own_repo_keeps_its_name_after_a_look_elsewhere(self):
+        for command in (
+            f"cd {self.other} && git status; cd {self.repo} && git checkout -b abc-1-x",
+            f"(cd {self.other} && ls); git checkout -b abc-1-x",
+            "cd /no/such/folder && git checkout -b abc-1-x",
+        ):
+            with self.subTest(command=command):
+                hint = self.hook(bash(command))
+                self.assertIn("`/rename shop-api - ABC-1 <task>", hint)
+                self.assertNotIn("--cwd", hint)
+
+    def test_wrong_session_prompt_suggests_the_obsolete_name(self):
+        for prompt in (
+            "wrong session, give me a handoff",
+            "oh, Wrong repo",
+            "why didn't the gate catch that I'm in the wrong place?",
+            "why the gate didnt catch this im in wrong place?",
+        ):
+            with self.subTest(prompt=prompt):
+                hint = self.hook({"prompt": prompt})
+                self.assertIn("`/rename OBSOLETE - <TICKET> <task> (now in <repo>)`", hint)
+                self.assertIn("--kind obsolete", hint)
+
+    def test_other_prompts_are_quiet(self):
+        for prompt in (
+            "the file is in the wrong folder",
+            "this is wrong, fix it",
+            "wrong session " + "x" * 400,
+            "<task-notification>wrong session</task-notification>",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.hook({"prompt": prompt}), "")
+
+    def test_quiet_once_the_session_is_marked(self):
+        for name in ("OBSOLETE - ABC-603 error states (now in docs-site)", "obsolete"):
+            self.set_name(name)
+            self.assertEqual(self.hook({"prompt": "wrong session"}), "", name)
+            self.assertEqual(self.hook({"tool_name": "EnterPlanMode", "tool_input": {}}), "", name)
+
+    def test_new_work_in_an_obsolete_session_does_not_keep_its_words(self):
+        self.set_name("OBSOLETE - ABC-603 error states (now in docs-site)")
+        hint = self.hook(bash("git checkout -b abc-9-other"))
+        self.assertIn("`/rename shop-api - ABC-9 <task> (<phase>, no PR)`", hint)
+        self.assertNotIn("keep them", hint)
+
+    def suggest(self, *args):
+        proc = self.run_script("suggest", "--kind", "obsolete", "--cwd", self.repo, *args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_obsolete_kind(self):
+        out = self.suggest("--task", "ABC-603 editorial error states", "--ticket", "ABC-603", "--to", "~/x/docs-site/")
+        self.assertEqual(out["rename"], "/rename OBSOLETE - ABC-603 editorial error states (now in docs-site)")
+        self.assertEqual(self.suggest("--task", "try things")["name"], "OBSOLETE - try things")
+        self.assertEqual(self.suggest()["name"], "OBSOLETE")
+
+    def test_obsolete_kind_reuses_the_current_name(self):
+        self.set_name("[p] shop-api - ABC-603 error states (planning, no PR)")
+        self.assertEqual(
+            self.suggest("--to", "docs-site")["name"], "OBSOLETE - ABC-603 error states (now in docs-site)"
+        )
+        self.set_name("shop-api - game plan ABC-7 checkout redesign (plan published)")
+        self.assertEqual(self.suggest()["name"], "OBSOLETE - ABC-7 checkout redesign")
+
+    def test_apply_obsolete(self):
+        proc = self.run_script("apply", "--kind", "obsolete", "--task", "error states", "--to", "docs-site")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["current"], "OBSOLETE - error states (now in docs-site)")
+
+
 class SuggestApplyTest(Base):
     def suggest(self, *args):
         proc = self.run_script("suggest", "--cwd", self.repo, *args)
