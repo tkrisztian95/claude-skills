@@ -40,6 +40,8 @@ flowchart LR
 
   Q -->|"new ticket or work item"| jira["jira<br/>'create a story for X'"]
   Q -->|"new Linear issue"| linear["linear<br/>'file a ticket for X'"]
+  Q -->|"start an existing ticket"| pickup["/pickup<br/>checks it, one plan"]
+  pickup --> plan
   jira --> plan["plan first<br/>you approve it"]
   linear --> plan
   plan --> work["build it"]
@@ -112,6 +114,10 @@ Notes on the branches:
   a PR is marked ready or approved, they ask the pr-quiz config for the PR's
   mode: **off** does nothing, **soft** offers `/pr-quiz`, and **hard** requires
   a pass on the current head commit.
+- **Starting a ticket.** `/pickup ABC-123` reads the ticket and its comments,
+  checks that it is still open work and that its claims hold in the code, and
+  shows one plan. After your yes it makes the branch, moves the ticket, builds
+  and opens a draft PR. `/kickoff` is for a new project, not a ticket.
 - **New ticket.** The "plan first" step is the optional plan-first rule that
   `/tkrisztian95-skills-setup` offers for `~/.claude/CLAUDE.md`. It is a rule,
   not a skill. It also makes "what now?" / "what's next?" return the list of
@@ -187,7 +193,7 @@ stateDiagram-v2
   state "Retro" as Retro
 
   [*] --> Idea
-  Idea --> Plan : jira, plan-first rule
+  Idea --> Plan : pickup, or jira and the plan-first rule
   Plan --> Branch : YOU approve the plan
   Branch --> Draft : open-pr
   Branch --> PreMortem : risky change, suggested by open-pr
@@ -382,6 +388,9 @@ The calls, with their source:
 | `ci-triage` | `open-pr` | after your OK, for a confirmed fix: the triage report is the PR's summary, and `open-pr` pushes the branch and writes the rest of the body; `gh pr create --draft` when `open-pr` is not installed | `ci-triage` section 7 |
 | `pre-mortem` | `jira` | reads the release epic, if there is one | `pre-mortem` step 1 |
 | `pr-quiz` | `jira` or Linear | when the target is a ticket key | `pr-quiz` section 2 |
+| `pickup` | `jira`, `linear` or `gh issue` | reads the ticket; moves it to started after your yes to the plan | `pickup` steps 1 and 6 |
+| `pickup` | `game-plan` | offers it when the ticket needs more than one PR | `pickup` step 4 |
+| `pickup` | `open-pr`, then `self-review` | opens the draft PR your yes covered; offers the review | `pickup` step 7 |
 | `game-plan` | `linear`, `jira` or `gh issue` | finds existing tickets; creates drafts after your yes | `game-plan` stages 1 and 7 |
 | `game-plan` | `focus` | offers `import-plan` so a topic board tracks the path | `game-plan` stage 8 |
 | `game-plan` | a loop or `schedule` command, if the host has one | runs `/game-plan watch <slug>` on an interval so the map follows ticket and PR statuses | `game-plan` stage 8 and Watch |
@@ -445,6 +454,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "init agents", "/init-agents" | `init-agents` | agent guidance that drifts from repo to repo | none |
 | "break this down", "what to build when", "/game-plan <goal>" | `game-plan` | a big-bang PR, a step that leaves main unreleasable, building from the long planning session, parallel steps that edit the same files, a part blocked by a sign-off shipped first, stale tickets trusted without reading the code, out-of-scope gaps folded into a step, tickets created before you agree to the path | none; the tracker skill you use (`linear`, `jira`, `gh issue`) and its `.claude/` file; writes `~/.claude/game-plan/<slug>/`, and handoffs to `~/.claude/handoffs/<repo>/` |
 | "handoff", "give me 3 handoffs", "hand this off to an agent", "/handoff auto" | `handoff` | a handoff pasted into chat, a background session that cannot load a skill it needs, an unnamed session lost among parallel ones, a file that says "as discussed", a decision the agent reopens, uncommitted work a new worktree cannot see, two agents editing the same file unawares, an agent that pushes or opens a PR without your OK | `CLAUDE_HANDOFF_DIR` (default `~/.claude/handoffs`) |
+| "pick up ABC-123", "start work on this ticket", "/pickup <ticket>" | `pickup` | code before an agreed plan, a fix for a bug that does not reproduce, work on a ticket that is done, blocked or someone else's, a second branch for the same ticket, scope that grows, a ticket left in Backlog | none; the tracker through `jira`, `linear` or `gh`; reads `~/.claude/handoffs`, or `CLAUDE_HANDOFF_DIR` |
 | "start a new project", "kick off", "/kickoff" | `kickoff` | projects that start differently every time, code before decisions, a project with no written purpose or owners | `init-agents` (same plugin); `openspec` CLI only for the optional feature track, and `openspecui` (run with `npx`) to review its specs |
 
 New skill? Add it to a diagram or this table. `scripts/check-manifest.sh`

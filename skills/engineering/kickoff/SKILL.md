@@ -1,21 +1,26 @@
 ---
 name: kickoff
 description: >-
-  Start a new project the same way every time, one approved step at a time:
-  write a one-page project charter (purpose, goals, non-goals, success
-  criteria, constraints, owners) and CODEOWNERS, set up agent guidance
+  Start a new project (never a ticket or issue: that is `pickup`) the same way
+  every time, one approved step at a time: write a one-page project charter
+  (purpose, goals, non-goals, success criteria, constraints, owners) and
+  CODEOWNERS, set up agent guidance
   (AGENTS.md via init-agents, with the ADR workflow), propose the foundation
   architecture decisions as ADRs and get each accepted, then scaffold the
   starter projects and CI, build the first vertical slice, and optionally adopt
   OpenSpec for features. No code before an accepted ADR; never accepts its own
   ADRs; stops at every gate; reruns resume where the repo left off. Use when
-  the user says "start a new project", "kick off", "kickoff", "new repo",
+  the user says "start a new project", "kick off a project", "new repo",
   "bootstrap this project", "set up this project the way I work", "I have a
   take-home / brief, let's start", "write a project charter", or "/kickoff".
   For agent guidance alone on an existing repo use `init-agents`.
 ---
 
 # /kickoff — start a project in order
+
+**A ticket is not a project.** When the request names a ticket or issue to
+build in an existing project ("kick off ABC-123"), stop here and use the
+`pickup` skill instead.
 
 Take a new or near-empty repo from an idea to a first working slice, in a fixed
 order, with the user deciding at every step. The order is the point: the
