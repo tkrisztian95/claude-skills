@@ -5,7 +5,9 @@ Each test builds a throwaway git repo (so the project name and branch are known)
 and a fake transcript, then runs the script as a subprocess: `hook` with a
 PostToolUse payload on stdin, or `suggest` / `apply` with --status so no `gh`
 call is made. Review tests put a fake `gh` first on PATH; it answers
-`gh pr view` from FAKE_GH_PR and `gh api user` from FAKE_GH_LOGIN.
+`gh pr view` from FAKE_GH_PR, `gh api user` from FAKE_GH_LOGIN,
+`gh pr list` without --head from FAKE_GH_OPEN_PRS, and the PRs that hold a commit
+from FAKE_GH_HOLDING.
 """
 
 import json
@@ -24,12 +26,18 @@ args = sys.argv[1:]
 if os.environ.get("FAKE_GH_LOG"):
     with open(os.environ["FAKE_GH_LOG"], "a") as fh:
         fh.write(" ".join(args) + "\\n")
-if args[:2] == ["pr", "list"]:
+if args[:2] == ["pr", "list"] and "--head" not in args:
+    print(os.environ.get("FAKE_GH_OPEN_PRS", "[]"))
+elif args[:2] == ["pr", "list"]:
     head = args[args.index("--head") + 1] if "--head" in args else None
     ok = os.environ.get("FAKE_GH_PR_LIST") and head == os.environ.get("FAKE_GH_HEAD")
     print(os.environ["FAKE_GH_PR_LIST"] if ok else "[]")
+elif args[:2] == ["pr", "view"] and args[2].startswith("--") and os.environ.get("FAKE_GH_NO_CURRENT"):
+    sys.exit(1)
 elif args[:2] == ["pr", "view"] and os.environ.get("FAKE_GH_PR"):
     print(os.environ["FAKE_GH_PR"])
+elif args[:1] == ["api"] and args[1].endswith("/pulls"):
+    print(os.environ.get("FAKE_GH_HOLDING", ""))
 elif args[:2] == ["api", "user"] and os.environ.get("FAKE_GH_LOGIN"):
     print(os.environ["FAKE_GH_LOGIN"])
 else:
@@ -327,6 +335,180 @@ class ContinuedPrTest(Base):
         self.assertEqual(out["kind"], "work")
 
 
+class SomeoneElsesPrHookTest(Base):
+    """Looking at a PR's code for a review is not the start of the user's own work.
+
+    Review skills run `git worktree add --detach <dir> <PR head sha>`. The repo has a real remote; commit `sha`
+    (not on main) is the head of PR #88, by alice unless a test says otherwise.
+    """
+
+    def setUp(self):
+        super().setUp()
+        bare = os.path.join(self.tmp.name, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
+        self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "-b", "cart")
+        self.commit("cart")
+        self.sha = self.rev("HEAD")
+        self.git("push", "-q", "origin", "cart")
+        self.git("checkout", "-q", "main")
+        self.git("branch", "-q", "-D", "cart")
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.log = os.path.join(self.tmp.name, "gh.log")
+        self.env = dict(
+            self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""), FAKE_GH_LOGIN="me", FAKE_GH_LOG=self.log
+        )
+        self.pr()
+
+    def commit(self, msg):
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", msg)
+
+    def rev(self, ref):
+        r = subprocess.run(["git", "-C", self.repo, "rev-parse", ref], check=True, capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def pr(self, author="alice", reviews=()):
+        pr = {
+            "number": 88,
+            "state": "OPEN",
+            "isDraft": False,
+            "title": "ABC-77 cart totals",
+            "headRefName": "cart",
+            "author": {"login": author},
+            "reviews": [{"author": {"login": who}, "state": st} for who, st in reviews],
+        }
+        self.env.update(
+            FAKE_GH_PR=json.dumps(pr),
+            FAKE_GH_PR_LIST=json.dumps([pr]),
+            FAKE_GH_HEAD="cart",
+            FAKE_GH_OPEN_PRS=json.dumps([dict(pr, headRefOid=self.sha)]),
+        )
+
+    def gh_calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def detach(self, ref=None, stdout=""):
+        return self.hook(bash(f"git worktree add --detach /tmp/pr88 {ref or self.sha} 2>&1 | tail -1", stdout))
+
+    def test_detached_worktree_at_someone_elses_pr_names_the_author(self):
+        hint = self.detach()
+        self.assertIn("`/rename shop-api - review ABC-77 <task> (alice's PR #88)`", hint)
+        self.assertIn("--kind review --pr 88", hint)
+        self.assertNotIn("(no PR)", hint)
+
+    def test_detached_at_a_shell_variable_reads_the_sha_git_printed(self):
+        hint = self.detach('"$head"', f"HEAD is now at {self.sha[:8]} cart\n")
+        self.assertIn("(alice's PR #88)", hint)
+
+    def test_head_and_base_worktrees_in_one_command(self):
+        cmd = f"git worktree add --detach $V/head {self.sha}; git worktree add --detach $V/base origin/main"
+        self.assertIn("(alice's PR #88)", self.hook(bash(cmd)))
+
+    def test_sha_without_detach_flag(self):
+        self.assertIn("(alice's PR #88)", self.hook(bash(f"git worktree add /tmp/pr88 {self.sha}")))
+
+    def test_detached_worktree_shows_my_verdict(self):
+        self.pr(reviews=[("me", "CHANGES_REQUESTED")])
+        self.assertIn("(changes requested on alice's PR #88)", self.detach())
+
+    def test_detached_on_main_or_unknown_is_quiet_without_gh_call(self):
+        self.assertEqual(self.detach("origin/main"), "")
+        self.assertEqual(self.hook(bash("git worktree add --detach /tmp/x")), "")
+        self.assertEqual(self.detach("$head"), "")
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_detached_at_my_own_pr_or_without_a_pr_is_quiet(self):
+        self.pr(author="me")
+        self.assertEqual(self.detach(), "")
+        self.env["FAKE_GH_OPEN_PRS"] = "[]"
+        self.assertEqual(self.detach(), "")
+
+    def test_stacked_prs_pick_the_one_with_this_head(self):
+        pr = json.loads(self.env["FAKE_GH_OPEN_PRS"])[0]
+        self.env["FAKE_GH_OPEN_PRS"] = json.dumps([dict(pr, number=89, headRefOid="f" * 40), pr])
+        self.env["FAKE_GH_HOLDING"] = "88\n89"
+        self.assertIn("(alice's PR #88)", self.detach())
+
+    def test_commit_the_author_has_pushed_past(self):
+        pr = dict(json.loads(self.env["FAKE_GH_OPEN_PRS"])[0], headRefOid="e" * 40)
+        self.env.update(FAKE_GH_OPEN_PRS=json.dumps([pr]), FAKE_GH_HOLDING="88")
+        self.assertIn("(alice's PR #88)", self.detach())
+        child = dict(pr, number=89, headRefOid="f" * 40)
+        self.env.update(FAKE_GH_OPEN_PRS=json.dumps([child, pr]), FAKE_GH_HOLDING="88\n89")
+        self.assertEqual(self.detach(), "")  # a stack: cannot tell which PR is meant
+
+    def test_detached_is_quiet_when_the_name_already_fits(self):
+        for name in (
+            "shop-api - review ABC-77 cart totals (alice's PR #88)",
+            "shop-api - review ABC-77 cart totals (reviewing PR #88)",
+            "shop-api - ABC-1 login (draft PR #3)",
+            "shop-api - game plan checkout redesign (planning)",
+        ):
+            with self.subTest(name=name):
+                self.set_name(name)
+                self.assertEqual(self.detach(), "")
+
+    def test_detached_fixes_a_wrong_no_pr_name_and_a_review_of_another_pr(self):
+        for name in ("shop-api - cart totals (no PR)", "shop-api - review login (approved bob's PR #8)"):
+            with self.subTest(name=name):
+                self.set_name(name)
+                self.assertIn("(alice's PR #88)", self.detach())
+
+    def test_detached_does_not_hide_a_real_milestone(self):
+        cmd = f"gh pr merge 41 && git worktree add --detach /tmp/x {self.sha}"
+        self.assertIn("(PR #41 merged)", self.hook(bash(cmd)))
+
+    def test_branch_from_someone_elses_pr_is_a_review(self):
+        self.git("checkout", "-q", "-b", "look", "origin/cart")
+        hint = self.hook(bash("git checkout -b look origin/cart"))
+        self.assertIn("`/rename shop-api - review ABC-77 <task> (alice's PR #88)`", hint)
+
+    def test_branch_from_a_fetched_pull_ref_is_a_review(self):
+        self.git("update-ref", "refs/heads/pr-88", self.sha)  # git fetch origin pull/88/head:pr-88
+        self.assertIn("(alice's PR #88)", self.hook(bash("git worktree add /tmp/pr88 pr-88")))
+
+    def test_enter_detached_worktree_by_path(self):
+        wt = os.path.join(self.tmp.name, "pr88")
+        self.git("worktree", "add", "-q", "--detach", wt, self.sha)
+        payload = {"tool_name": "EnterWorktree", "tool_input": {"path": wt}, "tool_response": "ok"}
+        self.assertIn("(alice's PR #88)", self.hook(payload))
+
+    def test_submitted_review_names_the_author_and_ticket(self):
+        hint = self.hook(bash("gh pr review 88 --approve"))
+        self.assertIn("`/rename shop-api - review ABC-77 <task> (approved alice's PR #88)`", hint)
+
+    def test_submitted_review_looks_in_the_repo_it_names(self):
+        self.hook(bash("gh pr review 88 --approve -R o/other"))
+        self.assertIn("pr view 88 --repo o/other", " ".join(self.gh_calls()))
+        self.hook(
+            {
+                "tool_name": "mcp__github__create_pull_request_review",
+                "tool_input": {"owner": "o", "repo": "third", "pullNumber": 88, "event": "APPROVE"},
+                "tool_response": [],
+            }
+        )
+        self.assertIn("pr view 88 --repo o/third", " ".join(self.gh_calls()))
+
+    def test_merge_keeps_the_author_from_the_name(self):
+        self.set_name("shop-api - review ABC-77 cart totals (approved alice's PR #88)")
+        self.assertIn("review ABC-77 <task> (alice's PR #88 merged)", self.hook(bash("gh pr merge 88")))
+
+    def test_suggest_in_a_detached_worktree(self):
+        wt = os.path.join(self.tmp.name, "pr88")
+        self.git("worktree", "add", "-q", "--detach", wt, self.sha)
+        env = dict(self.env, FAKE_GH_NO_CURRENT="1")
+        proc = self.run_script("suggest", "--cwd", wt, "--task", "alice's PR 88 cart totals", env=env)
+        self.assertEqual(json.loads(proc.stdout)["name"], "shop-api - review ABC-77 cart totals (alice's PR #88)")
+
+
 def skill(name, args=""):
     return {"tool_name": "Skill", "tool_input": {"skill": name, "args": args}, "tool_response": "loaded"}
 
@@ -516,15 +698,15 @@ class ReviewSuggestTest(Base):
         self.pr()
         out = self.suggest("--pr", "512", "--task", "review PR 512")
         self.assertEqual(out["kind"], "review")
-        self.assertEqual(out["name"], "shop-api - review ABC-61 resize the image grid (reviewing PR #512)")
+        self.assertEqual(out["name"], "shop-api - review ABC-61 resize the image grid (alice's PR #512)")
 
     def test_review_status_follows_my_latest_verdict(self):
         cases = [
-            ([("me", "COMMENTED")], "commented on PR #512"),
-            ([("me", "CHANGES_REQUESTED"), ("me", "COMMENTED")], "changes requested on PR #512"),
-            ([("me", "CHANGES_REQUESTED"), ("me", "APPROVED")], "approved PR #512"),
-            ([("me", "APPROVED"), ("me", "DISMISSED")], "reviewing PR #512"),
-            ([("bob", "APPROVED")], "reviewing PR #512"),
+            ([("me", "COMMENTED")], "commented on alice's PR #512"),
+            ([("me", "CHANGES_REQUESTED"), ("me", "COMMENTED")], "changes requested on alice's PR #512"),
+            ([("me", "CHANGES_REQUESTED"), ("me", "APPROVED")], "approved alice's PR #512"),
+            ([("me", "APPROVED"), ("me", "DISMISSED")], "alice's PR #512"),
+            ([("bob", "APPROVED")], "alice's PR #512"),
         ]
         for reviews, status in cases:
             with self.subTest(reviews=reviews):
@@ -533,18 +715,34 @@ class ReviewSuggestTest(Base):
 
     def test_merged_review_target(self):
         self.pr(state="MERGED", reviews=[("me", "APPROVED")])
-        self.assertEqual(self.suggest("--pr", "512", "--task", "image grid")["status"], "PR #512 merged")
+        self.assertEqual(self.suggest("--pr", "512", "--task", "image grid")["status"], "alice's PR #512 merged")
 
     def test_checked_out_pr_of_someone_else_is_a_review(self):
         self.pr()
         out = self.suggest("--task", "image grid resize")
-        self.assertEqual(out["name"], "shop-api - review ABC-61 image grid resize (reviewing PR #512)")
+        self.assertEqual(out["name"], "shop-api - review ABC-61 image grid resize (alice's PR #512)")
+
+    def test_bot_author_reads_as_a_plain_name(self):
+        for login in ("app/dependabot", "dependabot[bot]"):
+            with self.subTest(login=login):
+                self.pr(author=login)
+                self.assertEqual(self.suggest("--pr", "512", "--task", "bumps")["status"], "dependabot's PR #512")
+
+    def test_forced_review_of_my_own_pr_names_no_author(self):
+        self.pr(author="me")
+        out = self.suggest("--kind", "review", "--pr", "512", "--task", "image grid")
+        self.assertEqual(out["status"], "reviewing PR #512")
 
     def test_own_pr_stays_work(self):
         self.pr(author="me", isDraft=True)
         out = self.suggest("--task", "image grid resize")
         self.assertEqual(out["kind"], "work")
         self.assertEqual(out["name"], "shop-api - ABC-61 image grid resize (draft PR #512)")
+
+    def test_own_pr_with_capitals_in_the_login_stays_work(self):
+        self.env["FAKE_GH_LOGIN"] = "MeMyself"
+        self.pr(author="MeMyself")
+        self.assertEqual(self.suggest("--task", "image grid resize")["kind"], "work")
 
     def test_review_without_gh_falls_back_to_reviewing(self):
         self.env.pop("FAKE_GH_PR", None)
