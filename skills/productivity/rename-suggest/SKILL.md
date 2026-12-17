@@ -169,7 +169,14 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
 
 ## The hook (on by default)
 
-`hooks/hooks.json` runs `rename_suggest.py hook` after Bash, `EnterWorktree`,
+**A review you ask for** is named at once. `/pr-review <link or number>` (also
+`pr-findings`, `pr-quiz`, `code-review`), or a short message such as "review
+<link>", says what the session is for, so the hook does not have to guess: it
+gives the `review` name with `(alice's PR #88)`, or `(reviewing PR #88)` when
+GitHub does not answer. It stays quiet for your own PR, for a PR of another
+repo, and when the session holds other work that is still going on.
+
+`hooks/hooks.json` also runs `rename_suggest.py hook` after Bash, `EnterWorktree`,
 `EnterPlanMode`, `ExitPlanMode`, `Skill`, MCP pull-request tools and MCP artifact publish tools. When a branch or worktree starts (`no PR`), or a PR is
 opened, marked ready, merged or closed (`gh pr`, `glab mr`, or an MCP
 `create_pull_request` / `update_pull_request` / `merge_pull_request`), it asks

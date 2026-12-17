@@ -428,7 +428,9 @@ on (`planning`) or off (`implementing`), or the Skill tool loading
 (`gh pr review N --approve`, `--request-changes` or `--comment`, or an MCP
 review tool), the line is `/rename <Project> - review <TICKET> <task>
 (<review status>)`, with `approved alice's PR #N`, `changes requested on
-alice's PR #N` or `commented on alice's PR #N`. Checking out someone else's PR
+alice's PR #N` or `commented on alice's PR #N`. Asking for a review of a linked PR
+(`/pr-review <link>`, or "review <link>") gives `(alice's PR #N)` right away, or
+`(reviewing PR #N)` when GitHub does not answer. Checking out someone else's PR
 (a branch from it, or the `git worktree add --detach` the review skills run)
 gives the same line with `(alice's PR #N)`, never `(no PR)`. A planning session gets
 `/rename <Project> - game plan <TICKET> <goal> (<plan status>)` so it stands

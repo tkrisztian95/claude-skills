@@ -3,7 +3,7 @@
 
     python3 rename_suggest.py suggest --task "<2-6 words>" [--phase P] [--kind K] [--pr N] [--cwd DIR]
     python3 rename_suggest.py apply   --task "<2-6 words>" [--phase P] [--kind K] [--pr N] [--cwd DIR] [--session ID]
-    python3 rename_suggest.py hook    (PostToolUse hook: reads the hook payload on stdin)
+    python3 rename_suggest.py hook    (PostToolUse and UserPromptSubmit hook: reads the payload on stdin)
 
 `suggest` prints JSON: the name, its parts, and the `/rename` line. `apply` also
 writes the name to the session's transcript, the record `/rename` writes, so
@@ -74,6 +74,12 @@ The hook adds context when a milestone happens. Milestones it watches:
   PR merged    `gh pr merge`, `glab mr merge`, an MCP merge_pull_request.
   PR closed    `gh pr close`, `glab mr close`, an MCP update_pull_request with
                state: closed.
+  review asked a prompt that asks for a review and names one PR: `/pr-review <link
+               or number>`, also pr-findings and pr-quiz, or "review <link>" in a
+               short message. The request says what the session is for, so this is
+               the surest signal: a `review` name right away, with `reviewing PR #N`
+               when GitHub does not answer. Quiet for your own PR and for a PR of
+               another repo.
   PR reviewed  `gh pr review N --approve | --request-changes | --comment`, an MCP
                create_pull_request_review, pull_request_review_write or
                submit_pending_pull_request_review with an event: a `review` name.
@@ -207,6 +213,16 @@ REPO_ARG_RE = re.compile(r"(?:^|\s)(?:-R|--repo)(?:\s+|=)([\w./-]+)")
 SHA_RE = re.compile(r"[0-9a-f]{7,40}")
 # What git prints for a detached worktree; the command itself may name the commit by a shell variable.
 DETACHED_AT_RE = re.compile(r"(?:HEAD is now at|\(detached HEAD) ([0-9a-f]{7,40})\b")
+# A typed skill that looks at a PR, and the PR number it may name in place of a link.
+REVIEW_COMMAND_RE = re.compile(
+    r"^\s*/(?:[\w-]+:)?(?:pr-review|pr-findings|pr-quiz|code-review|review)(?![\w-])(?:\s+#?(\d+)(?=\s|$))?"
+)
+REVIEW_WORD_RE = re.compile(r"(?<![\w-])review\b", re.I)
+# Other slash commands, and review words about the user's own PR.
+OWN_REVIEW_RE = re.compile(r"^\s*/|\b(?:self|address|ask)[- ]review\b|\b(?:my|our)\b", re.I)
+# Notices the harness sends as a prompt; the user did not type them.
+NOTICE_RE = re.compile(r"<(?:task-notification|agent-message|system-reminder)\b|\[SYSTEM NOTIFICATION")
+REVIEW_PROMPT_MAX = 500  # a longer text with a link and the word "review" is a paste, not a request
 NUMBER_ARG_RE = re.compile(r"(?:^|\s)#?(\d+)(?=$|\s)")
 
 
@@ -341,13 +357,33 @@ def mcp_tool(tool_name):
 # --- events -----------------------------------------------------------------------
 
 
+def review_request(prompt):
+    """(PR number, owner/repo or None) of a prompt that asks to review one PR, or None."""
+    if NOTICE_RE.search(prompt):
+        return None
+    links = {(pr_repo(m.group(0)), m.group(1)) for m in PR_URL_RE.finditer(prompt)}
+    command = REVIEW_COMMAND_RE.match(prompt)
+    if not command and (
+        len(prompt) > REVIEW_PROMPT_MAX or not REVIEW_WORD_RE.search(prompt) or OWN_REVIEW_RE.search(prompt)
+    ):
+        return None
+    if len(links) == 1:
+        repo, num = links.pop()
+        return (num, repo) if repo else None
+    return (command.group(1), None) if command and command.group(1) and not links else None
+
+
 def events(payload):
     """[(status, pr, title_text, extra)] for one tool call; `extra` is left out when there is none.
 
     `extra` is (new branch, start point) for a work start ("no PR"): the branch may continue an existing PR,
     which `continued_pr` looks up. For "detached" (a worktree without a branch) it is the commit, which may
-    be someone else's PR. For a submitted review it is the owner/repo of the PR, or None for the current one.
+    be someone else's PR. For an asked or submitted review it is the owner/repo of the PR, or None for the
+    current one.
     """
+    if payload.get("hook_event_name") == "UserPromptSubmit":
+        asked = review_request(str(payload.get("prompt") or ""))
+        return [("asked", asked[0], "", asked[1])] if asked else []
     name = payload.get("tool_name") or ""
     tin = payload.get("tool_input") or {}
     resp = payload.get("tool_response")
@@ -587,6 +623,13 @@ def pr_for_commit(cwd, ref):
     return holding[0] if len(holding) == 1 else None  # several: a stack, cannot tell which one is meant
 
 
+def holds_repo(cwd, repo):
+    """True when a remote of `cwd` is `repo` (host/owner/name)."""
+    path = repo.split("/", 1)[1].lower()
+    urls = git(cwd, "config", "--get-regexp", r"^remote\..*\.url$").lower().splitlines()
+    return any(re.search(rf"[/:]{re.escape(path)}(?:\.git)?/?$", u) for u in urls)
+
+
 def project_name(cwd):
     """The main checkout's folder name, so a worktree reports its repo, not the worktree folder."""
     common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -794,6 +837,18 @@ def hint(payload):
         theirs, me = someone_elses_pr(cwd, (pr_for_commit(cwd, e[3]) for e in evs))
         if not theirs:
             return ""  # your own PR, a base commit, or no PR: nothing started
+    elif status == "asked":
+        pr_part = split_work_name(name)[1]
+        bare = bool(name) and name.rstrip().endswith("(no PR)")
+        if is_plan_name or (pr_part and not bare and not any(pr_part.endswith(f" {s}") for s in FINAL_STATUSES)):
+            return ""  # the session holds other work that is still going on
+        if extra and not holds_repo(cwd, extra):
+            return ""  # a PR of another repo: this folder's name would be wrong
+        asked = gh_pr(cwd, num, extra)
+        me = gh_login(cwd) if asked else None
+        if asked and login_of(asked.get("author")) == me:
+            return ""  # your own PR
+        theirs, status = asked, "reviewing"  # without an answer: the user asked for a review, so it is one
     elif status == "no PR" and extra:
         continued = continued_pr(cwd, *extra)
         theirs, me = someone_elses_pr(cwd, [continued or (pr_for_commit(cwd, extra[1]) if extra[1] else None)])
@@ -809,9 +864,10 @@ def hint(payload):
         m = re.search(rf"({OWNER})PR #{num}(?!\d)", name)
         owner = m.group(1).removesuffix("'s ") if m else None
     if theirs:
-        continued, status = None, "reviewing"
-        if name and REVIEW_NAME_RE.search(name) and re.search(rf"PR #{theirs['number']}(?!\d)", name):
-            return ""  # already named after this PR
+        continued, status, num = None, "reviewing", theirs["number"]
+    if status == "reviewing" and name and REVIEW_NAME_RE.search(name) and re.search(rf"PR #{num}(?!\d)", name):
+        return ""  # already named after this PR
+    if theirs:
         new_status = review_status(theirs, theirs["number"], me)
     else:
         new_status = pr_status(continued) if continued else status_text(status, num, owner)
@@ -856,7 +912,7 @@ def hint(payload):
         )
     if theirs:
         notes = (
-            f" The code checked out is open PR #{theirs['number']} by {pr_owner(theirs, me)}"
+            f" The PR looked at is #{theirs['number']} by {pr_owner(theirs, me) or 'someone else'}"
             f' ("{theirs.get("title") or ""}"), not the user\'s own work, so this is a review session, not `no PR`.'
         )
     if phased:
@@ -892,11 +948,9 @@ def hook_main():
         sys.stderr.write(f"rename-suggest hook: {type(exc).__name__}: {exc}, hint is OFF for this call\n")
         return 1
     if text:
-        print(
-            json.dumps(
-                {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}, ensure_ascii=False
-            )
-        )
+        event = payload.get("hook_event_name") or "PostToolUse"
+        out = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
+        print(json.dumps(out, ensure_ascii=False))
     return 0
 
 
@@ -1124,7 +1178,7 @@ def main(argv=None):
         description="Session names in one format: [bucket] <Project> - [review | game plan] <TICKET> <task> ([<phase>, ]<status>)"
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("hook", help="PostToolUse hook; reads the payload on stdin")
+    sub.add_parser("hook", help="PostToolUse and UserPromptSubmit hook; reads the payload on stdin")
     for c in ("suggest", "apply"):
         p = sub.add_parser(c)
         p.add_argument("--task", default="", help="2-6 words on what the session does")

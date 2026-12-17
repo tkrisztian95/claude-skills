@@ -101,7 +101,7 @@ class Base(unittest.TestCase):
             session_id=SID,
             cwd=self.repo,
             transcript_path=self.transcript,
-            hook_event_name="PostToolUse",
+            hook_event_name="UserPromptSubmit" if "prompt" in payload else "PostToolUse",
         )
         proc = self.run_script("hook", stdin=json.dumps(payload), env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -109,7 +109,7 @@ class Base(unittest.TestCase):
         if not proc.stdout.strip():
             return ""
         out = json.loads(proc.stdout)
-        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], payload["hook_event_name"])
         return out["hookSpecificOutput"]["additionalContext"]
 
 
@@ -518,6 +518,98 @@ class SomeoneElsesPrHookTest(Base):
         env = dict(self.env, FAKE_GH_NO_CURRENT="1")
         proc = self.run_script("suggest", "--cwd", wt, "--task", "alice's PR 88 cart totals", env=env)
         self.assertEqual(json.loads(proc.stdout)["name"], "shop-api - review ABC-77 cart totals (alice's PR #88)")
+
+
+class ReviewRequestHookTest(Base):
+    """A prompt that asks for a review and links the PR names the session at once, without guessing from commits."""
+
+    URL = "https://github.com/o/shop-api/pull/88"
+    REVIEW = "`/rename shop-api - review ABC-77 <task> (alice's PR #88)`"
+
+    def setUp(self):
+        super().setUp()
+        self.git("remote", "add", "origin", "git@github.com:o/shop-api.git")
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.log = os.path.join(self.tmp.name, "gh.log")
+        pr = {"number": 88, "state": "OPEN", "isDraft": False, "title": "ABC-77 cart totals", "headRefName": "cart"}
+        self.env = dict(
+            self.env,
+            PATH=bindir + os.pathsep + self.env.get("PATH", ""),
+            FAKE_GH_LOG=self.log,
+            FAKE_GH_LOGIN="me",
+            FAKE_GH_PR=json.dumps(dict(pr, author={"login": "alice"}, reviews=[])),
+        )
+
+    def ask(self, prompt):
+        return self.hook({"prompt": prompt})
+
+    def test_review_request_with_a_link(self):
+        for prompt in (
+            f"/tkrisztian95-skills:pr-review {self.URL}",
+            f"/pr-review {self.URL}/files",
+            "/pr-review 88",
+            "/pr-review #88",
+            f"/pr-findings {self.URL}",
+            f"/pr-quiz {self.URL}",
+            f"/some-plugin:code-review {self.URL}",
+            f"please review {self.URL}",
+            f"{self.URL} can you do a review?",
+        ):
+            with self.subTest(prompt=prompt):
+                hint = self.ask(prompt)
+                self.assertIn(self.REVIEW, hint)
+                self.assertIn("--kind review --pr 88", hint)
+
+    def test_still_a_review_when_github_does_not_answer(self):
+        self.env["FAKE_GH_ERROR"] = 'Post "https://api.github.com/graphql": unexpected EOF'
+        hint = self.ask(f"/pr-review {self.URL}")
+        self.assertIn("`/rename shop-api - review <task> (reviewing PR #88)`", hint)
+        self.assertIn('--kind review --status "reviewing PR #88"', hint)
+
+    def test_my_own_pr_is_not_a_review(self):
+        self.env["FAKE_GH_LOGIN"] = "alice"
+        self.assertEqual(self.ask(f"/pr-findings {self.URL}"), "")
+        self.assertEqual(self.ask(f"review {self.URL}"), "")
+
+    def test_other_prompts_are_quiet_without_gh_call(self):
+        for prompt in (
+            f"/tkrisztian95-skills:pr-ask-review {self.URL}",
+            f"/address-review {self.URL}",
+            f"/self-review {self.URL}",
+            f"/pr-review-stats {self.URL}",
+            f"self review {self.URL}",
+            f"review my PR {self.URL}",
+            f"what does {self.URL} change?",
+            "review this",
+            "/pr-review",
+            f"review {self.URL} and https://github.com/o/shop-api/pull/89",
+            "review https://github.com/o/other/pull/88",
+            f"<task-notification><event>review: alice: {self.URL}</event></task-notification>",
+            f"review {self.URL} " + "x " * 400,
+        ):
+            with self.subTest(prompt=prompt[:60]):
+                self.assertEqual(self.ask(prompt), "")
+        self.assertFalse(os.path.exists(self.log))
+
+    def test_quiet_when_the_name_fits_or_the_session_holds_other_work(self):
+        for name in (
+            "shop-api - review ABC-77 cart totals (alice's PR #88)",
+            "shop-api - ABC-1 login (implementing, draft PR #3)",
+            "shop-api - game plan checkout redesign (planning)",
+        ):
+            with self.subTest(name=name):
+                self.set_name(name)
+                self.assertEqual(self.ask(f"/pr-review {self.URL}"), "")
+
+    def test_renames_a_wrong_or_finished_name(self):
+        for name in ("shop-api - cart totals (no PR)", "shop-api - ABC-1 login (PR #3 merged)"):
+            with self.subTest(name=name):
+                self.set_name(name)
+                self.assertIn(self.REVIEW, self.ask(f"/pr-review {self.URL}"))
 
 
 def skill(name, args=""):
