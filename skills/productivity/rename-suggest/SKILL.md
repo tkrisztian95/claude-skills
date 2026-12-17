@@ -10,7 +10,7 @@ description: >-
   `shop-api - ABC-123 fix login redirect (self-review, draft PR #42)`. Also
   review (`- review ABC-77 cart totals (approved alice's PR #88)`), investigate
   (`(investigating)`) and planning-only (`- game plan ABC-300 checkout
-  redesign (plan published)`) names, and `OBSOLETE - ABC-123 fix login (now in
+  redesign (plan published)`) names, and `CLOSE ME - ABC-123 fix login (now in
   web-app)` for a session in the wrong place. Reads project, ticket key, PR status
   and your review state from git and `gh`. Suggests the `/rename` line, or
   applies it when asked. A bundled hook suggests it when a branch starts, a
@@ -22,7 +22,7 @@ description: >-
   the name", "show work or personal in the name", "name this review
   session", "wrong session", "mark this session obsolete", or "I'm lost between
   my sessions".
-argument-hint: "[apply] [review <PR> | investigate | plan | obsolete] [phase] [task words]"
+argument-hint: "[apply] [review <PR> | investigate | plan | close] [phase] [task words]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py *)
 ---
 
@@ -47,7 +47,7 @@ does:
 | review | `[bucket] <Project> - review <TICKET> <task> (<review status>)` | Someone else's PR: reviewing, testing or quizzing it. |
 | investigate | `[bucket] <Project> - <TICKET> <task> (investigating)` | No PR planned: debugging, a question, a spike. `(done)` when finished. |
 | plan | `[bucket] <Project> - game plan <TICKET> <task> (<plan status>)` | A planning session: it breaks a goal into steps (the `game-plan` skill), maybe publishes a map as an artifact, and builds nothing itself. The `game plan` words make it stand out from the work sessions it hands off to. |
-| obsolete | `OBSOLETE - <TICKET> <task> (now in <repo>)` | A session to leave: it was started in the wrong repo or folder, or all of its work was handed to another session. The word comes first, in capitals, with no bucket or project, so the row stands out in a list and in a title that is cut off. |
+| close | `CLOSE ME - <TICKET> <task> (now in <repo>)` | A session to leave: it was started in the wrong repo or folder, or all of its work was handed to another session. The word comes first, in capitals, with no bucket or project, so the row stands out in a list and in a title that is cut off. |
 
 | Part | Where it comes from |
 |---|---|
@@ -81,7 +81,7 @@ shop-api - review ABC-77 cart totals (changes requested on alice's PR #88)
 shop-api - ABC-140 why checkout is slow (investigating)
 shop-api - game plan ABC-300 checkout redesign (planning)
 shop-api - game plan ABC-300 checkout redesign (plan published)
-OBSOLETE - ABC-123 fix login redirect (now in web-app)
+CLOSE ME - ABC-123 fix login redirect (now in web-app)
 ```
 
 ## Steps
@@ -94,7 +94,7 @@ OBSOLETE - ABC-123 fix login redirect (now in web-app)
      as an artifact.
    - **investigate**: the session debugs or answers a question, and no
      branch or PR of its own is planned yet.
-   - **obsolete**: the user says this is the wrong session, or a handoff moved
+   - **close**: the user says this is the wrong session, or a handoff moved
      all of its work to another session. Not for a side task handed off while
      this session goes on.
    - **work**: anything else. When unsure, leave the kind out: `--kind auto`
@@ -120,10 +120,10 @@ OBSOLETE - ABC-123 fix login redirect (now in web-app)
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --pr <N> --task "<task words>"
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind investigate --task "<task words>"
    python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind plan --task "<goal words>" --status "plan published"
-   python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind obsolete --task "<task words>" --to <repo>
+   python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py suggest --kind close --task "<task words>" --to <repo>
    ```
 
-   For `obsolete`, `--to` is the folder name of the repo the work went to; leave
+   For `close`, `--to` is the folder name of the repo the work went to; leave
    it out when nobody knows yet. Without `--task` and `--ticket`, the key and
    words of the current name are reused.
 
@@ -196,7 +196,7 @@ OBSOLETE - ABC-123 fix login redirect (now in web-app)
 ## The hook (on by default)
 
 **"Wrong session"** in a short message (also "wrong repo", "I'm in the wrong
-place") gets the `OBSOLETE` line. It stays quiet when the name already starts
+place") gets the `CLOSE ME` line. It stays quiet when the name already starts
 with that word, also when you typed it by hand.
 
 **A review you ask for** is named at once. `/pr-review <link or number>` (also

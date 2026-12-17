@@ -255,7 +255,7 @@ class CommandTest(unittest.TestCase):
         )
         proc = self.run_command(command)
         self.assert_stopped(proc)
-        for part in ("acme/shop-api", "me/here", "handoff", "/rename OBSOLETE", self.other):
+        for part in ("acme/shop-api", "me/here", "handoff", "/rename CLOSE ME", self.other):
             self.assertIn(part, proc.stderr)
 
     def test_every_way_to_start_work_there(self):
