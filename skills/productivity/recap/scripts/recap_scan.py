@@ -15,6 +15,8 @@ one record per line, each with a "kind":
             last thing Claude said before the next prompt
   elided    (show only) how many turns were left out to stay under --max-chars
   candidate (show only) one of several sessions that match the query
+  quote     (quote only) one session that holds the quoted text: who said it
+            ("user", "claude" or "thinking"), when, how much of it, a snippet
   summary   counts, so "nothing found" is distinguishable from "not run"
 
 Usage:
@@ -23,6 +25,8 @@ Usage:
   recap_scan.py show <current | session-id prefix | words you remember about it>
                      [--since 14d] [--scope ...] [--max-chars 20000]
                      [--also "other wording" ...] [--exact]
+  recap_scan.py quote <text someone said, about 5-30 words>
+                     [--since 14d] [--scope ...] [--limit 10]
 
 Finding the session for show: "current", an id prefix, or words that all appear
 in exactly one session's title, first prompt or branches pick it directly.
@@ -31,7 +35,12 @@ session's title, branches, folder, prompts and summary; the top hit is shown
 only when it clearly leads, else the ranked candidates are listed with scores.
 --exact (or RECAP_SEARCH=exact) keeps only the exact rule.
 
-Scope (default: bucket): "repo" keeps sessions whose cwd is inside the current
+Finding a quote: show never reads Claude's replies, so quote does. It looks for
+the text in every prompt (pastes included), reply and thinking block, ignoring
+case, punctuation and line wraps. It compares runs of 5 words, so a quote that
+was edited or cut still matches; coverage is the share of its runs found.
+
+Scope (default: bucket, for quote: all): "repo" keeps sessions whose cwd is inside the current
 repo (its worktrees included); "bucket" widens that to the folder holding the
 repo, so sibling repos count and other top folders (work vs personal) do not;
 "all" keeps every session.
@@ -629,11 +638,131 @@ def cmd_show(args) -> int:
     return 0
 
 
+# quote: compare runs of this many words, and drop sessions that hold less than this share of them.
+RUN = 5
+MIN_COVERAGE = 0.3
+WORD = re.compile(r"\w+")
+# A transcript line without one of these holds nothing anyone said (tool results, file snapshots).
+SPOKEN = ('"text"', '"thinking"', '"human"', '"queued_command"')
+
+
+def spoken(o: dict) -> list[tuple[str, str]]:
+    """(by, text) for everything the user or Claude said in one transcript record."""
+    t = o.get("type")
+    msg = o.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if t == "assistant" and isinstance(content, list):
+        blocks = [c for c in content if isinstance(c, dict)]
+        said = [("claude", c.get("text")) for c in blocks if c.get("type") == "text"]
+        said += [("thinking", c.get("thinking")) for c in blocks if c.get("type") == "thinking"]
+        return [(by, x) for by, x in said if x]
+    if t == "user":
+        origin = o.get("origin")
+        kind = origin.get("kind") if isinstance(origin, dict) else origin
+        if kind != "human" or o.get("isMeta"):
+            return []
+    elif t == "attachment":
+        att = o.get("attachment")
+        if not (isinstance(att, dict) and att.get("type") == "queued_command") or att.get("isMeta"):
+            return []
+        content = att.get("prompt")
+    else:
+        return []
+    text = TAG_NOISE.sub("", text_of(content)).strip()
+    return [("user", text)] if text else []
+
+
+def word_runs(words: list[str], n: int) -> list[tuple[str, ...]]:
+    return [tuple(words[i : i + n]) for i in range(len(words) - n + 1)]
+
+
+def find_quote(path: str, wanted: set, n: int) -> dict | None:
+    """Where one transcript says the quote: the block with most of it, and the share over all blocks."""
+    seen: set = set()
+    best, best_runs = None, 0
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            if not any(k in line for k in SPOKEN):
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict) or o.get("isSidechain"):
+                continue
+            for by, text in spoken(o):
+                spans = list(WORD.finditer(text))
+                runs = word_runs([m.group(0).lower() for m in spans], n)
+                at = [i for i, r in enumerate(runs) if r in wanted]
+                if not at:
+                    continue
+                found = {runs[i] for i in at}
+                seen |= found
+                if len(found) > best_runs:
+                    best_runs = len(found)
+                    start = max(0, spans[at[0]].start() - 80)
+                    best = dict(by=by, ts=o.get("timestamp"), text=clip(" ".join(text[start:].split()), 400))
+    if best is None:
+        return None
+    return dict(best, coverage=round(len(seen) / len(wanted), 2))
+
+
+def cmd_quote(args) -> int:
+    words = [w.lower() for w in WORD.findall(args.text)]
+    if not words:
+        emit(dict(kind="status", check="quote", ok=False, reason="the quote holds no words"))
+        return 2
+    n = min(RUN, len(words))
+    wanted = set(word_runs(words, n))
+    since = parse_since(args.since)
+    root = scope_root(args.scope, args.path)
+    live = live_sessions(os.path.expanduser(args.sessions_dir))
+    current = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    hits, read = [], 0
+    for p in find_transcripts(os.path.expanduser(args.projects_root), since):
+        # The session running the search holds the quote in its own prompt: it is never the answer.
+        if current and os.path.basename(p) == current + ".jsonl":
+            continue
+        try:
+            hit = find_quote(p, wanted, n)
+            read += 1
+            if hit is None or hit["coverage"] < MIN_COVERAGE:
+                continue
+            s = scan(p)
+        except OSError as e:
+            emit(dict(kind="status", check="read", ok=False, path=p, reason=str(e)))
+            continue
+        # scan() gives None for a session with no typed prompt (a scheduled run); the quote still counts.
+        s = decorate(s or dict(id=os.path.basename(p)[:-6], title=None, cwd=None), live, current)
+        if in_scope(s["cwd"], root):
+            hits.append(dict(hit, **{k: s[k] for k in ("id", "title", "cwd", "state", "resume")}))
+    # Later sessions often quote the first one, so the oldest good match comes first and weak ones last.
+    good = max((h["coverage"] for h in hits), default=0) / 2
+    hits.sort(key=lambda h: (0, 0, h["ts"] or "") if h["coverage"] >= good else (1, -h["coverage"], h["ts"] or ""))
+    emit(
+        dict(
+            kind="status",
+            check="quote",
+            ok=bool(hits),
+            hits=len(hits),
+            words=len(words),
+            since=since.isoformat(timespec="minutes"),
+            scope=args.scope,
+            transcripts=read,
+            current_known=bool(current),
+        )
+    )
+    for rank, h in enumerate(hits[: args.limit], 1):
+        emit(dict(kind="quote", rank=rank, **h))
+    emit(dict(kind="summary", matches=len(hits), shown=min(len(hits), args.limit)))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--scope", choices=("bucket", "repo", "all"), default="bucket")
+    common.add_argument("--scope", choices=("bucket", "repo", "all"), help="default: bucket; all for quote")
     common.add_argument("--path", default=os.getcwd(), help="folder that sets the scope (default: cwd)")
     common.add_argument("--projects-root", default="~/.claude/projects")
     common.add_argument("--sessions-dir", default="~/.claude/sessions")
@@ -653,13 +782,19 @@ def main(argv=None) -> int:
         default=os.environ.get("RECAP_SEARCH") == "exact",
         help="only the exact rule: every query word must appear (also RECAP_SEARCH=exact)",
     )
+    qp = sub.add_parser("quote", parents=[common])
+    qp.add_argument("text")
+    qp.add_argument("--since", default="14d")
+    qp.add_argument("--limit", type=int, default=10)
     args = ap.parse_args(argv)
+    # Not set_defaults(): the subcommands share the --scope option, so it would change all of them.
+    args.scope = args.scope or ("all" if args.cmd == "quote" else "bucket")
     try:
         parse_since(args.since)
     except ValueError:
         emit(dict(kind="status", check="args", ok=False, reason=f"--since {args.since!r} is not understood"))
         return 2
-    return cmd_list(args) if args.cmd == "list" else cmd_show(args)
+    return {"list": cmd_list, "show": cmd_show, "quote": cmd_quote}[args.cmd](args)
 
 
 if __name__ == "__main__":

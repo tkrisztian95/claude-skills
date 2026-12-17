@@ -396,6 +396,84 @@ class ShowCommand(Fixture):
         self.assertLess(sum(len(json.dumps(t)) for t in turns), 6000)
 
 
+class Quote(Fixture):
+    LINE = "I missed the unticked item, which is for the reviewer, so I should have run that check."
+
+    def thinking(self, h, text, **extra):
+        rec = assistant(h, **extra)
+        rec["message"]["content"] = [{"type": "thinking", "thinking": text}]
+        return rec
+
+    def hits(self, *argv, **kw):
+        return self.kinds(self.run_cmd("quote", *argv, **kw), "quote")
+
+    def test_finds_a_reply_a_prompt_and_thinking(self):
+        self.transcript("aaaa0001", [human("go", 3), assistant(2, "Sure. " + self.LINE)])
+        self.transcript("aaaa0002", [human(self.LINE, 1)])
+        self.transcript("aaaa0003", [human("go", 5), self.thinking(4, self.LINE)])
+        hits = self.hits(self.LINE)
+        self.assertEqual(
+            [(h["id"], h["by"]) for h in hits], [("aaaa0003", "thinking"), ("aaaa0001", "claude"), ("aaaa0002", "user")]
+        )
+        self.assertEqual({h["coverage"] for h in hits}, {1.0})
+        self.assertIn("unticked item", hits[0]["text"])
+
+    def test_case_punctuation_and_line_wraps_do_not_matter(self):
+        self.transcript("aaaa0001", [human("go", 2), assistant(1, "I **missed** the `unticked`\nitem, which is for X")])
+        self.assertEqual(len(self.hits("i missed the UNTICKED item which is for x")), 1)
+
+    def test_an_altered_quote_still_finds_the_original_first(self):
+        # The later session holds the altered text word for word; the original is older and comes first.
+        altered = "PR review missed it, " + self.LINE
+        self.transcript("aaaa0001", [human("go", 5), assistant(4, self.LINE)])
+        self.transcript("aaaa0002", [human(altered, 1)])
+        hits = self.hits(altered)
+        self.assertEqual([h["id"] for h in hits], ["aaaa0001", "aaaa0002"])
+        self.assertLess(hits[0]["coverage"], hits[1]["coverage"])
+
+    def test_a_weak_match_never_outranks_the_real_one(self):
+        self.transcript("aaaa0001", [human("go", 9), assistant(8, "which is for the reviewer, so I should have left")])
+        self.transcript("aaaa0002", [human("go", 2), assistant(1, self.LINE)])
+        self.assertEqual(self.hits(self.LINE)[0]["id"], "aaaa0002")
+
+    def test_same_words_in_another_order_are_no_match(self):
+        self.transcript("aaaa0001", [human("go", 2), assistant(1, " ".join(reversed(self.LINE.split())))])
+        recs = self.run_cmd("quote", self.LINE)
+        self.assertEqual(self.kinds(recs, "quote"), [])
+        search = [r for r in self.kinds(recs, "status") if r["check"] == "quote"][0]
+        self.assertFalse(search["ok"])
+
+    def test_a_quote_split_over_two_replies_counts_once(self):
+        a, b = "alpha beta gamma delta epsilon zeta eta", "one two three four five six seven"
+        self.transcript("aaaa0001", [human("go", 3), assistant(2, a), assistant(1, b)])
+        hits = self.hits(a + " " + b)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["coverage"], 0.6)
+
+    def test_pasted_text_in_a_prompt_is_searched(self):
+        self.transcript("aaaa0001", [human(f"why? <pasted_content id=x>{self.LINE}</pasted_content>", 1)])
+        self.assertEqual(self.hits(self.LINE)[0]["by"], "user")
+
+    def test_searches_every_folder_by_default(self):
+        far = "/w/other/repo"
+        self.transcript("aaaa0001", [human("go", 2, cwd=far), assistant(1, self.LINE, cwd=far)], folder="-w-other-repo")
+        self.assertEqual(len(self.hits(self.LINE)), 1)
+        self.assertEqual(self.hits(self.LINE, "--scope", "bucket"), [])
+
+    def test_leaves_out_the_current_session_and_tool_results(self):
+        self.transcript("aaaa0001", [human(self.LINE, 1)])
+        rec = tool_result(1)
+        rec["message"]["content"][0]["content"] = self.LINE
+        self.transcript("aaaa0002", [human("go", 2), rec])
+        self.assertEqual(self.hits(self.LINE, env_session="aaaa0001"), [])
+
+    def test_short_quote_and_empty_quote(self):
+        self.transcript("aaaa0001", [human("go", 2), assistant(1, "the late-name case is next")])
+        self.assertEqual(len(self.hits("late-name case")), 1)
+        recs = self.run_cmd("quote", "...")
+        self.assertFalse(recs[-1]["ok"])
+
+
 class Since(unittest.TestCase):
     def test_forms(self):
         now = datetime(2026, 12, 2, 15, 30, tzinfo=timezone.utc)

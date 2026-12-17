@@ -156,8 +156,9 @@ Notes on the branches:
   yesterday that are still running or wait on your answer. It cannot see the
   deferred "later" items inside them: run `/recap <id>` on one for that.
 - **Back to an old session.** `/recap yesterday` lists the sessions; `/recap
-  <id or title words>` says what one was about, what got done, what is open,
-  and gives the `claude --resume` command (none when it is still running).
+  <id or remembered words>` says what one was about, what got done, what is
+  open, and gives the `claude --resume` command (none when it is still running).
+  Paste something said in a session and `recap` finds which session said it.
 - **End of day.** `wrap` scans PRs, local git and this session's conversation.
   `nightowl:roost` (another plugin, if installed) saves a handoff note; `wrap`
   says to run `wrap` first.
@@ -447,7 +448,7 @@ review-reply gate is part of the skill, so it works for both installs.
 | "/wrap", "what's left open" | `wrap` | stale drafts, leftover worktrees, untracked post-merge checks, sessions left waiting on you | none |
 | "merged", "merged, clean up", "merged, what now?" | `post-merge` | a leftover remote branch, worktree or local branch; discarded uncommitted work; a ticket left In Review; post-merge checks nobody tracks; an installed plugin that never got the change | none; needs `gh`; reads `~/.claude/plugins` (or `CLAUDE_CONFIG_DIR`) for the installed marketplace |
 | "give me a slack to ask review for the stack", "short slack for PR 123" | `pr-ask-review` | a review ask with no "why", a stack listed out of order, PRs from a related session forgotten, a draft nobody is notified about, a message posted without your word | none; needs `gh`; reads `~/.claude/projects` and, when used, `~/.claude/focus` |
-| "/recap", "what was that session about", "where did I leave off" | `recap` | forgetting what a session was for, resuming a session that is still running, a recap that leaves your machine | none; reads `~/.claude/projects` and `~/.claude/sessions` |
+| "/recap", "what was that session about", "where did I leave off", "which session said this" | `recap` | forgetting what a session was for, resuming a session that is still running, a recap that leaves your machine | none; reads `~/.claude/projects` and `~/.claude/sessions` |
 | "/rename-suggest", "name this session", "rename it" | `rename-suggest` | look-alike session names, a hand-typed name in the wrong format, a name that still says draft after the merge or `implementing` while fixing review comments, a review session named `(no PR)`, a follow-up that loses the session's earlier PR | `TKRISZTIAN95_RENAME_SUGGEST=0` turns the hook off; needs `git`, and `gh` for PR status |
 | "/ship-stack" (you only) | `ship-stack` (personal, not shipped) | a merged-in base, an unconfirmed force-push, ready without your word | `.claude/ship-stack.md` |
 | "take a note", "/memo" | `memo` (personal, not shipped) | losing a stray thought | `OBSIDIAN_VAULT` |

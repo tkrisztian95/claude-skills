@@ -5,18 +5,20 @@ description: >-
   stopped: the goal, what got done (commits, PRs, pushes), what is still open
   (deferred "later" items, an unanswered question, a needs-input marker), the
   next step, and the exact command to resume it. Works on the current session
-  or any past one, found by id, "yesterday", or a few remembered words (ranked
+  or any past one, found by id, "yesterday", a few remembered words (ranked
   search over titles, branches, prompts and summaries, so the words need not
-  match the title exactly), from the local transcripts; it also tells you
+  match the title exactly), or a quote (something you or Claude said in it),
+  from the local transcripts; it also tells you
   whether that session is still running.
   Read-only: it changes nothing. Use when the user says "/recap", "recap",
   "recap this session", "what was this session about", "what was I doing",
   "where did I leave off", "catch me up", "summarize this session",
   "summarize yesterday's session", "I forgot what that session was about",
-  "which session was doing X", or "I want to resume yesterday's work". For the
+  "which session was doing X", "which session said this", "find the session with
+  this text", pastes a piece of an old conversation, or "I want to resume yesterday's work". For the
   end-of-day sweep across all of today's sessions, PRs and branches, use
   `wrap`.
-argument-hint: "[current | <session id> | <words about it> | yesterday | today]"
+argument-hint: "[current | <session id> | <words about it> | <quote> | yesterday | today]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/recap_scan.py *)
 ---
 
@@ -56,6 +58,7 @@ not summarize one away.
 | `/recap` or "recap this session", and this conversation has real work in it | Recap **this** session from your own context. Run `show current` too when the context was compacted, so the early turns are not lost. |
 | `/recap` as the first message of a fresh session, or "today" / "yesterday" | Run `list` (step 2) and ask which session to recap. If exactly one session other than this one matches, recap that one. |
 | An id, an id prefix, or words about the session ("login redirect", "that ABC-123 one") | Run `show <query>` (step 3). |
+| A quote: text somebody said in the session, or a pasted piece of its output | Run `quote <text>` (step 2b), then `show <id>` on the hit. |
 
 ## 2. List sessions
 
@@ -91,6 +94,34 @@ Which one should I recap?
 
 `ended` with a `needs input:` marker, an `ends_with_question` reply or open
 deferrals is **pending**: say so in its line.
+
+## 2b. Find a session by a quote
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/scripts/recap_scan.py quote '<5 to 30 words of the quote>'
+```
+
+Use this, not `show`, when the user has the words themselves: `show` never
+reads Claude's replies. `quote` reads every prompt (pastes included), reply and
+thinking block, in every folder (`--scope all` is its default), over the last
+14 days (`--since`). It leaves out tool output and the session that runs it.
+
+Case, punctuation and line wraps are ignored. So put the text in single quotes
+and drop every `'` from it ("I'm" becomes "I m"). Use the longest unbroken
+sentence, not a whole screen of output.
+
+Each `quote` record is one session: `by` (`user`, `claude` or `thinking`),
+`ts`, `text` (a snippet), `coverage` (the share of the quote found, 1.0 is all
+of it), plus `id`, `title`, `cwd`, `state` and `resume`. The oldest good match
+comes first, because later sessions often paste text from the first one.
+
+- One hit, or a first hit with `by: claude` or `thinking` whose later hits are
+  all `by: user`: that is the source. Say which session it is, and go to step 3
+  with its `id` when the user wants the recap. Add `--scope all` there when its
+  `cwd` is in another top folder, and a wider `--since` when it is older.
+- Otherwise show the top 3 (title, folder, time, snippet) and ask which one.
+- No hit: say so, then try a shorter piece, `--since 30d`, or `show` with the
+  words that stand out.
 
 ## 3. Read one session
 
