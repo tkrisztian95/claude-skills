@@ -91,6 +91,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *review*|*pr-findings*|*pr-quiz*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -155,7 +164,7 @@
         ]
       },
       {
-        "matcher": "EnterWorktree|mcp__.*__(create_pull_request|update_pull_request|merge_pull_request|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|publish_version|publish_files)$",
+        "matcher": "EnterWorktree|EnterPlanMode|ExitPlanMode|mcp__.*__(create_pull_request|update_pull_request|merge_pull_request|create_pull_request_review|pull_request_review_write|submit_pending_pull_request_review|publish_version|publish_files)$",
         "hooks": [
           {
             "type": "command",
@@ -169,7 +178,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *game-plan*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook",
+            "command": "[ \"$TKRISZTIAN95_RENAME_SUGGEST\" = 0 ] && exit 0; p=$(cat); case \"$p\" in *game-plan*|*self-review*|*address-review*|*ci-triage*|*brainstorming*|*writing-plans*|*debugging*|*diagnosing-bugs*) ;; *) exit 0 ;; esac; f=\"${CLAUDE_PLUGIN_ROOT}/skills/productivity/rename-suggest/scripts/rename_suggest.py\"; if [ ! -f \"$f\" ]; then echo \"rename-suggest hook: script not found at $f, hint is OFF\" >&2; exit 1; fi; printf '%s\\n' \"$p\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/py.sh\" \"$f\" hook",
             "timeout": 10
           }
         ]

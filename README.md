@@ -132,7 +132,7 @@ fails CI when a PR forgets. After the merge, installed users run
 | [pr-quiz](./skills/productivity/pr-quiz/SKILL.md) | Check that you understand a PR before you mark it ready or approve it: a "3 truths and 1 lie" quiz built from the diff, the PR body, the linked ticket, the review threads and the session's decisions. Each round focuses on one change and asks about its behaviour, scope and risk, decisions, and verification; lies start as clear mistakes and get closer only after right picks. Each statement points to the file and function to read, the lie's position is sealed by a script so it never shows before you pick, and a read-only subagent verifies every statement before you see it. The reveal teaches: why each statement is true or false, the evidence, and a takeaway; a wrong pick is named as yours and brings a follow-up on the same change at the same level. A per-repo gate (off / soft / hard, with rules on size, paths and labels) offers or requires it; results go to a local log that `session-retro` reads. Never posted. |
 | [pr-review](./skills/productivity/pr-review/SKILL.md) | Review someone else's PR and follow through: shows findings and draft comments for approval before posting anything (drafts only from findings `pr-findings` re-checked at confidence 80 or more), attribution, tracking threads until merge, watching for replies/commits, handling unticked description tasks. Surfaces what bots and reviewers already flagged (a SonarCloud gate that passed with new issues, CodeRabbit/Copilot threads) without re-posting it. Shows related open PRs (stack, conflicts, clashing changes) and the merge order, and re-checks them on later visits. Shows when the PR's ticket is done, canceled or behind, and never moves it. Shows the PR's technical and business impact. For findings under 80, lets you verify them with agents that run a probe in a throwaway worktree, or approve without digging deeper. On an approval after fixes, adds a 👍 to the author's thank-you or fix-summary comment as a read marker. Asks for a schema diagram on DB changes and a mermaid chart on data-flow changes; checks UI input validation. |
 | [recap](./skills/productivity/recap/SKILL.md) | Recap one Claude Code session, this one or a past one found by id, title words or "yesterday": what it was about, what got done (commits, PRs, pushes), what is still open (an unanswered question, a needs-input marker, deferred "later" items), the next step, and the command to resume it. Reads the local transcripts with a standard-library scanner, says whether the session is still running, and changes nothing. |
-| [rename-suggest](./skills/productivity/rename-suggest/SKILL.md) | Name the session in a fixed format per kind so parallel sessions stay apart: your own work `<Project> - <TICKET> <task> (<status>)`, e.g. `shop-api - ABC-123 fix login redirect (draft PR #42)`; someone else's PR `shop-api - review ABC-77 cart totals (approved alice's PR #88)`; no PR planned `shop-api - slow checkout (investigating)`; a planning session that only plans and publishes a map stands out as `shop-api - game plan ABC-300 checkout redesign (plan published)`. Reads the project, ticket key, PR status (no PR, draft, in review, merged, closed) and your own review state from git and `gh`; you only give the task words. Suggests the `/rename` line, or applies the name when you ask. A hook (on by default) suggests it when a branch starts, a PR is opened, marked ready, merged or closed, you check out someone else's PR or submit a review, `game-plan` starts, or a planning session publishes its map. |
+| [rename-suggest](./skills/productivity/rename-suggest/SKILL.md) | Name the session in a fixed format per kind so parallel sessions stay apart: your own work `[bucket] <Project> - <TICKET> <task> (<phase>, <status>)`, with an optional `[work]` / `[personal]` tag (`TKRISZTIAN95_RENAME_BUCKET=1`, or `short` for `[w]` / `[p]`) when the repo's folder matches a bucket in `~/.claude/focus/config.json`, e.g. `shop-api - ABC-123 fix login redirect (self-review, draft PR #42)` or `shop-api - ABC-690 agent access gate (planning, no PR)`, where the phase says what the session does now (planning, implementing, testing, debugging, self-review, fixing review, fixing CI, rebasing); someone else's PR `shop-api - review ABC-77 cart totals (approved alice's PR #88)`; no PR planned `shop-api - slow checkout (investigating)`; a planning session that only plans and publishes a map stands out as `shop-api - game plan ABC-300 checkout redesign (plan published)`. Reads the project, ticket key, PR status (no PR, draft, in review, merged, closed) and your own review state from git and `gh`; you only give the task words. Suggests the `/rename` line, or applies the name when you ask. A hook (on by default) suggests it when a branch starts, a PR is opened, marked ready, merged or closed, you check out someone else's PR or submit a review, `game-plan` starts, a planning session publishes its map, or the work changes phase (plan mode on or off, `self-review`, `address-review`, `ci-triage`, a brainstorming or debugging skill). |
 | [self-review](./skills/productivity/self-review/SKILL.md) | Harden your own PR, usually a fresh draft, before a human reviews it: runs `pr-findings` on it, then offers to verify the lower-confidence findings, to fix the shown ones on your branch (red before, green after, ask before pushing), to rebase onto the base and resolve merge conflicts when the PR has them, or to move a ticket whose status is out of date, and to run again on the new commits; after 2–3 rounds it recommends a `second-opinion` from another model. `open-pr` offers it after opening a draft, and `address-review` offers a re-run after each round of fixes. Posts nothing. |
 | [session-retro](./skills/productivity/session-retro/SKILL.md) | Run a retrospective on your last N days of Claude Code sessions from the local transcripts: scores your interactions 1–5 on an 8-dimension rubric with evidence (consent on outward actions, steering, verification, loop closure, and more), finds what slipped, lists learnings, proposes fixes (memory, rules, hooks, skills), and tracks the trend across retros. Report stays local. |
 | [wrap](./skills/productivity/wrap/SKILL.md) | End-of-day finish-line sweep: a read-only scanner reports your open PRs (stale drafts, conflicts, failing checks, unresolved threads, approved but unmerged), unpushed/behind branches, worktrees whose PR merged or closed, uncommitted work and stashes, and merged PRs whose test plan has unticked post-merge items not tracked in any ticket; Claude adds the session's untracked "later"/handoff items, today's other sessions that are still running or wait on your answer (through `recap`), and, if a Linear/Jira tool is present, merged-PR tickets not done. Proposes one action each and applies only the ones you pick. |
@@ -406,15 +406,31 @@ closed (`gh pr`, `glab mr`, or an MCP `create_pull_request`,
 with one line you can copy:
 
 ```
-/rename <Project> - <TICKET> <task> (<status>)
+/rename [bucket] <Project> - <TICKET> <task> (<phase>, <status>)
 ```
 
-Status is `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged` or
-`PR #N closed`. When you submit a review of someone else's PR
+`[bucket]` is optional and off by default. With
+`TKRISZTIAN95_RENAME_BUCKET=1` in `env` of `~/.claude/settings.json` it is
+`[work]`, `[personal]` or another bucket name (`short` gives `[w]`, `[p]`,
+the shortest prefix no other bucket shares), from the path rules in
+`~/.claude/focus/config.json` (the `focus` skill's file); no file or no
+matching folder means no tag.
+
+Phase is what the session does now, usually `planning`, `implementing`,
+`testing`, `debugging`, `self-review`, `fixing review`, `fixing CI` or
+`rebasing`; Claude picks it from the conversation, and leaves it out once the
+PR is merged or closed. Status is `no PR`, `draft PR #N`, `PR #N in review`,
+`PR #N merged` or `PR #N closed`. A phase change also gets a line: plan mode
+on (`planning`) or off (`implementing`), or the Skill tool loading
+`self-review`, `address-review` (`fixing review`), `ci-triage` (`fixing CI`),
+`brainstorming` or `writing-plans` (`planning`), `systematic-debugging` or
+`diagnosing-bugs` (`debugging`). When you submit a review of someone else's PR
 (`gh pr review N --approve`, `--request-changes` or `--comment`, or an MCP
 review tool), the line is `/rename <Project> - review <TICKET> <task>
 (<review status>)`, with `approved alice's PR #N`, `changes requested on
-alice's PR #N` or `commented on alice's PR #N`. Checking out someone else's PR
+alice's PR #N` or `commented on alice's PR #N`. Asking for a review of a linked PR
+(`/pr-review <link>`, or "review <link>") gives `(alice's PR #N)` right away, or
+`(reviewing PR #N)` when GitHub does not answer. Checking out someone else's PR
 (a branch from it, or the `git worktree add --detach` the review skills run)
 gives the same line with `(alice's PR #N)`, never `(no PR)`. A planning session gets
 `/rename <Project> - game plan <TICKET> <goal> (<plan status>)` so it stands
@@ -422,7 +438,7 @@ out from the work sessions: `(planning)` when the Skill tool loads
 `game-plan`, `(plan published)` when a session with a plan name publishes an
 artifact (MCP `publish_version` or `publish_files`). Say yes and Claude runs the `rename-suggest` skill's `apply`,
 which writes the name the way `/rename` does. It stays quiet when the name
-already ends with that status. On a new branch it stays quiet when the name
+already ends with that status or names that phase. On a new branch it stays quiet when the name
 already follows the format. It needs Python 3 (`python3`, `python` or `py`) and `git`.
 
 It is on by default because it only adds context. **Disable** it with

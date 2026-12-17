@@ -26,6 +26,8 @@ args = sys.argv[1:]
 if os.environ.get("FAKE_GH_LOG"):
     with open(os.environ["FAKE_GH_LOG"], "a") as fh:
         fh.write(" ".join(args) + "\\n")
+if os.environ.get("FAKE_GH_ERROR"):
+    sys.exit(os.environ["FAKE_GH_ERROR"])
 if args[:2] == ["pr", "list"] and "--head" not in args:
     print(os.environ.get("FAKE_GH_OPEN_PRS", "[]"))
 elif args[:2] == ["pr", "list"]:
@@ -33,7 +35,7 @@ elif args[:2] == ["pr", "list"]:
     ok = os.environ.get("FAKE_GH_PR_LIST") and head == os.environ.get("FAKE_GH_HEAD")
     print(os.environ["FAKE_GH_PR_LIST"] if ok else "[]")
 elif args[:2] == ["pr", "view"] and args[2].startswith("--") and os.environ.get("FAKE_GH_NO_CURRENT"):
-    sys.exit(1)
+    sys.exit("no pull requests found for branch")
 elif args[:2] == ["pr", "view"] and os.environ.get("FAKE_GH_PR"):
     print(os.environ["FAKE_GH_PR"])
 elif args[:1] == ["api"] and args[1].endswith("/pulls"):
@@ -41,7 +43,7 @@ elif args[:1] == ["api"] and args[1].endswith("/pulls"):
 elif args[:2] == ["api", "user"] and os.environ.get("FAKE_GH_LOGIN"):
     print(os.environ["FAKE_GH_LOGIN"])
 else:
-    sys.exit(1)
+    sys.exit("no pull requests found for branch")
 """
 
 
@@ -65,8 +67,12 @@ class Base(unittest.TestCase):
         self.transcript = os.path.join(self.projects, "-tmp-shop-api", SID + ".jsonl")
         with open(self.transcript, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"type": "ai-title", "aiTitle": "auto title"}) + "\n")
-        self.env = dict(os.environ, CLAUDE_PROJECTS_DIR=self.projects, CLAUDE_CODE_SESSION_ID=SID)
+        self.focus = os.path.join(self.tmp.name, "focus")  # no config: no bucket, whatever the real one says
+        self.env = dict(
+            os.environ, CLAUDE_PROJECTS_DIR=self.projects, CLAUDE_CODE_SESSION_ID=SID, CLAUDE_FOCUS_DIR=self.focus
+        )
         self.env.pop("TKRISZTIAN95_RENAME_SUGGEST", None)
+        self.env.pop("TKRISZTIAN95_RENAME_BUCKET", None)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -95,7 +101,7 @@ class Base(unittest.TestCase):
             session_id=SID,
             cwd=self.repo,
             transcript_path=self.transcript,
-            hook_event_name="PostToolUse",
+            hook_event_name="UserPromptSubmit" if "prompt" in payload else "PostToolUse",
         )
         proc = self.run_script("hook", stdin=json.dumps(payload), env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -103,7 +109,7 @@ class Base(unittest.TestCase):
         if not proc.stdout.strip():
             return ""
         out = json.loads(proc.stdout)
-        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], payload["hook_event_name"])
         return out["hookSpecificOutput"]["additionalContext"]
 
 
@@ -112,7 +118,7 @@ class HookTest(Base):
         hint = self.hook(
             bash('gh pr create --draft --title "ABC-12 add login" --body x', "https://github.com/o/r/pull/77\n")
         )
-        self.assertIn("`/rename shop-api - ABC-12 <task> (draft PR #77)`", hint)
+        self.assertIn("`/rename shop-api - ABC-12 <task> (<phase>, draft PR #77)`", hint)
         self.assertIn("apply", hint)
 
     def test_pr_create_without_draft_is_in_review(self):
@@ -130,15 +136,15 @@ class HookTest(Base):
 
     def test_branch_start_reads_key_from_branch(self):
         hint = self.hook(bash("git checkout -b feat/abc-130-rate-limit"))
-        self.assertIn("`/rename shop-api - ABC-130 <task> (no PR)`", hint)
+        self.assertIn("`/rename shop-api - ABC-130 <task> (<phase>, no PR)`", hint)
 
     def test_branch_prefix_words_are_not_keys(self):
         hint = self.hook(bash("git switch -c fix-12-typo"))
-        self.assertIn("`/rename shop-api - <task> (no PR)`", hint)
+        self.assertIn("`/rename shop-api - <task> (<phase>, no PR)`", hint)
 
     def test_github_issue_branch(self):
         hint = self.hook(bash("git switch -c issue-17-dark-mode"))
-        self.assertIn("- #17 <task> (no PR)", hint)
+        self.assertIn("- #17 <task> (<phase>, no PR)", hint)
 
     def test_branch_start_quiet_when_name_already_follows_format(self):
         self.set_name("shop-api - ABC-1 login (PR #3 merged)")
@@ -162,7 +168,7 @@ class HookTest(Base):
             "tool_input": {"title": "ABC-9 x", "head": "abc-9", "draft": True},
             "tool_response": [{"type": "text", "text": json.dumps({"number": 9, "html_url": "x"})}],
         }
-        self.assertIn("ABC-9 <task> (draft PR #9)", self.hook(create))
+        self.assertIn("ABC-9 <task> (<phase>, draft PR #9)", self.hook(create))
         merge = {"tool_name": "mcp__github__merge_pull_request", "tool_input": {"pullNumber": 9}, "tool_response": []}
         self.assertIn("(PR #9 merged)", self.hook(merge))
         close = {
@@ -286,7 +292,7 @@ class ContinuedPrTest(Base):
         cmd = f"cd {self.repo} && git worktree add -q {wt} -b rebase-pr-9 origin/feat-x && cd {wt} && git rebase origin/main"
         self.git("worktree", "add", "-q", wt, "-b", "rebase-pr-9", "origin/feat-x")
         hint = self.hook(bash(cmd), env=self.env)
-        self.assertIn("`/rename shop-api - ABC-44 <task> (draft PR #9)`", hint)
+        self.assertIn("`/rename shop-api - ABC-44 <task> (<phase>, draft PR #9)`", hint)
         self.assertNotIn("(no PR)", hint)
         self.assertIn("continues open PR #9", hint)
         self.assertIn('--kind work --status "draft PR #9"', hint)
@@ -312,7 +318,7 @@ class ContinuedPrTest(Base):
     def test_branch_off_default_branch_is_no_pr_without_gh_call(self):
         self.git("checkout", "-q", "-b", "abc-9-thing", "origin/main")
         hint = self.hook(bash("git checkout -b abc-9-thing origin/main"), env=self.env)
-        self.assertIn("`/rename shop-api - ABC-9 <task> (no PR)`", hint)
+        self.assertIn("`/rename shop-api - ABC-9 <task> (<phase>, no PR)`", hint)
         self.assertEqual(self.gh_calls(), [])
 
     def test_start_branch_without_open_pr_stays_no_pr(self):
@@ -320,6 +326,11 @@ class ContinuedPrTest(Base):
         self.git("checkout", "-q", "-b", "fix-it", "origin/feat-x")
         self.assertIn("(no PR)", self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env))
         self.assertIn("pr list --head feat-x --state open", " ".join(self.gh_calls()))
+
+    def test_quiet_when_gh_fails_for_the_start_branch(self):
+        self.git("checkout", "-q", "-b", "fix-it", "origin/feat-x")
+        self.env["FAKE_GH_ERROR"] = 'Post "https://api.github.com/graphql": unexpected EOF'
+        self.assertEqual(self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env), "")
 
     def test_continued_pr_updates_a_work_name(self):
         self.set_name("shop-api - ABC-1 login (PR #3 merged)")
@@ -509,6 +520,98 @@ class SomeoneElsesPrHookTest(Base):
         self.assertEqual(json.loads(proc.stdout)["name"], "shop-api - review ABC-77 cart totals (alice's PR #88)")
 
 
+class ReviewRequestHookTest(Base):
+    """A prompt that asks for a review and links the PR names the session at once, without guessing from commits."""
+
+    URL = "https://github.com/o/shop-api/pull/88"
+    REVIEW = "`/rename shop-api - review ABC-77 <task> (alice's PR #88)`"
+
+    def setUp(self):
+        super().setUp()
+        self.git("remote", "add", "origin", "git@github.com:o/shop-api.git")
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.log = os.path.join(self.tmp.name, "gh.log")
+        pr = {"number": 88, "state": "OPEN", "isDraft": False, "title": "ABC-77 cart totals", "headRefName": "cart"}
+        self.env = dict(
+            self.env,
+            PATH=bindir + os.pathsep + self.env.get("PATH", ""),
+            FAKE_GH_LOG=self.log,
+            FAKE_GH_LOGIN="me",
+            FAKE_GH_PR=json.dumps(dict(pr, author={"login": "alice"}, reviews=[])),
+        )
+
+    def ask(self, prompt):
+        return self.hook({"prompt": prompt})
+
+    def test_review_request_with_a_link(self):
+        for prompt in (
+            f"/tkrisztian95-skills:pr-review {self.URL}",
+            f"/pr-review {self.URL}/files",
+            "/pr-review 88",
+            "/pr-review #88",
+            f"/pr-findings {self.URL}",
+            f"/pr-quiz {self.URL}",
+            f"/some-plugin:code-review {self.URL}",
+            f"please review {self.URL}",
+            f"{self.URL} can you do a review?",
+        ):
+            with self.subTest(prompt=prompt):
+                hint = self.ask(prompt)
+                self.assertIn(self.REVIEW, hint)
+                self.assertIn("--kind review --pr 88", hint)
+
+    def test_still_a_review_when_github_does_not_answer(self):
+        self.env["FAKE_GH_ERROR"] = 'Post "https://api.github.com/graphql": unexpected EOF'
+        hint = self.ask(f"/pr-review {self.URL}")
+        self.assertIn("`/rename shop-api - review <task> (reviewing PR #88)`", hint)
+        self.assertIn('--kind review --status "reviewing PR #88"', hint)
+
+    def test_my_own_pr_is_not_a_review(self):
+        self.env["FAKE_GH_LOGIN"] = "alice"
+        self.assertEqual(self.ask(f"/pr-findings {self.URL}"), "")
+        self.assertEqual(self.ask(f"review {self.URL}"), "")
+
+    def test_other_prompts_are_quiet_without_gh_call(self):
+        for prompt in (
+            f"/tkrisztian95-skills:pr-ask-review {self.URL}",
+            f"/address-review {self.URL}",
+            f"/self-review {self.URL}",
+            f"/pr-review-stats {self.URL}",
+            f"self review {self.URL}",
+            f"review my PR {self.URL}",
+            f"what does {self.URL} change?",
+            "review this",
+            "/pr-review",
+            f"review {self.URL} and https://github.com/o/shop-api/pull/89",
+            "review https://github.com/o/other/pull/88",
+            f"<task-notification><event>review: alice: {self.URL}</event></task-notification>",
+            f"review {self.URL} " + "x " * 400,
+        ):
+            with self.subTest(prompt=prompt[:60]):
+                self.assertEqual(self.ask(prompt), "")
+        self.assertFalse(os.path.exists(self.log))
+
+    def test_quiet_when_the_name_fits_or_the_session_holds_other_work(self):
+        for name in (
+            "shop-api - review ABC-77 cart totals (alice's PR #88)",
+            "shop-api - ABC-1 login (implementing, draft PR #3)",
+            "shop-api - game plan checkout redesign (planning)",
+        ):
+            with self.subTest(name=name):
+                self.set_name(name)
+                self.assertEqual(self.ask(f"/pr-review {self.URL}"), "")
+
+    def test_renames_a_wrong_or_finished_name(self):
+        for name in ("shop-api - cart totals (no PR)", "shop-api - ABC-1 login (PR #3 merged)"):
+            with self.subTest(name=name):
+                self.set_name(name)
+                self.assertIn(self.REVIEW, self.ask(f"/pr-review {self.URL}"))
+
+
 def skill(name, args=""):
     return {"tool_name": "Skill", "tool_input": {"skill": name, "args": args}, "tool_response": "loaded"}
 
@@ -562,6 +665,224 @@ class PlanHookTest(Base):
         self.assertIn("(no PR)", self.hook(bash("git checkout -b abc-301-step-one")))
 
 
+def tool(name):
+    return {"tool_name": name, "tool_input": {}, "tool_response": {}}
+
+
+class PhaseHookTest(Base):
+    """A work name says what the session does now: `(planning, no PR)`, `(fixing review, draft PR #42)`.
+
+    A fake gh says the checked-out branch holds draft PR #5, and logs each call.
+    """
+
+    def setUp(self):
+        super().setUp()
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        self.log = os.path.join(self.tmp.name, "gh.log")
+        pr = {"number": 5, "state": "OPEN", "isDraft": True, "title": "ABC-5 cart", "headRefName": "abc-5-cart"}
+        self.env = dict(
+            self.env,
+            PATH=bindir + os.pathsep + self.env.get("PATH", ""),
+            FAKE_GH_LOG=self.log,
+            FAKE_GH_LOGIN="me",
+            FAKE_GH_PR=json.dumps(dict(pr, author={"login": "me"}, reviews=[])),
+        )
+
+    def gh_calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def test_plan_mode_on_default_branch_is_planning_no_pr_without_gh_call(self):
+        hint = self.hook(tool("EnterPlanMode"))
+        self.assertIn("`/rename shop-api - <task> (planning, no PR)`", hint)
+        self.assertIn('--kind work --phase "planning" --status "no PR"', hint)
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_exit_plan_mode_moves_to_implementing_and_keeps_pr_status(self):
+        self.set_name("shop-api - ABC-690 agent access gate (planning, no PR)")
+        hint = self.hook(tool("ExitPlanMode"))
+        self.assertIn("`/rename shop-api - ABC-690 <task> (implementing, no PR)`", hint)
+        self.assertIn("moved to the `implementing` phase", hint)
+        self.assertEqual(self.gh_calls(), [])  # the PR status came from the name
+
+    def test_skill_phase_on_a_branch_reads_pr_status_from_gh(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        hint = self.hook(skill("tkrisztian95-skills:address-review"))
+        self.assertIn("`/rename shop-api - ABC-5 <task> (fixing review, draft PR #5)`", hint)
+        self.assertIn('--phase "fixing review" --status "draft PR #5"', hint)
+
+    def test_quiet_when_gh_cannot_say_whether_there_is_a_pr(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        self.env["FAKE_GH_ERROR"] = 'Post "https://api.github.com/graphql": unexpected EOF'
+        self.assertEqual(self.hook(tool("ExitPlanMode")), "")
+        self.assertEqual(len(self.gh_calls()), 1)  # no second wait on a connection that just failed
+        self.set_name("shop-api - ABC-5 cart (planning, draft PR #5)")
+        self.assertIn("(implementing, draft PR #5)", self.hook(tool("ExitPlanMode")))  # the name knows the PR
+
+    def test_quiet_on_someone_elses_branch(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        self.env["FAKE_GH_LOGIN"] = "bob"
+        self.assertEqual(self.hook(skill("superpowers:systematic-debugging")), "")
+
+    def test_no_pr_when_gh_says_so_or_cannot_be_asked(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        for error in (
+            'no pull requests found for branch "abc-5-cart"',
+            "no git remotes found",
+            "none of the git remotes configured for this repository point to a known GitHub host.",
+            "To get started with GitHub CLI, please run:  gh auth login",
+        ):
+            with self.subTest(error=error):
+                self.env["FAKE_GH_ERROR"] = error
+                self.assertIn("(implementing, no PR)", self.hook(tool("ExitPlanMode")))
+
+    def test_skill_names_map_to_phases(self):
+        self.assertIn("(planning, no PR)", self.hook(skill("superpowers:brainstorming")))
+        self.assertIn("(fixing CI, no PR)", self.hook(skill("ci-triage")))
+        self.assertIn("(debugging, no PR)", self.hook(skill("superpowers:systematic-debugging")))
+        self.assertIn("(self-review, no PR)", self.hook(skill("tkrisztian95-skills:self-review")))
+        self.assertEqual(self.hook(skill("tkrisztian95-skills:open-pr")), "")
+
+    def test_quiet_when_phase_already_named(self):
+        self.set_name("shop-api - ABC-5 cart (fixing review, draft PR #5)")
+        self.assertEqual(self.hook(skill("address-review")), "")
+
+    def test_quiet_in_review_plan_and_investigate_sessions_and_after_merge(self):
+        for name in (
+            "shop-api - review ABC-7 cart totals (approved PR #88)",
+            "shop-api - game plan ABC-300 checkout redesign (planning)",
+            "shop-api - slow checkout (investigating)",
+            "shop-api - ABC-5 cart (PR #5 merged)",
+        ):
+            self.set_name(name)
+            self.assertEqual(self.hook(tool("EnterPlanMode")), "", name)
+
+    def test_pr_event_keeps_phase_slot_and_names_current_phase(self):
+        self.set_name("shop-api - ABC-12 add login (implementing, no PR)")
+        hint = self.hook(bash("gh pr create --draft --title 'ABC-12 x'", "https://github.com/o/r/pull/77\n"))
+        self.assertIn("`/rename shop-api - ABC-12 <task> (<phase>, draft PR #77)`", hint)
+        self.assertIn("The current phase is `implementing`", hint)
+
+    def test_pr_event_quiet_when_phased_name_already_has_status(self):
+        self.set_name("shop-api - ABC-12 add login (self-review, draft PR #77)")
+        self.assertEqual(
+            self.hook(bash("gh pr create --draft --title 'ABC-12 x'", "https://github.com/o/r/pull/77\n")), ""
+        )
+
+    def test_merge_has_no_phase_slot(self):
+        self.set_name("shop-api - ABC-12 add login (fixing review, PR #77 in review)")
+        hint = self.hook(bash("gh pr merge 77"))
+        self.assertIn("<task> (PR #77 merged)`", hint)
+        self.assertNotIn("<phase>", hint)
+
+    def test_new_branch_quiet_when_name_is_phased_work_name(self):
+        self.set_name("shop-api - ABC-1 login (implementing, no PR)")
+        self.assertEqual(self.hook(bash("git checkout -b abc-2-next")), "")
+
+
+class BucketTest(Base):
+    """With TKRISZTIAN95_RENAME_BUCKET=1, the focus skill's bucket rules tag the name: `[work] shop-api - ...`."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "1"
+
+    def test_off_by_default(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        del self.env["TKRISZTIAN95_RENAME_BUCKET"]
+        out = self.suggest("--task", "cart", "--status", "no PR")
+        self.assertEqual(out["name"], "shop-api - cart (no PR)")
+        self.assertIsNone(out["bucket"])
+        self.assertIn("`/rename shop-api - <task> (planning, no PR)`", self.hook(tool("EnterPlanMode")))
+        out = self.suggest("--task", "cart", "--status", "no PR", "--bucket", "work")
+        self.assertEqual(out["name"], "[work] shop-api - cart (no PR)")  # the flag still sets it
+
+    def set_buckets(self, buckets):
+        os.makedirs(self.focus, exist_ok=True)
+        with open(os.path.join(self.focus, "config.json"), "w", encoding="utf-8") as fh:
+            json.dump({"buckets": buckets}, fh)
+
+    def suggest(self, *args, cwd=None):
+        proc = self.run_script("suggest", "--cwd", cwd or self.repo, *args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_no_config_no_tag(self):
+        out = self.suggest("--task", "cart", "--status", "no PR")
+        self.assertEqual(out["name"], "shop-api - cart (no PR)")
+        self.assertIsNone(out["bucket"])
+
+    def test_longest_matching_bucket_tags_the_name(self):
+        self.set_buckets(
+            [
+                {"name": "other", "paths": ["/nowhere"]},
+                {"name": "work", "paths": [self.tmp.name]},
+                {"name": "personal", "paths": [self.repo + "-not"]},
+            ]
+        )
+        out = self.suggest("--task", "cart", "--phase", "planning", "--status", "no PR")
+        self.assertEqual(out["name"], "[work] shop-api - cart (planning, no PR)")
+        self.assertEqual(out["bucket"], "work")
+        self.assertEqual(out["project"], "shop-api")
+
+    def test_worktree_elsewhere_takes_the_main_checkouts_bucket(self):
+        self.set_buckets([{"name": "personal", "paths": [self.repo]}])
+        wt = os.path.join(self.tmp.name, "wt-abc-5")
+        self.git("worktree", "add", "-q", wt, "-b", "abc-5-thing")
+        out = self.suggest("--task", "thing", "--status", "no PR", cwd=wt)
+        self.assertEqual(out["name"], "[personal] shop-api - ABC-5 thing (no PR)")
+
+    def test_bucket_flag_overrides_and_none_hides(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        self.assertEqual(
+            self.suggest("--task", "cart", "--status", "no PR", "--bucket", "personal")["name"],
+            "[personal] shop-api - cart (no PR)",
+        )
+        self.assertEqual(
+            self.suggest("--task", "cart", "--status", "no PR", "--bucket", "none")["name"], "shop-api - cart (no PR)"
+        )
+
+    def test_review_and_plan_names_keep_their_lead_word(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        out = self.suggest("--kind", "plan", "--task", "checkout redesign", "--status", "planning")
+        self.assertEqual(out["name"], "[work] shop-api - game plan checkout redesign (planning)")
+
+    def test_hook_suggestion_carries_the_tag(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        hint = self.hook(bash("git checkout -b abc-130-rate-limit"))
+        self.assertIn("`/rename [work] shop-api - ABC-130 <task> (<phase>, no PR)`", hint)
+        self.assertIn("`/rename [work] shop-api - <task> (planning, no PR)`", self.hook(tool("EnterPlanMode")))
+
+    def test_short_style_uses_one_char_or_the_shortest_unique_prefix(self):
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "short"
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}, {"name": "personal", "paths": ["/nowhere"]}])
+        out = self.suggest("--task", "cart", "--phase", "planning", "--status", "no PR")
+        self.assertEqual(out["name"], "[w] shop-api - cart (planning, no PR)")
+        self.assertEqual(out["bucket"], "work")  # the JSON keeps the full name
+        self.assertIn("`/rename [w] shop-api - <task> (planning, no PR)`", self.hook(tool("EnterPlanMode")))
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}, {"name": "writing", "paths": ["/nowhere"]}])
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "[wo] shop-api - cart (no PR)")
+
+    def test_full_style_and_unknown_value(self):
+        self.set_buckets([{"name": "work", "paths": [self.tmp.name]}])
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "full"
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "[work] shop-api - cart (no PR)")
+        self.env["TKRISZTIAN95_RENAME_BUCKET"] = "yes-please"
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "shop-api - cart (no PR)")
+
+    def test_bad_config_is_no_tag(self):
+        os.makedirs(self.focus, exist_ok=True)
+        with open(os.path.join(self.focus, "config.json"), "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        self.assertEqual(self.suggest("--task", "cart", "--status", "no PR")["name"], "shop-api - cart (no PR)")
+
+
 class SuggestApplyTest(Base):
     def suggest(self, *args):
         proc = self.run_script("suggest", "--cwd", self.repo, *args)
@@ -575,6 +896,39 @@ class SuggestApplyTest(Base):
         self.assertEqual(out["rename"], "/rename " + out["name"])
         self.assertIsNone(out["current"])
         self.assertFalse(out["up_to_date"])
+
+    def test_phase_leads_the_status(self):
+        self.git("checkout", "-q", "-b", "abc-690-gate")
+        out = self.suggest("--task", "agent access gate", "--phase", "planning", "--status", "no PR")
+        self.assertEqual(out["name"], "shop-api - ABC-690 agent access gate (planning, no PR)")
+        self.assertEqual(out["phase"], "planning")
+        self.assertEqual(out["status"], "no PR")
+
+    def test_phase_inside_status_is_split(self):
+        out = self.suggest("--task", "cart", "--status", "fixing review, draft PR #5")
+        self.assertEqual(out["name"], "shop-api - cart (fixing review, draft PR #5)")
+        self.assertEqual(out["phase"], "fixing review")
+
+    def test_phase_kept_from_current_name_and_dropped_with_none(self):
+        self.set_name("shop-api - cart (implementing, no PR)")
+        out = self.suggest("--task", "cart", "--status", "draft PR #5")
+        self.assertEqual(out["name"], "shop-api - cart (implementing, draft PR #5)")
+        out = self.suggest("--task", "cart", "--status", "no PR", "--phase", "none")
+        self.assertEqual(out["name"], "shop-api - cart (no PR)")
+
+    def test_phase_dropped_after_merge_and_for_other_kinds(self):
+        out = self.suggest("--task", "cart", "--phase", "testing", "--status", "PR #5 merged")
+        self.assertEqual(out["name"], "shop-api - cart (PR #5 merged)")
+        out = self.suggest("--kind", "investigate", "--task", "slow checkout", "--phase", "debugging")
+        self.assertEqual(out["name"], "shop-api - slow checkout (investigating)")
+
+    def test_phase_is_cleaned(self):
+        out = self.suggest("--task", "cart", "--phase", "fixing (review), now please", "--status", "no PR")
+        self.assertEqual(out["phase"], "fixing review now")
+
+    def test_task_strips_a_phased_status(self):
+        out = self.suggest("--task", "cart totals (planning, no PR)", "--status", "no PR")
+        self.assertEqual(out["task"], "cart totals")
 
     def test_suggest_without_ticket(self):
         out = self.suggest("--task", "  zsh   startup cleanup  ", "--status", "no PR")
