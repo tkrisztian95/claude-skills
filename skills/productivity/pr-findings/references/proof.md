@@ -189,11 +189,17 @@ findings:
 Proof: <present|partial|missing|n/a> — <what proves it, with links or file:line>; <what is missing>
 ```
 
+Proof is `partial` at best while a test-plan item that can be checked before
+merge is unticked. Quote an item meant for the reviewer ("Reviewer: …") in the
+"what is missing" part, as "reviewer step not run": it is the reader's own work,
+not a gap the author left.
+
 Examples:
 
 ```
 Proof: present — regression test src/lib/session.test.ts:40 fails on base (traced, not run); CI "test" green on head.
 Proof: partial — CI green on head; no screenshot for the Timer.tsx UI change; 2 test-plan items unticked.
+Proof: partial — CI green on head; reviewer step not run: "Reviewer: an expired link redirects to /login".
 Proof: missing — no test touches src/api/export.ts, no test plan, no checks on head.
 Proof: n/a — docs only; no checks on head.
 ```
