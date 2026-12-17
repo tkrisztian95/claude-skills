@@ -206,5 +206,6 @@ Claude fills from the conversation. It stays quiet when
 the current name already ends with that status (with or without a phase), and on a new branch when the
 name already follows the work format. A new branch after a review or an
 investigation does get a suggestion: the session now holds work of its own. Turn it off with `TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of
-`~/.claude/settings.json`. It never blocks; an error shows
+`~/.claude/settings.json`. When GitHub does not answer, it stays quiet rather
+than guess `no PR`. It never blocks; an error shows
 `rename-suggest hook: <reason>, hint is OFF for this call`.

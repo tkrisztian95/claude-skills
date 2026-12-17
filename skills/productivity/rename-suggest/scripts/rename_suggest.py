@@ -505,12 +505,25 @@ def head_branch(cwd, ref):
     return None
 
 
+# `gh` errors that answer the question (there is no PR) or mean it cannot be asked here at all (no GitHub
+# remote, not signed in). Any other error, or a timeout, says nothing about the PR.
+GH_NO_PR_RE = re.compile(r"no (?:open )?pull requests found|could not resolve to a|git remotes|gh auth login", re.I)
+gh_failures = []  # the calls that failed without an answer
+
+
 def gh_out(cwd, *args):
-    """stdout of `gh <args>`, or "" when it fails, times out or is missing."""
+    """stdout of `gh <args>`, or "" when it fails, times out or is missing. `gh_failures` keeps unanswered calls."""
+    if gh_failures:
+        return ""  # the connection just failed: do not wait for it again
     try:
         r = subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True, timeout=GH_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
+        return ""  # not installed
+    except subprocess.TimeoutExpired:
+        gh_failures.append(args)
         return ""
+    if r.returncode != 0 and not GH_NO_PR_RE.search(r.stderr or ""):
+        gh_failures.append(args)
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
@@ -739,6 +752,9 @@ def phase_hint(cwd, name, phase):
         pr = None
         if branch and branch != "HEAD" and branch not in default_branches(cwd):
             pr = gh_pr(cwd) or continued_pr(cwd, branch)
+        theirs, _ = someone_elses_pr(cwd, [pr])
+        if theirs or gh_failures:
+            return ""  # someone else's PR is not this user's work; no answer from GitHub: `no PR` would be a guess
         pr_part = pr_status(pr)
     if any(pr_part.endswith(f" {s}") for s in FINAL_STATUSES):
         return ""  # the PR is merged or closed: the work is over
@@ -781,6 +797,8 @@ def hint(payload):
     elif status == "no PR" and extra:
         continued = continued_pr(cwd, *extra)
         theirs, me = someone_elses_pr(cwd, [continued or (pr_for_commit(cwd, extra[1]) if extra[1] else None)])
+        if gh_failures and not theirs:
+            return ""  # GitHub did not answer: `no PR`, or whose PR it is, would be a guess
     elif status in REVIEW_STATES:
         reviewed = gh_pr(cwd, num, extra)
         me = gh_login(cwd) if reviewed else None

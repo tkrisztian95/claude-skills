@@ -26,6 +26,8 @@ args = sys.argv[1:]
 if os.environ.get("FAKE_GH_LOG"):
     with open(os.environ["FAKE_GH_LOG"], "a") as fh:
         fh.write(" ".join(args) + "\\n")
+if os.environ.get("FAKE_GH_ERROR"):
+    sys.exit(os.environ["FAKE_GH_ERROR"])
 if args[:2] == ["pr", "list"] and "--head" not in args:
     print(os.environ.get("FAKE_GH_OPEN_PRS", "[]"))
 elif args[:2] == ["pr", "list"]:
@@ -33,7 +35,7 @@ elif args[:2] == ["pr", "list"]:
     ok = os.environ.get("FAKE_GH_PR_LIST") and head == os.environ.get("FAKE_GH_HEAD")
     print(os.environ["FAKE_GH_PR_LIST"] if ok else "[]")
 elif args[:2] == ["pr", "view"] and args[2].startswith("--") and os.environ.get("FAKE_GH_NO_CURRENT"):
-    sys.exit(1)
+    sys.exit("no pull requests found for branch")
 elif args[:2] == ["pr", "view"] and os.environ.get("FAKE_GH_PR"):
     print(os.environ["FAKE_GH_PR"])
 elif args[:1] == ["api"] and args[1].endswith("/pulls"):
@@ -41,7 +43,7 @@ elif args[:1] == ["api"] and args[1].endswith("/pulls"):
 elif args[:2] == ["api", "user"] and os.environ.get("FAKE_GH_LOGIN"):
     print(os.environ["FAKE_GH_LOGIN"])
 else:
-    sys.exit(1)
+    sys.exit("no pull requests found for branch")
 """
 
 
@@ -325,6 +327,11 @@ class ContinuedPrTest(Base):
         self.assertIn("(no PR)", self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env))
         self.assertIn("pr list --head feat-x --state open", " ".join(self.gh_calls()))
 
+    def test_quiet_when_gh_fails_for_the_start_branch(self):
+        self.git("checkout", "-q", "-b", "fix-it", "origin/feat-x")
+        self.env["FAKE_GH_ERROR"] = 'Post "https://api.github.com/graphql": unexpected EOF'
+        self.assertEqual(self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env), "")
+
     def test_continued_pr_updates_a_work_name(self):
         self.set_name("shop-api - ABC-1 login (PR #3 merged)")
         self.git("checkout", "-q", "-b", "fix-it", "origin/feat-x")
@@ -589,6 +596,7 @@ class PhaseHookTest(Base):
             self.env,
             PATH=bindir + os.pathsep + self.env.get("PATH", ""),
             FAKE_GH_LOG=self.log,
+            FAKE_GH_LOGIN="me",
             FAKE_GH_PR=json.dumps(dict(pr, author={"login": "me"}, reviews=[])),
         )
 
@@ -616,6 +624,31 @@ class PhaseHookTest(Base):
         hint = self.hook(skill("tkrisztian95-skills:address-review"))
         self.assertIn("`/rename shop-api - ABC-5 <task> (fixing review, draft PR #5)`", hint)
         self.assertIn('--phase "fixing review" --status "draft PR #5"', hint)
+
+    def test_quiet_when_gh_cannot_say_whether_there_is_a_pr(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        self.env["FAKE_GH_ERROR"] = 'Post "https://api.github.com/graphql": unexpected EOF'
+        self.assertEqual(self.hook(tool("ExitPlanMode")), "")
+        self.assertEqual(len(self.gh_calls()), 1)  # no second wait on a connection that just failed
+        self.set_name("shop-api - ABC-5 cart (planning, draft PR #5)")
+        self.assertIn("(implementing, draft PR #5)", self.hook(tool("ExitPlanMode")))  # the name knows the PR
+
+    def test_quiet_on_someone_elses_branch(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        self.env["FAKE_GH_LOGIN"] = "bob"
+        self.assertEqual(self.hook(skill("superpowers:systematic-debugging")), "")
+
+    def test_no_pr_when_gh_says_so_or_cannot_be_asked(self):
+        self.git("checkout", "-q", "-b", "abc-5-cart")
+        for error in (
+            'no pull requests found for branch "abc-5-cart"',
+            "no git remotes found",
+            "none of the git remotes configured for this repository point to a known GitHub host.",
+            "To get started with GitHub CLI, please run:  gh auth login",
+        ):
+            with self.subTest(error=error):
+                self.env["FAKE_GH_ERROR"] = error
+                self.assertIn("(implementing, no PR)", self.hook(tool("ExitPlanMode")))
 
     def test_skill_names_map_to_phases(self):
         self.assertIn("(planning, no PR)", self.hook(skill("superpowers:brainstorming")))
