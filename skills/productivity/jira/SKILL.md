@@ -1,6 +1,6 @@
 ---
 name: jira
-description: "Use when the user wants to create, edit, comment on, transition, link, search, or view Jira tickets/issues/stories/bugs, or starts work on a Jira ticket (moves it to In Progress automatically). Examples: \"Create a Jira bug for X\", \"File a task in PROJ\", \"Open a story\", \"Update ticket PROJ-540\", \"Move PROJ-12 to Done\", \"Find open bugs in PROJ\"."
+description: "Use when the user wants to create, edit, comment on, transition, link, search, or view Jira tickets/issues/stories/bugs, or work on a Jira ticket starts (moves it to In Progress automatically). To plan and build a ticket use `pickup`, which calls this skill. Examples: \"Create a Jira bug for X\", \"File a task in PROJ\", \"Open a story\", \"Update ticket PROJ-540\", \"Move PROJ-12 to Done\", \"Find open bugs in PROJ\"."
 ---
 
 # JIRA Integration
@@ -222,6 +222,10 @@ acli jira workitem comment update --key "TICKET-KEY" --id 10001 --body-adf /tmp/
 ```
 
 ### Start work on a ticket
+
+When the user wants the ticket built, use the `pickup` skill if it is installed:
+it checks the ticket against the code and agrees a plan first, then comes back
+here for the move.
 
 <!-- shared:ticket-start -->
 - **Move the ticket when work starts.** When work on a ticket begins (a

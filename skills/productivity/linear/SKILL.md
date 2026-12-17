@@ -1,6 +1,6 @@
 ---
 name: linear
-description: "Use when the user wants to create, update, comment on, move, search or look up Linear issues, or starts work on a Linear issue (moves it to the team's started status). Works through the Linear MCP server tools. Supplies a body structure (What, Why, Acceptance Criteria) because Linear's own templates are not applied to issues made through the API. Examples: \"Create a Linear issue for this\", \"File a ticket for the login bug\", \"Write a card for X\", \"Make a Linear issue for this\", \"Update ENG-123\", \"Move it to In Progress\", \"Comment on the issue\", \"Find the Linear ticket for X\"."
+description: "Use when the user wants to create, update, comment on, move, search or look up Linear issues, or work on a Linear issue starts (moves it to the team's started status). To plan and build an issue use `pickup`, which calls this skill. Works through the Linear MCP server tools. Supplies a body structure (What, Why, Acceptance Criteria) because Linear's own templates are not applied to issues made through the API. Examples: \"Create a Linear issue for this\", \"File a ticket for the login bug\", \"Write a card for X\", \"Make a Linear issue for this\", \"Update ENG-123\", \"Move it to In Progress\", \"Comment on the issue\", \"Find the Linear ticket for X\"."
 ---
 
 # Linear
@@ -189,6 +189,10 @@ Call `list_issues` with `query` for keywords. Add `team`, `state`, `label`,
 you say nothing matched.
 
 ### Start work on an issue
+
+When the user wants the issue built, use the `pickup` skill if it is installed:
+it checks the issue against the code and agrees a plan first, then comes back
+here for the move.
 
 <!-- shared:ticket-start -->
 - **Move the ticket when work starts.** When work on a ticket begins (a
