@@ -190,6 +190,20 @@ a blocker that the user must know before starting:
 Work in <worktree>: follow ~/.claude/handoffs/<repo>/<TICKET>.md
 ```
 
+When the handoffs take over **all** of this session's work (the user said
+"wrong session", the work belongs in another repo, or nothing is left to do
+here), add one more line, so the user can see which session to leave:
+
+```
+Rename this session? `/rename CLOSE ME - <TICKET> <task> (now in <repo>)`
+```
+
+`<repo>` is the folder name of the repo the work went to. If the
+`rename-suggest` skill is installed, build the name with its script
+(`rename_suggest.py suggest --kind close --task "<2-6 words>" --to <repo>`);
+otherwise write it by hand. Leave the line out when this session goes on with
+other work, or when its name already starts with `CLOSE ME`.
+
 When a worktree was created in step 3, or a commit is still owed, say so in
 one line under the kickoff lines. In automatic mode, go on to step 8 instead
 of giving the kickoff lines.
