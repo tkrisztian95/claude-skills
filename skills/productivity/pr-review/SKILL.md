@@ -148,6 +148,11 @@ Either way, still read what is already on the PR: follow
 `../pr-findings/references/pr-signals.md` (relative to this skill's directory),
 so the gate shows the bot findings and you don't duplicate them.
 
+Wherever the findings came from, also read the PR description's open boxes
+before the gate, and pick out the reviewer's items (see "Unchecked tasks in the
+PR description"). The user is the reviewer, so those items are this review's
+work.
+
 ## Approval gate — show findings before posting
 
 Nothing goes to GitHub until the user has seen it. After the findings are merged,
@@ -190,8 +195,9 @@ Then show:
   done, canceled or blocked while the PR is open) is worth a question to the
   author: draft one sentence for the summary comment, without details from a
   private ticket;
-- the reviewer items in the PR description: which boxes you will tick, each
-  with its proof, and which stay open and why (see "Tick a reviewer item the
+- the reviewer items in the PR description, each quoted: which boxes you will
+  tick, each with its proof, which you offer to run now (see "Reviewer items not
+  run yet" below), and which stay open and why (see "Tick a reviewer item the
   review proved");
 - on an approval after fixes, the author's summary comment(s) you will 👍
   (see "Approving after fixes");
@@ -236,6 +242,24 @@ Offer two ways:
 
 The user can also pick some findings to verify and leave the rest. Never start
 verifiers before the user picks that option.
+
+**Reviewer items not run yet: offer to run them.** When the description has an
+open reviewer item that can be run before merge, offer to run it in the same
+question. Do this **even when there are no lower-confidence findings** and the
+question above is skipped: a clean review is when this check is easiest to
+forget. Put the offer first and recommend it. Say what you would run, at which
+level, what it starts, and that it runs the PR author's code on the user's
+machine ("from a fork" when it is one). When a drafted finding describes a case
+close to the item, add that case to the same run.
+
+- The user says run it: follow "Tick a reviewer item the review proved", then
+  come back to this gate with the results and the updated drafts.
+- The user goes on without it: say in one line which reviewer items stay unrun,
+  then post what they approved.
+- You can't run it (no local setup, a real device, a paid service): say why, and
+  give the user the steps to check it themselves.
+
+Listing the item as "still open" is not an offer.
 
 Ask which findings to post, with what edits, and with which event. Post only what
 the user approves, with their edits applied. If they approve only some findings,
@@ -511,8 +535,8 @@ what was checked.
    green on the head commit and runs exactly what the item describes. These are
    not proof: reading the code, an author's claim, a check that covers only part
    of the item, a run on an older commit. Running the item runs the PR author's
-   code on the user's machine, so offer it at the gate next to "Verify first"
-   and start only when the user picks it. Then come back to the gate with the
+   code on the user's machine, so offer it at the gate ("Reviewer items not run
+   yet") and start only when the user picks it. Then come back to the gate with the
    results: a go-ahead given before the run doesn't cover what the run found.
    An item only a person can judge ("does the copy read well?") is proven when
    the user says they checked it.
@@ -571,6 +595,9 @@ user asks.
   sentence — e.g. "Test plan still has one unticked post-merge validation step
   (install in Oxygen) — flagging since the fix isn't proven until that runs." Refer
   the reader back to the description; don't restage the list.
+  Leave the reviewer's items out of that reminder: the author can't close them.
+  If the user chose not to run one, the comment may say "I haven't run the
+  reviewer step yet", never that the author still has it open.
 - **Section order in posted PR comments** — the open-items note is a contextual
   reminder, not the headline, so it goes near the end:
   1. Diagrams (requested diagrams with their drafts; omit when none)
