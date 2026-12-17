@@ -6,9 +6,8 @@ description: >-
   so parallel sessions stay apart in `claude --resume` and `/recap`. Your
   own work: `[bucket] <Project> - <TICKET> <task> (<phase>, <status>)`. The
   optional bucket tag (`[work]`, `[personal]`) comes from your folders; the
-  phase says what the session does now (planning, implementing, testing,
-  debugging, self-review, fixing review, fixing CI, rebasing). E.g.
-  `[work] shop-api - ABC-690 agent access gate (planning, no PR)` or
+  phase says what the session does now (planning, implementing, fixing
+  review ...). Earlier PRs stay: `(draft PR #45, after #42)`. E.g.
   `shop-api - ABC-123 fix login redirect (self-review, draft PR #42)`. Also
   review (`- review ABC-77 cart totals (approved alice's PR #88)`), investigate
   (`(investigating)`) and planning-only (`- game plan ABC-300 checkout
@@ -20,9 +19,9 @@ description: >-
   `address-review`, `ci-triage`, brainstorming or debugging skills). Use
   when the user says "/rename-suggest", "name this session", "rename this
   session", "suggest a session name", "update the session name", "rename it
-  to the PR status", "show the phase in the name", "show work or personal
-  in the name", "name this review session", or "I'm lost between my
-  sessions".
+  to the PR status", "keep the earlier PRs in the name", "show the phase in
+  the name", "show work or personal in the name", "name this review
+  session", or "I'm lost between my sessions".
 argument-hint: "[apply] [review <PR> | investigate | plan] [phase] [task words]"
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/rename_suggest.py *)
 ---
@@ -57,6 +56,7 @@ does:
 | task | 2-6 words on what the session does. You write them. For a review, the PR title when you give none. |
 | phase | Work only: what the session does now, 1-3 words. Usually one of `planning`, `implementing`, `testing`, `debugging`, `self-review`, `fixing review`, `fixing CI`, `rebasing`. Left out once the PR is merged or closed, and when the session only waits (a PR marked ready, waiting for reviewers). You pick it from the conversation; the hook names it when a phase signal fires. |
 | status | `no PR`, `draft PR #N`, `PR #N in review`, `PR #N merged`, or `PR #N closed`, from `gh pr view` on the current branch. A branch with no PR of its own that tracks or started from another branch's open PR (a local branch made to rebase or fix that PR) takes that PR's status. |
+| earlier PRs | Work only: `, after #42, #43` behind the status when the session went on after a PR, with a follow-up or a second PR. The newest PR leads, the earlier ones stay so the session is still found by them. Read from the current name; `--after` sets them by hand. A merged PR followed by a new branch gives `(no PR, after #42)`. PRs of another repo are not kept: their numbers would point at the wrong PRs. |
 | review status | `alice's PR #N` while you review it, `commented on alice's PR #N`, `changes requested on alice's PR #N`, `approved alice's PR #N`, then `alice's PR #N merged` or `alice's PR #N closed`. The author is named by GitHub login; when `gh` cannot read it, the status is `reviewing PR #N`, `approved PR #N` and so on. Your own latest verdict counts, as on GitHub: an approval or change request wins over a later comment, a dismissal resets it. |
 | plan status | `planning` while the steps are worked out, `plan published` once the map is out (an artifact or a local page), `watching` while a watch pass keeps the map current, `done` when every step shipped or the plan was dropped. For a plan, `task` names the goal (`checkout redesign`), and TICKET is the goal's ticket. |
 
@@ -71,6 +71,8 @@ shop-api - ABC-130 rate limit webhooks (implementing, no PR)
 shop-api - ABC-123 fix login redirect (self-review, draft PR #42)
 shop-api - ABC-123 fix login redirect (fixing review, PR #42 in review)
 shop-api - ABC-123 fix login redirect (PR #42 in review)
+shop-api - ABC-123 login rate limit (planning, no PR, after #42)
+shop-api - ABC-123 login rate limit (self-review, draft PR #45, after #42)
 docs-site - #17 dark mode toggle (PR #18 merged)
 dotfiles - zsh startup cleanup (PR #9 in review)
 shop-api - review ABC-77 cart totals (alice's PR #88)
@@ -125,7 +127,13 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
    is dropped on its own once the PR is merged or closed, and ignored for
    review, investigate and plan names.
    Pass `--ticket ABC-123` when the work has a ticket that the branch and PR
-   title do not name, and `--status done` to close an investigation or a
+   title do not name. The PRs in the current name are kept on their own:
+   `(PR #42 merged)` becomes `(draft PR #45, after #42)` once the branch has
+   PR #45. When this session opened earlier PRs that the name misses (a
+   suggestion the user ignored), pass them: `--after "42, 43"`; `--after
+   none` drops them. A follow-up that has no branch yet (still on the default
+   branch) needs `--status "no PR"`: without it the name keeps the last PR's
+   status. Pass `--status done` to close an investigation or a
    plan. A plan keeps the status its current name has when you pass none. `gh`
    missing or not signed in means status `no PR` for work and `reviewing PR
    #N` for a review; say so when that is wrong.
@@ -153,6 +161,10 @@ shop-api - game plan ABC-300 checkout redesign (plan published)
 - Never call a session `(no PR)` while it works on an open PR, and never put
   the PR number in the task words: `PR 162 rebase ruff hook (no PR)` says two
   opposite things. The status names the PR.
+- Never drop an earlier PR of the session from its name. A session that
+  shipped PR #42 and now works on #45 is `(draft PR #45, after #42)`; the
+  user still looks for it by #42. Only PRs the session worked on count, not
+  ones it only read or linked.
 - Name whose PR a review session is about: `(alice's PR #88)`, not
   `(PR #88 in review)`, which reads as your own.
 - Keep the phase current. A name that says `implementing` while the session
@@ -189,7 +201,10 @@ that PR is someone else's, the line is a `review` name with `(alice's PR #88)`.
 code, is never a work start: on a commit of someone else's open PR it gives
 the same `review` name, and on your own PR, a base commit or a commit in no
 open PR it stays quiet. A branch or worktree off the default branch
-costs no `gh` call. A submitted review (`gh pr review N --approve`,
+costs no `gh` call. When the PR in the name is merged or closed, a new branch
+is a follow-up and gets `(<phase>, no PR, after #42)`; the next PR gets
+`(<phase>, draft PR #45, after #42)`. A merge or close of an earlier PR
+(`#42` here) stays quiet: the name is about the newest one. A submitted review (`gh pr review N --approve`,
 `--request-changes` or `--comment`, or an MCP `create_pull_request_review`,
 `pull_request_review_write` or `submit_pending_pull_request_review` with an
 event) gets a `review` name with the review status; a merge or close in a
@@ -211,7 +226,7 @@ once the PR is merged or closed, and when the name already has that phase.
 Every other suggestion for work in progress carries a `<phase>` slot that
 Claude fills from the conversation. It stays quiet when
 the current name already ends with that status (with or without a phase), and on a new branch when the
-name already follows the work format. A new branch after a review or an
+name already follows the work format and its PR is not merged or closed. A new branch after a review or an
 investigation does get a suggestion: the session now holds work of its own. Turn it off with `TKRISZTIAN95_RENAME_SUGGEST=0` in `env` of
 `~/.claude/settings.json`. When GitHub does not answer, it stays quiet rather
 than guess `no PR`. It never blocks; an error shows

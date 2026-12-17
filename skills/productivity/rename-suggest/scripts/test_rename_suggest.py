@@ -146,9 +146,10 @@ class HookTest(Base):
         hint = self.hook(bash("git switch -c issue-17-dark-mode"))
         self.assertIn("- #17 <task> (<phase>, no PR)", hint)
 
-    def test_branch_start_quiet_when_name_already_follows_format(self):
-        self.set_name("shop-api - ABC-1 login (PR #3 merged)")
-        self.assertEqual(self.hook(bash("git checkout -b abc-2-next")), "")
+    def test_branch_start_quiet_while_the_named_work_is_open(self):
+        for status in ("no PR", "draft PR #3", "PR #3 in review", "implementing, no PR, after #3"):
+            self.set_name(f"shop-api - ABC-1 login ({status})")
+            self.assertEqual(self.hook(bash("git checkout -b abc-2-next")), "", status)
 
     def test_quiet_when_name_already_has_status(self):
         self.set_name("shop-api - ABC-12 add login (draft PR #77)")
@@ -335,7 +336,8 @@ class ContinuedPrTest(Base):
     def test_continued_pr_updates_a_work_name(self):
         self.set_name("shop-api - ABC-1 login (PR #3 merged)")
         self.git("checkout", "-q", "-b", "fix-it", "origin/feat-x")
-        self.assertIn("(draft PR #9)", self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env))
+        hint = self.hook(bash("git checkout -b fix-it origin/feat-x"), env=self.env)
+        self.assertIn("(<phase>, draft PR #9, after #3)`", hint)
 
     def test_suggest_on_branch_tracking_a_pr_head(self):
         self.git("checkout", "-q", "-b", "rebase-pr-9", "origin/feat-x")
@@ -784,6 +786,119 @@ class PhaseHookTest(Base):
     def test_new_branch_quiet_when_name_is_phased_work_name(self):
         self.set_name("shop-api - ABC-1 login (implementing, no PR)")
         self.assertEqual(self.hook(bash("git checkout -b abc-2-next")), "")
+
+
+class EarlierPrsTest(Base):
+    """A session that goes on after its PR keeps that PR in the name: `(draft PR #45, after #42)`."""
+
+    def suggest(self, *args, env=None):
+        proc = self.run_script("suggest", "--cwd", self.repo, *args, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def fake_gh(self, **extra):
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        with open(os.path.join(bindir, "gh"), "w", encoding="utf-8") as fh:
+            fh.write(FAKE_GH)
+        os.chmod(os.path.join(bindir, "gh"), 0o755)
+        return dict(self.env, PATH=bindir + os.pathsep + self.env.get("PATH", ""), FAKE_GH_LOGIN="me", **extra)
+
+    def test_branch_after_a_merge_is_a_follow_up(self):
+        self.set_name("shop-api - ABC-1 login (PR #42 merged)")
+        hint = self.hook(bash("git checkout -b abc-2-next"))
+        self.assertIn("`/rename shop-api - ABC-2 <task> (<phase>, no PR, after #42)`", hint)
+        self.assertIn('--kind work --status "no PR"', hint)
+
+    def test_next_pr_folds_the_one_in_the_name(self):
+        created = bash("gh pr create --draft --title 'ABC-1 x'", "https://github.com/o/r/pull/45\n")
+        for name, shown in (
+            ("shop-api - ABC-1 login (PR #42 merged)", "draft PR #45, after #42"),
+            ("shop-api - ABC-1 login (self-review, draft PR #42)", "draft PR #45, after #42"),
+            ("shop-api - ABC-1 login (implementing, no PR, after #42)", "draft PR #45, after #42"),
+            ("[work] shop-api - login (PR #43 closed, after #41, #42)", "draft PR #45, after #41, #42, #43"),
+        ):
+            self.set_name(name)
+            self.assertIn(f"(<phase>, {shown})`", self.hook(created), name)
+
+    def test_later_events_keep_the_trail_and_repeat_nothing(self):
+        self.set_name("shop-api - ABC-1 login (self-review, draft PR #45, after #42)")
+        self.assertIn("(<phase>, PR #45 in review, after #42)`", self.hook(bash("gh pr ready 45")))
+        self.assertIn("<task> (PR #45 merged, after #42)`", self.hook(bash("gh pr merge 45")))
+        self.assertIn("(PR #N merged, after #42)`", self.hook(bash("gh pr merge --squash")))
+        self.assertEqual(self.hook(bash("gh pr ready 45 --undo")), "")
+
+    def test_merge_hint_applies_the_pr_it_shows(self):
+        # The second PR never made it into the name, and the merge deleted its branch.
+        self.set_name("shop-api - ABC-1 login (draft PR #42)")
+        hint = self.hook(bash("gh pr merge 45 --squash --delete-branch"))
+        self.assertIn("<task> (PR #45 merged, after #42)`", hint)
+        self.assertIn('--kind work --status "PR #45 merged"`', hint)
+
+    def test_event_on_an_earlier_pr_does_not_replace_the_newest(self):
+        for status in ("draft PR #45, after #42", "planning, no PR, after #42", "PR #45 merged, after #42"):
+            self.set_name(f"shop-api - ABC-1 login ({status})")
+            self.assertEqual(self.hook(bash("gh pr merge 42")), "", status)
+
+    def test_back_to_an_earlier_pr_once_the_newest_is_done(self):
+        self.set_name("shop-api - ABC-1 login (PR #45 merged, after #42)")
+        self.assertIn("PR #42 in review, after #45)`", self.hook(bash("gh pr ready 42")))
+
+    def test_phase_change_keeps_the_trail(self):
+        self.set_name("shop-api - ABC-1 login (planning, no PR, after #42)")
+        hint = self.hook(tool("ExitPlanMode"))
+        self.assertIn("`/rename shop-api - ABC-1 <task> (implementing, no PR, after #42)`", hint)
+        self.assertIn('--phase "implementing" --status "no PR"', hint)
+        self.assertEqual(self.hook(tool("EnterPlanMode")), "")
+
+    def test_numbers_of_another_repo_or_a_review_are_not_folded(self):
+        for name in ("docs-site - ABC-1 login (PR #42 merged)", "shop-api - review cart (PR #42 merged)"):
+            self.set_name(name)
+            hint = self.hook(bash("gh pr create -d", "https://github.com/o/r/pull/45\n"))
+            self.assertIn("(<phase>, draft PR #45)`", hint, name)
+
+    def test_suggest_folds_the_pr_in_the_name(self):
+        self.set_name("shop-api - login (PR #42 merged)")
+        out = self.suggest("--task", "login rate limit", "--phase", "planning", "--status", "no PR")
+        self.assertEqual(out["name"], "shop-api - login rate limit (planning, no PR, after #42)")
+        self.assertEqual((out["status"], out["earlier_prs"]), ("no PR", [42]))
+        self.set_name(out["name"])
+        out = self.suggest("--task", "login rate limit", "--status", "draft PR #45")
+        self.assertEqual(out["name"], "shop-api - login rate limit (planning, draft PR #45, after #42)")
+        self.set_name(out["name"])
+        out = self.suggest("--task", out["name"].split(" - ")[1], "--status", "PR #45 merged")
+        self.assertEqual(out["name"], "shop-api - login rate limit (PR #45 merged, after #42)")
+        self.set_name(out["name"])
+        self.assertTrue(self.suggest("--task", "login rate limit", "--status", "PR #45 merged")["up_to_date"])
+
+    def test_after_flag_and_after_in_the_status(self):
+        out = self.suggest("--task", "login", "--status", "draft PR #45", "--after", "#41, 42 45 42")
+        self.assertEqual(out["name"], "shop-api - login (draft PR #45, after #41, #42)")
+        out = self.suggest("--task", "login", "--status", "testing, draft PR #45, after #42")
+        self.assertEqual(out["name"], "shop-api - login (testing, draft PR #45, after #42)")
+        self.set_name(out["name"])
+        out = self.suggest("--task", "login", "--status", "draft PR #45", "--after", "none")
+        self.assertEqual(out["name"], "shop-api - login (testing, draft PR #45)")
+
+    def test_default_branch_after_cleanup_keeps_the_pr_of_the_name(self):
+        self.set_name("shop-api - login (draft PR #42, after #40)")
+        pr = {"number": 42, "state": "MERGED", "title": "login", "author": {"login": "me"}, "reviews": []}
+        env = self.fake_gh(FAKE_GH_PR=json.dumps(pr), FAKE_GH_NO_CURRENT="1")
+        self.assertEqual(
+            self.suggest("--task", "login", env=env)["name"], "shop-api - login (PR #42 merged, after #40)"
+        )
+
+    def test_no_answer_from_github_keeps_the_status_of_the_name(self):
+        self.git("checkout", "-q", "-b", "login")
+        self.set_name("shop-api - login (draft PR #42)")
+        env = self.fake_gh(FAKE_GH_ERROR="unexpected EOF")
+        self.assertEqual(self.suggest("--task", "login", env=env)["name"], "shop-api - login (draft PR #42)")
+
+    def test_new_branch_without_a_pr_folds_the_pr_of_the_name(self):
+        self.git("checkout", "-q", "-b", "login-tests")
+        self.set_name("shop-api - login (PR #42 merged)")
+        out = self.suggest("--task", "login tests", env=self.fake_gh())
+        self.assertEqual(out["name"], "shop-api - login tests (no PR, after #42)")
 
 
 class BucketTest(Base):

@@ -17,7 +17,7 @@ and the session list then show a row of look-alike names.
 When a milestone happens it asks Claude to end its reply with one line the user
 can copy. One format per kind of session:
 
-  work         /rename [bucket] <Project> - <TICKET> <task> (<phase>, <status>)
+  work         /rename [bucket] <Project> - <TICKET> <task> (<phase>, <status>, after <earlier PRs>)
   review       /rename [bucket] <Project> - review <TICKET> <task> (<review status>)
   investigate  /rename [bucket] <Project> - <TICKET> <task> (investigating | done)
   plan         /rename [bucket] <Project> - game plan <TICKET> <task> (<plan status>)
@@ -37,6 +37,8 @@ can copy. One format per kind of session:
             1-3 words). Left out when the PR is merged or closed, or the session
             only waits
   status    no PR | draft PR #N | PR #N in review | PR #N merged | PR #N closed
+  after     the session's earlier PRs, when it went on after them: `draft PR #45,
+            after #42`. The newest PR leads. Read from the current name, or --after
   review status
             <author>'s PR #N | commented on <author>'s PR #N | changes requested
             on <author>'s PR #N | approved <author>'s PR #N | <author>'s PR #N
@@ -63,7 +65,8 @@ The hook adds context when a milestone happens. Milestones it watches:
                for example `git worktree add -b rebase-pr-9 <dir> origin/feat-x`
                to rebase PR #9, the status is that PR's (`draft PR #9`), not
                `no PR`: the session works on an existing PR. When that PR is
-               someone else's, it is a `review` name.
+               someone else's, it is a `review` name. When the PR in the name is
+               merged or closed, the branch is a follow-up: `no PR, after #42`.
   PR looked at `git worktree add --detach <dir> <sha>` (how the review skills read
                a PR's code) is never a work start. When the commit belongs to
                someone else's open PR: a `review` name with `<author>'s PR #N`.
@@ -148,7 +151,9 @@ PR_URL_RE = re.compile(r"https?://\S+?/(?:pull|merge_requests)/(\d+)")
 PR_STATUS = r"no PR|draft PR #\d+|PR #\d+ (?:in review|merged|closed)"
 # A work status may lead with the phase the session is in: "planning, no PR", "fixing review, PR #42 in review".
 PHASE = r"[A-Za-z][A-Za-z -]{0,23}"
-WORK_STATUS = rf"(?:{PHASE}, )?(?:{PR_STATUS})"
+# The earlier PRs of a session that went on after them: "draft PR #45, after #42". The newest PR leads.
+AFTER = r"(?:, after #\d+(?:, #\d+)*)?"
+WORK_STATUS = rf"(?:{PHASE}, )?(?:{PR_STATUS}){AFTER}"
 OWNER = r"[A-Za-z0-9][\w-]*'s "  # "alice's PR #88": whose PR a review session is about
 REVIEW_STATUS = (
     rf"reviewing(?: PR #\d+)?|{OWNER}PR #\d+(?: (?:merged|closed))?"
@@ -157,8 +162,8 @@ REVIEW_STATUS = (
 INVESTIGATE_STATUS = r"investigating|done"
 PLAN_STATUS = r"planning|plan published|watching|done"
 STATUS_SUFFIX_RE = re.compile(rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS})\)\s*$")
-WORK_SUFFIX_RE = re.compile(rf"\((?:({PHASE}), )?({PR_STATUS})\)\s*$")
-PHASED_STATUS_RE = re.compile(rf"^({PHASE}), ({PR_STATUS})$")
+WORK_SUFFIX_RE = re.compile(rf"\((?:({PHASE}), )?({PR_STATUS})({AFTER})\)\s*$")
+FULL_STATUS_RE = re.compile(rf"^(?:({PHASE}), )?({PR_STATUS})({AFTER})$")
 # Phases a work session moves through. Any 1-3 words work; these keep the names alike across sessions.
 PHASES = (
     "planning",
@@ -740,6 +745,35 @@ def split_work_name(name):
     return (m.group(1), m.group(2)) if m else (None, None)
 
 
+def is_final(status):
+    return any((status or "").endswith(f" {s}") for s in FINAL_STATUSES)
+
+
+def held_prs(cwd, name):
+    """(newest PR or None, its status or None, [earlier PRs]) a work name of this repo holds, numbers as strings.
+
+    Nothing for a review or game plan name, or a name of another repo: its numbers would point at the wrong PRs.
+    """
+    if not name or REVIEW_NAME_RE.search(name) or PLAN_NAME_RE.search(name):
+        return None, None, []
+    if not re.match(rf"(?:\[[^\]]*\] )?{re.escape(project_name(cwd))} (?:- |\()", name):
+        return None, None, []
+    m = WORK_SUFFIX_RE.search(name)
+    if not m:
+        return None, None, []
+    newest = re.search(r"#(\d+)", m.group(2))
+    return (newest.group(1) if newest else None), m.group(2), re.findall(r"#(\d+)", m.group(3))
+
+
+def earlier_prs(numbers, status):
+    """`numbers` once each, in order, without the PR that `status` names."""
+    return [n for n in dict.fromkeys(numbers) if n and f"#{n}" not in status.split()]
+
+
+def with_earlier(status, earlier):
+    return f"{status}, after " + ", ".join(f"#{n}" for n in earlier) if earlier else status
+
+
 def with_phase(phase, status):
     return f"{phase}, {status}" if phase else status
 
@@ -799,14 +833,15 @@ def phase_hint(cwd, name, phase):
         if theirs or gh_failures:
             return ""  # someone else's PR is not this user's work; no answer from GitHub: `no PR` would be a guess
         pr_part = pr_status(pr)
-    if any(pr_part.endswith(f" {s}") for s in FINAL_STATUSES):
+    if is_final(pr_part):
         return ""  # the PR is merged or closed: the work is over
     key = ticket_key(branch if branch != "HEAD" else "") or (
         ticket_key(STATUS_SUFFIX_RE.sub("", name)) if name else None
     )
     project = label(cwd)
     middle = f"{key} <task>" if key else "<task>"
-    state = with_phase(phase, pr_part)
+    newest, _, earlier = held_prs(cwd, name)
+    state = with_phase(phase, with_earlier(pr_part, earlier_prs([*earlier, newest], pr_part)))
     notes = f" The session moved to the `{phase}` phase."
     return ask(
         state,
@@ -840,7 +875,7 @@ def hint(payload):
     elif status == "asked":
         pr_part = split_work_name(name)[1]
         bare = bool(name) and name.rstrip().endswith("(no PR)")
-        if is_plan_name or (pr_part and not bare and not any(pr_part.endswith(f" {s}") for s in FINAL_STATUSES)):
+        if is_plan_name or (pr_part and not bare and not is_final(pr_part)):
             return ""  # the session holds other work that is still going on
         if extra and not holds_repo(cwd, extra):
             return ""  # a PR of another repo: this folder's name would be wrong
@@ -875,12 +910,21 @@ def hint(payload):
         return ""  # already a plan name; the later statuses come from the map and the watch
     if status == "published" and not is_plan_name:
         return ""  # an artifact outside a planning session says nothing about the session
-    if new_status == "no PR" and name and WORK_SUFFIX_RE.search(name):
-        return ""  # a new branch in a session that already has a work-pattern name: leave it
-    if name and re.search(rf"[(,] ?{re.escape(new_status)}\)\s*$", name):
-        return ""  # the name already ends with this status, with or without a phase
+    if new_status == "no PR" and name and WORK_SUFFIX_RE.search(name) and not is_final(split_work_name(name)[1]):
+        return ""  # a new branch while the work in the name is still open: leave it
     review = status in REVIEW_STATES or (status in ("merged", "closed") and bool(name and REVIEW_NAME_RE.search(name)))
     plan = status in PLAN_STATES
+    base_status, earlier = new_status, []
+    if not (review or plan):
+        newest, newest_status, earlier = held_prs(cwd, name)
+        if num and str(num) in earlier and (status in FINAL_STATUSES or not is_final(newest_status)):
+            return ""  # an earlier PR moved on; the name is about the newest one
+        # Without a number the event is most likely about the newest PR, so that one is not an earlier PR.
+        unnumbered = "#N" in base_status
+        earlier = earlier_prs([*earlier, None if unnumbered else newest], base_status)
+        new_status = with_earlier(base_status, earlier)
+    if name and re.search(rf"[(,] ?{re.escape(new_status)}\)\s*$", name):
+        return ""  # the name already ends with this status, with or without a phase
     if continued or theirs:
         pr = continued or theirs
         branch = pr.get("headRefName") or ""
@@ -915,6 +959,11 @@ def hint(payload):
             f" The PR looked at is #{theirs['number']} by {pr_owner(theirs, me) or 'someone else'}"
             f' ("{theirs.get("title") or ""}"), not the user\'s own work, so this is a review session, not `no PR`.'
         )
+    if earlier:
+        notes += (
+            f" This session already worked on PR {', '.join(f'#{n}' for n in earlier)}: keep `after ...` in the name, "
+            "so the session is still found by those PRs. Keep the task words when the new work is the same topic."
+        )
     if phased:
         current_phase = split_work_name(name)[0]
         if current_phase:
@@ -931,8 +980,8 @@ def hint(payload):
         flags = f' --kind review --status "{new_status}"'
     elif plan:
         flags = f' --kind plan --status "{new_status}"'
-    elif continued or phased:
-        flags = f' --kind work --status "{new_status}"' + (' --phase "<phase>"' if phased else "")
+    elif continued or phased or "#N" not in base_status:
+        flags = f' --kind work --status "{base_status}"' + (' --phase "<phase>"' if phased else "")
     return ask(new_status, f"/rename {project} - {middle} ({shown})", name, key, flags, notes, phase=phased)
 
 
@@ -1067,7 +1116,7 @@ def clean_task(task, key, kind="work"):
     return " ".join(words[:TASK_MAX_WORDS])
 
 
-def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None, phase=None, bucket=None):
+def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None, phase=None, bucket=None, after=None):
     cwd = os.path.abspath(cwd or os.getcwd())
     branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
     pr = me = None
@@ -1077,6 +1126,12 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None,
             pr = continued_pr(cwd, branch)  # a local branch that rebases or fixes another branch's PR
         elif not pr and not num and branch == "HEAD":
             pr = pr_for_commit(cwd, "HEAD")  # a detached review worktree at a PR's head
+    newest, newest_status, earlier = held_prs(cwd, current)
+    if kind in ("auto", "work") and status is None and not pr and not num and newest:
+        # Back on the default branch after the cleanup, or no answer from GitHub: the PR in the name still counts.
+        if gh_failures or branch in default_branches(cwd):
+            pr = gh_pr(cwd, newest)
+            status = None if pr else newest_status
     if pr and kind in ("auto", "review"):
         me = gh_login(cwd)
     if kind == "auto" and not pr and not num and current and PLAN_NAME_RE.search(current):
@@ -1101,14 +1156,19 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None,
     else:
         status = status or pr_status(pr)
         key = key or ticket_key((pr or {}).get("headRefName") or branch, (pr or {}).get("title", ""))
-        m = PHASED_STATUS_RE.match(status)
-        if m:  # --status "planning, no PR": the phase came with it
+        earlier = [*earlier, newest]
+        m = FULL_STATUS_RE.match(status)
+        if m:  # --status "planning, no PR, after #42": the phase and the earlier PRs came with it
             phase = m.group(1) if phase is None else phase
             status = m.group(2)
+            earlier = re.findall(r"\d+", m.group(3)) or earlier
+        if after is not None:
+            earlier = re.findall(r"\d+", after)
+        earlier = earlier_prs(earlier, status)
         if phase is None and current and not (REVIEW_NAME_RE.search(current) or PLAN_NAME_RE.search(current)):
             phase = split_work_name(current)[0]  # keep the phase the name has, so a re-run does not drop it
         phase = clean_phase(phase)
-        if any(status.endswith(f" {s}") for s in FINAL_STATUSES):
+        if is_final(status):
             phase = ""  # merged or closed: the work is over
     # Task words that only repeated the kind, key or PR number fall back to the PR title.
     task = clean_task(task, key, kind) or clean_task((pr or {}).get("title", ""), key, kind)
@@ -1124,7 +1184,8 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None,
     lead = {"review": "review", "plan": PLAN_WORDS}.get(kind, "")
     middle = " ".join(x for x in (lead, key, task) if x)
     phase = phase if kind == "work" else ""
-    shown = with_phase(phase, status)
+    earlier = earlier if kind == "work" else []
+    shown = with_phase(phase, with_earlier(status, earlier))
     name = f"{shown_project} - {middle} ({shown})" if middle else f"{shown_project} ({shown})"
     return {
         "name": name,
@@ -1136,6 +1197,7 @@ def build(cwd, task, key=None, status=None, kind="auto", num=None, current=None,
         "task": task,
         "status": status,
         "phase": phase or None,
+        "earlier_prs": [int(n) for n in earlier],
         "branch": branch,
         "pr": (pr or {}).get("number") or (int(num) if num else None),
         "pr_title": (pr or {}).get("title"),
@@ -1206,6 +1268,12 @@ def main(argv=None):
             "the repo, from ~/.claude/focus/config.json (the focus skill's buckets). none hides it",
         )
         p.add_argument("--pr", default=None, type=int, help="the PR the session is about, when it is not the branch's")
+        p.add_argument(
+            "--after",
+            default=None,
+            help='work only: earlier PRs of this session, "42, 43", shown as "(draft PR #45, after #42, #43)". '
+            'Default: the PRs the current name holds. "none" drops them',
+        )
         p.add_argument("--cwd", default=None)
         if c == "apply":
             p.add_argument(
@@ -1218,7 +1286,9 @@ def main(argv=None):
     if args.cmd == "apply":
         sid = args.session
     current = current_name(transcript_for(sid or ""))
-    out = build(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current, args.phase, args.bucket)
+    out = build(
+        args.cwd, args.task, args.ticket, args.status, args.kind, args.pr, current, args.phase, args.bucket, args.after
+    )
     out["current"] = current
     out["up_to_date"] = out["current"] == out["name"]
     if args.cmd == "apply":
