@@ -348,7 +348,7 @@ def stop_text(step, folder, theirs, home, here):
         "so this work would be filed under the wrong project.\n"
         f"Tell the user now, in one line, and ask: hand this work to a session in {theirs}, or go on here? For the "
         "first, write a handoff (the `handoff` skill, if installed) and suggest the name "
-        "`/rename OBSOLETE - <TICKET> <task> (now in <repo>)` for this session. For the second, run the same command "
+        "`/rename CLOSE ME - <TICKET> <task> (now in <repo>)` for this session. For the second, run the same command "
         "again: it passes once the user has answered. Do not reach the same result with another command. If you are "
         "a subagent, stop and report this to your caller. If nobody can answer now, end your turn and say what you "
         "need.\n"

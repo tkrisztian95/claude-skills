@@ -21,7 +21,7 @@ can copy. One format per kind of session:
   review       /rename [bucket] <Project> - review <TICKET> <task> (<review status>)
   investigate  /rename [bucket] <Project> - <TICKET> <task> (investigating | done)
   plan         /rename [bucket] <Project> - game plan <TICKET> <task> (<plan status>)
-  obsolete     /rename OBSOLETE - <TICKET> <task> (now in <repo>)
+  close        /rename CLOSE ME - <TICKET> <task> (now in <repo>)
 
   [bucket]  work, personal, ...: the bucket whose folder holds the repo, from the
             `buckets` rules in ~/.claude/focus/config.json (the `focus` skill's
@@ -53,7 +53,7 @@ your review of it, not a PR of yours. `investigate` is a session with no PR
 planned (debugging, a question, a spike). `plan` is a planning session (the
 `game-plan` skill): it breaks a goal into steps, maybe publishes a map as an
 artifact, and builds nothing itself; the `game plan` words make it stand out
-from the work sessions it hands off to. `obsolete` is a session to leave: its work
+from the work sessions it hands off to. `close` is a session to leave: its work
 was started in the wrong place or handed to another session. The word comes first,
 in capitals and without a project, so the row stands out in a list and in a title
 that is cut off; `--to` names the repo the work went to. `--kind auto` (the default) picks
@@ -102,7 +102,7 @@ The hook adds context when a milestone happens. Milestones it watches:
                investigate session, and once the PR is merged or closed.
 
   wrong place  a short prompt that says "wrong session", "wrong repo" or "I'm in the
-               wrong place": the `obsolete` name. Quiet when the name already is one.
+               wrong place": the `close` name. Quiet when the name already is one.
 
 A branch, worktree or PR command that runs in another repo (`cd <dir> &&`,
 `git -C <dir>`) is named after that repo, not after the session's folder.
@@ -171,9 +171,9 @@ REVIEW_STATUS = (
 )
 INVESTIGATE_STATUS = r"investigating|done"
 PLAN_STATUS = r"planning|plan published|watching|done"
-OBSOLETE_STATUS = r"now in [\w.-]+"
+CLOSE_STATUS = r"now in [\w.-]+"
 STATUS_SUFFIX_RE = re.compile(
-    rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS}|{OBSOLETE_STATUS})\)\s*$"
+    rf"\((?:{WORK_STATUS}|{REVIEW_STATUS}|{INVESTIGATE_STATUS}|{PLAN_STATUS}|{CLOSE_STATUS})\)\s*$"
 )
 WORK_SUFFIX_RE = re.compile(rf"\((?:({PHASE}), )?({PR_STATUS})({AFTER})\)\s*$")
 FULL_STATUS_RE = re.compile(rf"^(?:({PHASE}), )?({PR_STATUS})({AFTER})$")
@@ -204,12 +204,14 @@ PHASE_SKILLS = {
 REVIEW_NAME_RE = re.compile(r"^.+? - review\b")
 PLAN_WORDS = "game plan"
 PLAN_NAME_RE = re.compile(rf"^.+? - {PLAN_WORDS}\b")
-OBSOLETE_WORD = "OBSOLETE"
-OBSOLETE_NAME_RE = re.compile(rf"^\s*{OBSOLETE_WORD}\b", re.I)  # also a hand-typed "obsolete"
+CLOSE_WORD = "CLOSE ME"
+CLOSE_NAME_RE = re.compile(
+    rf"^\s*(?:{CLOSE_WORD}\b|obsolete\s*$)", re.I
+)  # also a name that is only "obsolete", typed by hand
 PLAN_SUFFIX_RE = re.compile(rf"\(({PLAN_STATUS})\)\s*$")
 PLAN_SKILL_RE = re.compile(r"(?:^|:)game-plan$")
 PUBLISH_TOOLS = ("publishversion", "publishfiles")
-KINDS = ("auto", "work", "review", "investigate", "plan", "obsolete")
+KINDS = ("auto", "work", "review", "investigate", "plan", "close")
 PR_FIELDS = "number,state,isDraft,title,headRefName,author,reviews"
 
 HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
@@ -473,7 +475,7 @@ def events(payload):
         asked = review_request(str(payload.get("prompt") or ""))
         if asked:
             return [("asked", asked[0], "", asked[1])]
-        return [("obsolete", None, "")] if says_wrong_place(str(payload.get("prompt") or "")) else []
+        return [("close", None, "")] if says_wrong_place(str(payload.get("prompt") or "")) else []
     name = payload.get("tool_name") or ""
     tin = payload.get("tool_input") or {}
     resp = payload.get("tool_response")
@@ -890,7 +892,7 @@ def ask(state, suggestion, name, key, apply_flags, notes="", phase=False):
     """The additionalContext that asks Claude to end its reply with the /rename line."""
     have = f'The current name is "{name}".' if name else "The session has no name the user set."
     keep = ""
-    if name and not OBSOLETE_NAME_RE.search(name):
+    if name and not CLOSE_NAME_RE.search(name):
         keep = (
             " If the current name already has a ticket key or task words, keep them and change only what is "
             "out of date."
@@ -918,7 +920,7 @@ def ask(state, suggestion, name, key, apply_flags, notes="", phase=False):
 
 def phase_hint(cwd, name, phase):
     """A work session moved to a new phase (plan mode, self-review, address-review, ci-triage ...)."""
-    if name and OBSOLETE_NAME_RE.search(name):
+    if name and CLOSE_NAME_RE.search(name):
         return ""  # a session to leave has no phase
     if name and (REVIEW_NAME_RE.search(name) or PLAN_NAME_RE.search(name)):
         return ""  # a review or a game plan has its own status, not a work phase
@@ -956,20 +958,20 @@ def phase_hint(cwd, name, phase):
     )
 
 
-def obsolete_hint(name):
+def close_hint(name):
     """The user said this is the wrong session: offer the name that says so."""
-    if name and OBSOLETE_NAME_RE.search(name):
+    if name and CLOSE_NAME_RE.search(name):
         return ""
     have = f'The current name is "{name}".' if name else "The session has no name the user set."
     return (
         "[rename-suggest] The user's prompt may say that this session is the wrong one for its work. If it does "
         "not (it is about code, or about another session), ignore this. "
         f"{have} The user runs several sessions in parallel and must see at a glance which one to leave. At the "
-        f"end of your reply, add one line they can copy: `/rename {OBSOLETE_WORD} - <TICKET> <task> (now in <repo>)`. "
+        f"end of your reply, add one line they can copy: `/rename {CLOSE_WORD} - <TICKET> <task> (now in <repo>)`. "
         "Take the ticket key and 2-6 task words from the current name or the conversation; leave the key out when "
         "there is none. Replace <repo> with the folder name of the repo the work belongs in; leave the brackets "
         "out when nobody knows it yet. Suggest it once. If the user answers yes or asks you to rename, run "
-        f'`python3 {os.path.abspath(__file__)} apply --kind obsolete --task "<task>" --ticket <TICKET> --to <repo>` '
+        f'`python3 {os.path.abspath(__file__)} apply --kind close --task "<task>" --ticket <TICKET> --to <repo>` '
         "(drop the flags you have no value for), and report the name it printed."
     )
 
@@ -980,8 +982,8 @@ def hint(payload):
         return ""
     cwd = payload.get("cwd") or os.getcwd()
     name = current_name(payload.get("transcript_path"))
-    if evs[-1][0] == "obsolete":
-        return obsolete_hint(name)
+    if evs[-1][0] == "close":
+        return close_hint(name)
     elsewhere = other_repo_folder(payload, cwd)
     cwd = elsewhere or cwd  # work in another repo is named after that repo
     is_plan_name = bool(name and PLAN_NAME_RE.search(name))
@@ -1244,7 +1246,7 @@ def clean_task(task, key, kind="work"):
     return " ".join(words[:TASK_MAX_WORDS])
 
 
-def build_obsolete(cwd, task, key=None, to=None, current=None):
+def build_close(cwd, task, key=None, to=None, current=None):
     """The name of a session to leave. No project or bucket: the word in front is the point."""
     current = current or ""
     held = STATUS_SUFFIX_RE.sub("", current)
@@ -1255,12 +1257,12 @@ def build_obsolete(cwd, task, key=None, to=None, current=None):
     task = clean_task(task, key)
     to = re.sub(r"[^\w.-]", "", os.path.basename((to or "").strip().rstrip("/")))
     status = f"now in {to}" if to else ""
-    name = " - ".join(x for x in (OBSOLETE_WORD, " ".join(x for x in (key, task) if x)) if x)
+    name = " - ".join(x for x in (CLOSE_WORD, " ".join(x for x in (key, task) if x)) if x)
     name += f" ({status})" if status else ""
     return {
         "name": name,
         "rename": f"/rename {name}",
-        "kind": "obsolete",
+        "kind": "close",
         "ticket": key,
         "task": task,
         "status": status,
@@ -1409,7 +1411,7 @@ def main(argv=None):
             default="auto",
             choices=KINDS,
             help="work: your branch and PR; review: someone else's PR; investigate: no PR planned; "
-            "plan: a planning session (game-plan); obsolete: a session to leave (see --to); auto (default): review when the PR's author is not you, "
+            "plan: a planning session (game-plan); close: a session to leave (see --to); auto (default): review when the PR's author is not you, "
             "plan when the current name is a plan name and there is no PR, else work",
         )
         p.add_argument(
@@ -1426,7 +1428,7 @@ def main(argv=None):
             help='work only: earlier PRs of this session, "42, 43", shown as "(draft PR #45, after #42, #43)". '
             'Default: the PRs the current name holds. "none" drops them',
         )
-        p.add_argument("--to", default=None, help="obsolete only: the repo the work went to, shown as (now in <repo>)")
+        p.add_argument("--to", default=None, help="close only: the repo the work went to, shown as (now in <repo>)")
         p.add_argument("--cwd", default=None)
         if c == "apply":
             p.add_argument(
@@ -1439,8 +1441,8 @@ def main(argv=None):
     if args.cmd == "apply":
         sid = args.session
     current = current_name(transcript_for(sid or ""))
-    if args.kind == "obsolete":
-        out = build_obsolete(os.path.abspath(args.cwd or os.getcwd()), args.task, args.ticket, args.to, current)
+    if args.kind == "close":
+        out = build_close(os.path.abspath(args.cwd or os.getcwd()), args.task, args.ticket, args.to, current)
     else:
         out = build(
             *(args.cwd, args.task, args.ticket, args.status, args.kind, args.pr),

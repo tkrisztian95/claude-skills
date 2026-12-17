@@ -1029,7 +1029,7 @@ class OtherRepoTest(Base):
                 self.assertIn("`/rename shop-api - ABC-1 <task>", hint)
                 self.assertNotIn("--cwd", hint)
 
-    def test_wrong_session_prompt_suggests_the_obsolete_name(self):
+    def test_wrong_session_prompt_suggests_the_close_me_name(self):
         for prompt in (
             "wrong session, give me a handoff",
             "oh, Wrong repo",
@@ -1038,8 +1038,8 @@ class OtherRepoTest(Base):
         ):
             with self.subTest(prompt=prompt):
                 hint = self.hook({"prompt": prompt})
-                self.assertIn("`/rename OBSOLETE - <TICKET> <task> (now in <repo>)`", hint)
-                self.assertIn("--kind obsolete", hint)
+                self.assertIn("`/rename CLOSE ME - <TICKET> <task> (now in <repo>)`", hint)
+                self.assertIn("--kind close", hint)
 
     def test_other_prompts_are_quiet(self):
         for prompt in (
@@ -1052,40 +1052,40 @@ class OtherRepoTest(Base):
                 self.assertEqual(self.hook({"prompt": prompt}), "")
 
     def test_quiet_once_the_session_is_marked(self):
-        for name in ("OBSOLETE - ABC-603 error states (now in docs-site)", "obsolete"):
+        for name in ("CLOSE ME - ABC-603 error states (now in docs-site)", "obsolete"):
             self.set_name(name)
             self.assertEqual(self.hook({"prompt": "wrong session"}), "", name)
             self.assertEqual(self.hook({"tool_name": "EnterPlanMode", "tool_input": {}}), "", name)
 
-    def test_new_work_in_an_obsolete_session_does_not_keep_its_words(self):
-        self.set_name("OBSOLETE - ABC-603 error states (now in docs-site)")
+    def test_new_work_in_a_closed_session_does_not_keep_its_words(self):
+        self.set_name("CLOSE ME - ABC-603 error states (now in docs-site)")
         hint = self.hook(bash("git checkout -b abc-9-other"))
         self.assertIn("`/rename shop-api - ABC-9 <task> (<phase>, no PR)`", hint)
         self.assertNotIn("keep them", hint)
 
     def suggest(self, *args):
-        proc = self.run_script("suggest", "--kind", "obsolete", "--cwd", self.repo, *args)
+        proc = self.run_script("suggest", "--kind", "close", "--cwd", self.repo, *args)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return json.loads(proc.stdout)
 
-    def test_obsolete_kind(self):
+    def test_close_kind(self):
         out = self.suggest("--task", "ABC-603 editorial error states", "--ticket", "ABC-603", "--to", "~/x/docs-site/")
-        self.assertEqual(out["rename"], "/rename OBSOLETE - ABC-603 editorial error states (now in docs-site)")
-        self.assertEqual(self.suggest("--task", "try things")["name"], "OBSOLETE - try things")
-        self.assertEqual(self.suggest()["name"], "OBSOLETE")
+        self.assertEqual(out["rename"], "/rename CLOSE ME - ABC-603 editorial error states (now in docs-site)")
+        self.assertEqual(self.suggest("--task", "try things")["name"], "CLOSE ME - try things")
+        self.assertEqual(self.suggest()["name"], "CLOSE ME")
 
-    def test_obsolete_kind_reuses_the_current_name(self):
+    def test_close_kind_reuses_the_current_name(self):
         self.set_name("[p] shop-api - ABC-603 error states (planning, no PR)")
         self.assertEqual(
-            self.suggest("--to", "docs-site")["name"], "OBSOLETE - ABC-603 error states (now in docs-site)"
+            self.suggest("--to", "docs-site")["name"], "CLOSE ME - ABC-603 error states (now in docs-site)"
         )
         self.set_name("shop-api - game plan ABC-7 checkout redesign (plan published)")
-        self.assertEqual(self.suggest()["name"], "OBSOLETE - ABC-7 checkout redesign")
+        self.assertEqual(self.suggest()["name"], "CLOSE ME - ABC-7 checkout redesign")
 
-    def test_apply_obsolete(self):
-        proc = self.run_script("apply", "--kind", "obsolete", "--task", "error states", "--to", "docs-site")
+    def test_apply_close(self):
+        proc = self.run_script("apply", "--kind", "close", "--task", "error states", "--to", "docs-site")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(proc.stdout)["current"], "OBSOLETE - error states (now in docs-site)")
+        self.assertEqual(json.loads(proc.stdout)["current"], "CLOSE ME - error states (now in docs-site)")
 
 
 class SuggestApplyTest(Base):
