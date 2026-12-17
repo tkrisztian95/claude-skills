@@ -12,9 +12,9 @@ description: >-
   run test plan, before/after screenshots for UI changes). Lists what is
   already on the PR (merge conflicts with the base and the files they are
   in, bot comments, check-run annotations, unresolved threads, new issues
-  under a passed SonarCloud gate) and cross-checks other open PRs (stack,
-  shared files, clashing changes). Rates technical and business
-  impact, low to critical. Shows findings at confidence 80 or more; `all`
+  under a passed SonarCloud gate), cross-checks other open PRs (stack,
+  shared files, clashes) and checks that the ticket's status fits the PR.
+  Rates technical and business impact. Shows findings at confidence 80 or more; `all`
   adds 50–79. Then offers to verify lower-confidence findings with agents
   that run a probe in a throwaway worktree. The shared engine behind
   `self-review` (your own draft) and `pr-review` (someone else's PR, posts
@@ -49,8 +49,8 @@ follow-through. If they want them fixed on their own branch, that's
 `self-review`'s offer.
 
 The pipeline: **skip check → read what is already on the PR → triage → lens
-agents, the impact helper and the related-PRs agent (parallel) → merge and dedupe → checker agents,
-one per file (parallel) → score and filter → rate the impact → report → verify
+agents, the impact helper, the related-PRs agent and the ticket agent
+(parallel) → merge and dedupe → checker agents, one per file (parallel) → score and filter → rate the impact → report → verify
 the lower-confidence findings, or go on (the user picks).**
 
 ## Arguments
@@ -258,6 +258,22 @@ It returns the Related line, one line per related PR, and clash findings
 anchored to this PR's lines. The clash findings join the merge below and go
 through the checkers like any lens finding.
 
+## Ticket status — a separate agent
+
+Every run checks that the PR's ticket shows the right state: a ticket still in
+Backlog while its PR is open needs an update, and a canceled or done ticket
+behind an open PR needs a question. One dedicated read-only **ticket agent**
+(`haiku`) does it, and nothing else. Start it in the same message as the lens
+agents, with the PR number, `$base`, `$head` and the path of
+`references/ticket-status.md`, which it reads and follows. It does not count
+toward the agent budget, runs on a reduced lens set and on the local-branch
+fallback too, and is isolated like the related-PRs agent. When it has no
+tracker tool and you do, read the tickets yourself.
+
+It returns the Ticket line and, only for a canceled or duplicate ticket, one
+Open question. It never moves, assigns or comments on a ticket, and neither do
+you: `self-review` offers the move on the user's own PR.
+
 ## Impact — technical and business
 
 Every run rates the PR's impact: how far the change reaches, and who notices
@@ -448,7 +464,7 @@ findings then go through the checkers like any lens's.
 
 ## Merge, then re-check each finding
 
-When the lens agents and the related-PRs agent return, **you** (the
+When the lens agents, the related-PRs agent and the ticket agent return, **you** (the
 orchestrator) merge their outputs — the
 sub-agents never report to the user directly. Dedupe overlapping findings (two
 lenses often flag the same line) and resolve severity conflicts toward the higher
@@ -520,6 +536,7 @@ Impact: high — resume() signature changed (7 callers in 3 packages, git grep);
 Business: every user who resumes a session (issue 41, "resume after crash"); visible: restored timers; no money or personal data; needs a release note.
 Mergeable: conflicts with main (GitHub: CONFLICTING) in src/lib/session.ts, package-lock.json. Rebase onto main and resolve them.
 Related: stacked on #158 (open: merges first); #160 conflicts in src/lib/session.ts (whichever merges second rebases).
+Ticket: update — ABC-12 is in Backlog, but the PR is a draft with work on it. Move it to In Progress.
 ### Blocking
 - Blocking | src/lib/session.ts:142 | resume() divides by `total` without guarding 0 | return early when total is 0 | 95 | CONFIRMED | src/lib/session.ts:138: no zero check before the division
 ### Should fix
@@ -564,6 +581,12 @@ first. Its format, and the **Related open PRs** section for more than 3, are
 in `references/related-prs.md`, "Report". It is not a finding and gets no
 confidence score.
 
+The **Ticket** line comes right after the Related line, always, even when it
+is `none`. It holds `ok`, `update`, `check`, `none` or `unknown`, the ticket
+and its state, and the move it needs. Its format is in
+`references/ticket-status.md`, "Report". It is not a finding and gets no
+confidence score, and an `update` does not count toward "is this PR ready".
+
 Severity buckets: **Blocking** (correctness/security/regression — would break prod
 or callers), **Should fix** (real but not release-stopping), **Nits** (cosmetic),
 **Open questions / coverage** (things to confirm, missing tests). With `all`, add
@@ -597,7 +620,7 @@ not ready for human review, even with no other finding. Neither is a PR with
 merge conflicts: the reviewer would review code that changes when the
 conflicts are resolved. Neither is a PR whose diff holds another open PR's
 commits (a wrong base). When related PRs decide the merge order, name it in one
-sentence. Be honest — if it's clean, say
+sentence. When the Ticket line says `check`, name that in one sentence too. Be honest — if it's clean, say
 so plainly; don't manufacture findings to look thorough.
 
 ## After the report — verify or go on
@@ -656,6 +679,8 @@ with `no-ask`: the caller asks it.
   removes, never in the user's working tree. No branch, no commit, no push,
   no `gh` write, no production service, no real credentials. After the round,
   check `git worktree list` for leftovers.
+- **Tickets are read, never written.** No transition, assignment or comment on
+  a ticket from this skill or its agents. The report names the move.
 - **Nothing hidden.** A dropped, filtered or unchecked finding is counted in the
   report, so the user can ask for it.
 - **Impact is sourced, not imagined.** Every fact in the Impact and Business

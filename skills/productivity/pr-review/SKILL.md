@@ -14,8 +14,8 @@ description: >-
   changes, diagrams for DB and data-flow changes, and UI input validation, then a checker that scores each finding's
   confidence). It shows what bots and reviewers already flagged (a SonarCloud
   gate that passed with new issues, CodeRabbit or Copilot threads) without
-  re-posting it, related open PRs (stack, conflicts, clashes), and the PR's
-  technical and business impact, low to critical.
+  re-posting it, related open PRs (stack, conflicts, clashes), the ticket's
+  status, and the PR's technical and business impact.
   It drafts comments only from re-checked findings at confidence 80 or more,
   shows the findings and exact drafts, and posts nothing until the user
   explicitly approves. For findings under 80 the user chooses: verify them
@@ -184,6 +184,12 @@ Then show:
   shares a ticket with, or clashes with. Say the merge order they imply. A
   wrong base (the diff holds another open PR's commits) or a clashing change
   that breaks this PR is a reason not to propose `APPROVE`;
+- the report's `Ticket:` line. The ticket is the author's, so don't offer to
+  move it. An `update` stays in chat: the user may tell the author, and it
+  never goes into a comment unless the user asks. A `check` (the ticket is
+  done, canceled or blocked while the PR is open) is worth a question to the
+  author: draft one sentence for the summary comment, without details from a
+  private ticket;
 - on an approval after fixes, the author's summary comment(s) you will 👍
   (see "Approving after fixes");
 - the review event you propose — `COMMENT`, `REQUEST_CHANGES` or `APPROVE` — and
@@ -391,13 +397,15 @@ Report the result in one short block per batch of events; step 6 still holds.
    whether it still matches the code after later commits. A schema or flow that
    changes after the diagram was drawn makes the diagram stale; flag that too.
 
-4. **Re-check the related PRs.** On a `push`, and on a later visit, start the
-   related-PRs agent again, alone, with
+4. **Re-check the related PRs and the ticket.** On a `push`, and on a later
+   visit, start the related-PRs agent again, alone, with
    `../pr-findings/references/related-prs.md`. The
    watcher does not see other PRs. Report what changed: a parent that merged
    (this PR's base will change), a conflicting or clashing PR that merged
    first (this PR now needs a rebase or a fix), a new PR that touches the same
-   files.
+   files. Start the ticket agent again too, with
+   `../pr-findings/references/ticket-status.md`, when the PR went from draft to
+   ready or the last Ticket line said `update` or `check`.
 
 5. **Flag commitments that were dropped.** If you suggested X, the author said
    "good idea, will do in a follow-up", and then merged without doing it, raise

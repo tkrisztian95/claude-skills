@@ -4,19 +4,19 @@ description: >-
   Harden a pull request you authored — usually a fresh draft — before you ask
   a human to review it. Runs the `pr-findings` engine on your own PR
   (parallel read-only lens agents, a checker that scores each finding 0–100,
-  proof, impact, merge conflicts with the base, and what Sonar / CodeRabbit /
-  Copilot already flagged), then offers to verify the lower-confidence
-  findings, to fix the shown ones on your branch with a red-before /
-  green-after check, or to rebase and resolve conflicts, and to run again on
-  the new commits; after 2–3 rounds it recommends a `second-opinion` from
-  another model. Never posts to the PR. Use whenever the user says "self
-  review", "self-review my PR", "review my PR but don't comment", "harden my
+  proof, impact, merge conflicts with the base, the ticket's status, and what
+  Sonar / CodeRabbit / Copilot already flagged), then offers to verify the
+  lower-confidence findings, to fix the shown ones on your branch with a
+  red-before / green-after check, to rebase and resolve conflicts, or to move
+  a stale ticket, and to run again on the new commits; after 2–3 rounds it
+  recommends a `second-opinion` from another model. Never posts to the PR.
+  Use whenever the user says "self review", "self-review my PR", "review my PR but don't comment", "harden my
   draft", "what's wrong with my change", "pre-review my diff", "is my PR
   ready for review", "is my PR proven", "does my PR have merge conflicts",
   "what did Sonar / CodeRabbit flag on my PR", or right after `open-pr`
-  opens a draft, and when `address-review` offers a re-run after a round of fixes. For someone
-  else's PR use `pr-review` (it posts after approval) or `pr-findings`
-  (report only).
+  opens a draft, and when `address-review` offers a re-run after a round of
+  fixes. For someone else's PR use `pr-review` (it posts after approval) or
+  `pr-findings` (report only).
 argument-hint: "[PR link or number] [all]"
 ---
 
@@ -33,6 +33,8 @@ branch. Typical moments:
 
 > **Never posts.** No review, comment, reply, resolve, label or ready flag on
 > GitHub. Fixes are commits on your branch; pushing them needs the user's OK.
+> The one write outside the branch is the ticket's status, when the user picks
+> that option.
 
 ## 1. Check it is your PR
 
@@ -57,7 +59,7 @@ one line: "self-review needs the `pr-findings` skill; install it alongside."
 Invoke the `pr-findings` skill (Skill tool) with `<pr> no-ask`, plus `all` when
 the user asked for "everything" or "lower confidence too". Don't re-run the
 fan-out yourself and don't change its report: severity sections, confidence,
-"Already on the PR", Impact, proof and Overall come out as `pr-findings`
+"Already on the PR", Impact, proof, Ticket and Overall come out as `pr-findings`
 writes them. If `pr-findings` stopped (a closed or merged PR), stop too.
 
 End every run with one line: `Reviewed head: <sha>`, where `<sha>` is
@@ -98,6 +100,11 @@ that apply:
   files in the option. See step 4, "Merge conflicts". When the user also picks
   findings to fix, rebase first: the fixes then go on top of the resolved
   code.
+- **Move the ticket** — only when the report's `Ticket:` line says `update`.
+  Name the ticket and the target state in the option: "Move ABC-12 from
+  Backlog to In Progress" (and "assign it to you" when it has no assignee). It
+  goes with any other option, so let the user pick both. See step 4, "Ticket
+  status". For a `check`, don't offer a move: ask the question the line asks.
 - **Verify the lower-confidence ones first.** Every Blocking finding under 80,
   Should fix findings at 50–79, unchecked Blocking and Should fix findings, and
   `UNSURE` ones. Follow `../pr-findings/references/verification.md`, "Second
@@ -117,9 +124,9 @@ that apply:
   it without the user's pick.
 
 Skip the question only when there is nothing to fix, nothing under 80,
-`Proof` is not `missing`, `Mergeable` is `clean`, and the report's "Already
-on the PR" section has nothing open (no open Sonar issue, unanswered thread
-or `CHANGES_REQUESTED`).
+`Proof` is not `missing`, `Mergeable` is `clean`, `Ticket` is not `update` or
+`check`, and the report's "Already on the PR" section has nothing open (no
+open Sonar issue, unanswered thread or `CHANGES_REQUESTED`).
 Then say the PR looks ready for human review, and remind the user that marking
 it ready is their step. If `pr-ask-review` is installed, name the step after
 it in the same line: "Once it is ready, `/pr-ask-review` writes the Slack ask. A statement, not a question. When findings are clear but something else is open,
@@ -175,6 +182,23 @@ When the user picked the rebase, after the same branch check as above:
 A rebase changes the head, so the earlier report no longer matches it. Offer
 the step 5 re-run once the rebased branch is pushed.
 
+### Ticket status
+
+When the user picked the ticket move:
+
+1. Read the ticket again. Its state may have changed since the report. If it
+   already shows the target state or a later one, say so and skip the move (a
+   ticket never goes backwards); only a missing assignee is still set.
+2. Move it with the tracker's own tool (a Jira skill or `acli`, a Linear MCP
+   server or the `linear` skill, `gh` for a GitHub issue or its board), to a
+   state that tracker has. Assign it to the user when it has no assignee. For
+   a GitHub issue with no board, the assignment is the move.
+3. Read it once more, and report in one line: "Moved ABC-12 from Backlog to In
+   Progress." If the move failed, quote the error and leave the ticket.
+
+Move only the tickets named in the option, and never to a done state: that
+waits for the merge. This changes no code, so it needs no re-run.
+
 ## 5. Offer a re-run
 
 After the fixes are pushed, offer one more self-review on the new head, framed
@@ -186,8 +210,9 @@ the step 3 question also recommends a second opinion (see step 3).
 ## Guardrails
 
 - **Never post or mutate GitHub state.** No `gh pr review`, `gh pr comment`,
-  thread reply or resolve, label, or `gh pr ready`. Marking the PR ready is the
-  user's step. To post findings on your own PR, the user asks for it, and
+  thread reply or resolve, label, or `gh pr ready`. The only exception is the
+  ticket move the user picked in step 3, when the ticket is a GitHub issue.
+  Marking the PR ready is the user's step. To post findings on your own PR, the user asks for it, and
   `pr-review` posts them as a `COMMENT` review (GitHub doesn't let an author
   approve or request changes on their own PR).
 - **Your branch only.** Fixes go to the PR author's branch, and the author is
