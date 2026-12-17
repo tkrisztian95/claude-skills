@@ -547,7 +547,10 @@ is author-added, leave it.
   `fixing CI` or `rebasing`; leave it out once the PR is merged or closed, or
   when the session only waits. Status is one of `no PR`, `draft PR #N`,
   `PR #N in review`, `PR #N merged`, `PR #N closed`; leave the ticket out
-  when there is none. The script may lead the name with a bucket tag such as
+  when there is none. A session that goes on after its PR, with a follow-up
+  or a second PR, keeps the earlier ones behind the status: `(implementing,
+  no PR, after #42)`, then `(self-review, draft PR #45, after #42)`. The
+  script may lead the name with a bucket tag such as
   `[work]` or `[personal]`; keep it. If the `rename-suggest` skill is
   installed, build the name with its script (`rename_suggest.py suggest --phase "<phase>" --task
   "<2-5 words>"`) instead of typing it, and run `apply` only when the user
