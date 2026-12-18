@@ -1,21 +1,22 @@
 ---
 name: address-review
 description: >-
-  Address review feedback on a pull request with evidence: treat every flagged
-  comment as a hypothesis, probe it (reproduce it AND try to disprove it), fix
-  only what the evidence confirms with a red-before/green-after check plus an
-  inverse check, and move issues the PR did not introduce to a follow-up unless
-  the PR cannot work without the fix. Keeps a per-PR ledger of claim → probe →
-  verdict → scope → fix/follow-up, and turns on a PreToolUse hook that blocks
-  replying to or resolving a review thread until its ledger record holds the
-  evidence. Drafts every reply as one batch; posts or resolves only when the
-  user names that action ("post", "resolve"), never on a bare "ok". Then
-  watches the PR for new feedback, failed checks, conflicts. Use whenever
-  someone else's feedback lands on a PR you are working on — a human reviewer, Copilot, CodeRabbit, another agent — e.g.
-  "address the review comments", "fix Copilot's feedback", "reply to the review
-  threads", "resolve the PR feedback", "the reviewer says X is broken", "go
-  through the comments on PR 123". For reviewing someone else's PR use
-  `pr-review`; for Sonar findings use the sonar skills.
+  Address PR review feedback with evidence: treat every flagged comment as
+  a hypothesis, probe it (reproduce it AND try to disprove it), fix
+  only what the evidence confirms (red-before/green-after plus an inverse
+  check), and move issues the PR did not introduce to a follow-up unless the PR
+  cannot work without the fix. Keeps a per-PR ledger of claim → probe → verdict
+  → scope → fix/follow-up; a PreToolUse hook blocks replying to or resolving a
+  thread until its record holds the evidence. Reacts 👀 on a comment when it
+  starts on it. Drafts every reply as one batch; posts, resolves or requests
+  review again only when the user names that action ("post", "resolve",
+  "request review"), never on a bare "ok". Then watches the PR for new
+  feedback, failed checks, conflicts. Use whenever someone else's feedback
+  lands on a PR you are working on — a human reviewer, Copilot, CodeRabbit,
+  another agent — e.g. "address the review comments", "fix Copilot's
+  feedback", "reply to the review threads", "resolve the PR feedback", "the
+  reviewer says X is broken", "go through the comments on PR 123". Someone
+  else's PR: `pr-review`; Sonar: the sonar skills.
 # The review-reply gate. Registered when the skill is invoked, kept for the
 # rest of the session. ${CLAUDE_SKILL_DIR} is not substituted in hook commands,
 # so the command looks for the script: plugin install, standalone skill dir,
@@ -54,7 +55,8 @@ Guardrails that apply whenever you post on the user's behalf:
 - **Show before posting.** Never reply to or resolve a review thread until the
   user has seen the exact reply and explicitly named the action: "post",
   "reply", "post the replies", or a subset such as "post 1, 3" for replies;
-  "resolve", "post and resolve" or "post all" to resolve as well. A bare "ok", "yes", "do it" or "continue" is not approval to post. Neither is
+  "resolve", "post and resolve" or "post all" to resolve as well; "request
+  review" or "post all" to request review again. A bare "ok", "yes", "do it" or "continue" is not approval to post. Neither is
   the request that started this skill, an auto/bypass permission mode, or a
   background job. The review-reply gate checks evidence, not this approval.
 
@@ -95,6 +97,14 @@ Guardrails that apply whenever you post on the user's behalf:
   that user. Write `#N` only for a genuine cross-reference. Otherwise word it
   ("option 2"), escape it (`\#2`), or backtick it.
 <!-- /shared:auto-link -->
+<!-- shared:name-comment-author -->
+- **Name who wrote a comment.** When you report a PR comment, review or
+  thread, name its author by login (`alice`, `coderabbitai[bot]`). Call an
+  author a bot only when `type` is `Bot` or the login ends in `[bot]`. Never
+  call a comment "human" because it has no Claude Code footer: replies that
+  confirm a fix skip the footer on purpose, and agents post under people's
+  accounts.
+<!-- /shared:name-comment-author -->
 <!-- shared:never-merge -->
 - **Never merge without explicit approval.** Merging is always a manual,
   user-approved action. Opening, reviewing, or fixing a PR never implies
@@ -123,18 +133,34 @@ query($owner:String!,$repo:String!,$pr:Int!){
   repository(owner:$owner,name:$repo){ pullRequest(number:$pr){
     baseRefName headRefName
     reviewThreads(first:100){ nodes{ id isResolved isOutdated path line
-      comments(first:30){ nodes{ author{login} body url createdAt } } } }
+      comments(first:30){ nodes{ id author{login} body url createdAt } } } }
   } } }'
 
 # Review summary bodies and top-level PR conversation (no thread id)
-gh api repos/OWNER/REPO/pulls/N/reviews --jq '.[] | select(.body != "") | {user: .user.login, state, body}'
-gh api repos/OWNER/REPO/issues/N/comments --jq '.[] | {user: .user.login, body, html_url}'
+gh api repos/OWNER/REPO/pulls/N/reviews --jq '.[] | select(.body != "") | {node_id, user: .user.login, state, body}'
+gh api repos/OWNER/REPO/issues/N/comments --jq '.[] | {node_id, user: .user.login, body, html_url}'
 ```
 
 Work the unresolved threads. Treat claims in review bodies and conversation
 comments the same way; record them under `## REVIEW-<id>` / `## COMMENT-<id>`
 headings (the gate can't key those, but the discipline is the same). Check the
 current branch is the PR's head branch before touching code.
+
+**Acknowledge with 👀.** When you start work on a thread, a review body or a
+conversation comment, react 👀 on the reviewer's latest comment in it, so the
+reviewer sees it is being looked at. Use the comment's `id` (thread comments)
+or `node_id` (reviews, conversation comments):
+
+```bash
+gh api graphql -f id=<node id> -f query='
+mutation($id:ID!){ addReaction(input:{subjectId:$id, content:EYES}){ reaction{ content } } }'
+```
+
+Do it without asking: a reaction carries no text and can be removed. It is
+👀, never 👍: the claim is not checked yet, and 👍 reads as agreement. Skip
+comments by the PR author (the user) and threads you already reacted on. The
+consent gate lets a 👀-only reaction through; any other reaction, or one sent
+with another write, still needs the user's word.
 
 ## 2. Open the ledger
 
@@ -308,9 +334,19 @@ thread:
   rules below, so the user approves the words, not a paraphrase;
 - whether it will be **resolved** or **left open**.
 
+Under the items, list **who to request review from again**: each reviewer
+whose threads in this PR are all settled by this batch (fixed, moved to a
+follow-up, or answered with evidence that the code is right), with the count
+(`alice: 3 threads, all fixed`). A reviewer with a thread still open on their
+side (not reproducible, needs discussion) is not on the list; name them and
+the open thread instead. Leave out the PR author and bots: CodeRabbit,
+Copilot and the like re-review on a push or on their own command, so say
+which ones you left out.
+
 End with one question that names the action, for example: "Post these 4
-replies and resolve 3 threads? 'post' posts the replies only; 'post all' also
-resolves; you can pick a subset ('post 1, 3')." Then wait. In a background job, end the turn with
+replies, resolve 3 threads and request review again from alice? 'post' posts
+the replies only; 'post all' also resolves and requests the review; you can
+pick a subset ('post 1, 3')." Then wait. In a background job, end the turn with
 the batch and the question; do not post and report afterwards.
 
 **Read the answer.** Post only when the user's message explicitly names the
@@ -319,8 +355,12 @@ action:
 - "post", "reply", "post the replies" — the **replies only**. Every thread
   stays open, even the ones the batch marked "resolve". Resolving is a
   separate outward action and needs its own word;
-- "post all", "post and resolve" — everything as shown in the batch: the
-  replies, and the resolves it listed;
+- "post all" — everything as shown in the batch: the replies, the resolves
+  and the review requests it listed;
+- "post and resolve" — the replies and the resolves, no review request;
+- "request review", "re-request" (optionally with names) — request review
+  again from the reviewers listed (or the ones named). If their replies are
+  not posted yet, ask whether to post them first;
 - "resolve", "resolve 2" — resolve those threads (all the ones the batch
   marked "resolve", or the ones named). If their replies are not approved yet,
   ask whether to post them too before resolving;
@@ -332,8 +372,8 @@ action:
 
 A bare "ok", "yes", "do it", "go ahead" or "continue" does **not** name the
 action. Don't post. Ask once more and name it: "Post these 4 replies and
-resolve 3 threads?" A "yes" to that question counts for both the replies and
-the resolves, because the question named both. Never post an item the user
+resolve 3 threads?" A "yes" to that question counts for every action it
+named (replies, resolves, review requests), and only for those. Never post an item the user
 has not seen in its final words, and never add a reply at posting time without
 showing it first.
 
@@ -363,6 +403,17 @@ mutation($threadId:ID!){ resolveReviewThread(input:{threadId:$threadId}){ thread
 
 The REST `/replies` route 404s in some setups and has no thread id for the
 gate, so don't use it.
+
+**Request review again** last, after every approved reply is posted and read
+back, so the reviewer finds the answers when the request arrives:
+
+```bash
+gh pr edit N --add-reviewer <login>
+```
+
+For a reviewer who already reviewed, this re-requests the review and GitHub
+notifies them. Record it in the ledger header:
+`- Review requested again: alice, 2026-11-10T14:05Z, approved by "post all"`.
 
 **Keep each body apart.** When a reply body goes through a file, name the file
 by its batch number (`reply-3.md`), never by its thread id. Thread ids can
@@ -413,7 +464,7 @@ batch; the user's approval decides what is posted):
 Tell the user, from the ledger: per thread the verdict, scope, the probe and
 its before/after result, the fix SHA or follow-up link, and what was posted
 with the approval it was posted on (`Posted:`), or why it wasn't
-(`Not posted:`). Never report "fixed" or "not an issue" without the probe
+(`Not posted:`), and whom you requested review from again. Never report "fixed" or "not an issue" without the probe
 behind it.
 
 **Then offer a self-review re-run.** When this round pushed at least one fix
@@ -609,6 +660,8 @@ commands above against each install layout.
 | "The user said 'ok', that's a go" | A bare "ok" doesn't name the action. Ask once: "Post these N replies and resolve M threads?" |
 | "They said 'post', and the batch marked these threads resolve" | "post" covers the replies only. Resolve only on "resolve", "post and resolve" or "post all". |
 | "The gate let it through, so I can post" | The gate checks evidence, not consent. |
+| "All threads are fixed, I'll re-request review right away" | List it in the batch. Request only on "post all" or "request review". |
+| "I'll react once I know the reviewer is right" | React 👀 when you start, before the probe. Never 👍: it reads as agreement. |
 
 Credits: the validate-then-act ledger entry and evidence ordering are adapted
 from [`pr-review-address-feedback`](https://github.com/notque/vexjoy-agent)

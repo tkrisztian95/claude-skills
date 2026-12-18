@@ -91,6 +91,14 @@ Four guardrails apply whenever you post on a PR:
   that user. Write `#N` only for a genuine cross-reference. Otherwise word it
   ("option 2"), escape it (`\#2`), or backtick it.
 <!-- /shared:auto-link -->
+<!-- shared:name-comment-author -->
+- **Name who wrote a comment.** When you report a PR comment, review or
+  thread, name its author by login (`alice`, `coderabbitai[bot]`). Call an
+  author a bot only when `type` is `Bot` or the login ends in `[bot]`. Never
+  call a comment "human" because it has no Claude Code footer: replies that
+  confirm a fix skip the footer on purpose, and agents post under people's
+  accounts.
+<!-- /shared:name-comment-author -->
 
 ## Getting the findings
 

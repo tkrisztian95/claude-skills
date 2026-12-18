@@ -913,6 +913,40 @@ class GateTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertBlocked(self.run_gate(mcp(name), [human("ok")]))
 
+    def test_eyes_reaction_is_never_blocked(self):
+        # address-review reacts 👀 on a review comment when it starts work on it.
+        for command in (
+            'gh api graphql -f query=\'mutation { addReaction(input: {subjectId: "PRRC_1", content: EYES})'
+            " { reaction { content } } }'",
+            "gh api graphql -f id=PRRC_1 -f c=EYES -f query='mutation($id:ID!,$c:ReactionContent!)"
+            " { addReaction(input:{subjectId:$id,content:$c}) { reaction { content } } }'",
+            "gh api repos/o/r/pulls/comments/9/reactions -f content=eyes",
+            "gh api -X POST repos/o/r/issues/comments/9/reactions -f content=eyes",
+            "gh api --method POST repos/o/r/issues/4/reactions --raw-field content=eyes",
+        ):
+            with self.subTest(command=command):
+                self.assertAllowed(self.run_gate(bash(command), [human("address the review on PR 4")]))
+
+    def test_other_reactions_and_mixed_writes_still_block(self):
+        # Inverse of the 👀 exception: any other emoji, a reaction removed, or a
+        # 👀 sent along with another write still needs the user's word.
+        for command in (
+            'gh api graphql -f query=\'mutation { addReaction(input: {subjectId: "PRRC_1", content: THUMBS_UP})'
+            " { reaction { content } } }'",
+            "gh api graphql -f id=PRRC_1 -f c=HEART -f query='mutation($id:ID!,$c:ReactionContent!)"
+            " { addReaction(input:{subjectId:$id,content:$c}) { reaction { content } } }'",
+            'gh api graphql -f query=\'mutation { addReaction(input: {subjectId: "PRRC_1", content: EYES})'
+            " { reaction { content } } r: " + MUTATION + '(input: {threadId: "x"}) { thread { id } } }\'',
+            'gh api graphql -f query=\'mutation { removeReaction(input: {subjectId: "PRRC_1", content: EYES})'
+            " { reaction { content } } }'",
+            "gh api repos/o/r/pulls/comments/9/reactions -f content=+1",
+            "gh api repos/o/r/pulls/comments/9/reactions -f content=eyes -f body=hi",
+            "gh api -X DELETE repos/o/r/pulls/comments/9/reactions/5",
+            "gh api repos/o/r/issues/4/comments -f content=eyes",
+        ):
+            with self.subTest(command=command):
+                self.assertBlocked(self.run_gate(bash(command), [human("address the review on PR 4")]))
+
     # --- fail open --------------------------------------------------------------
 
     def test_fail_open(self):

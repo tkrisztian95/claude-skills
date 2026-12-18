@@ -612,6 +612,45 @@ def camel_words(name):
     return [w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", name)]
 
 
+FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field")
+
+
+def api_fields(args):
+    """Fields a gh api call sends: -f key=value, -F key=value, --field=key=value."""
+    out = {}
+    for i, a in enumerate(args):
+        kv = None
+        if a in FIELD_FLAGS and i + 1 < len(args):
+            kv = args[i + 1]
+        elif a.startswith(("--field=", "--raw-field=")):
+            kv = a.split("=", 1)[1]
+        elif a[:2] in ("-f", "-F") and len(a) > 2 and not a.startswith("--"):
+            kv = a[2:]
+        if kv and "=" in kv:
+            k, v = kv.split("=", 1)
+            out[k] = v.strip("\"'")
+    return out
+
+
+def eyes_reaction_only(endpoint, text, fields):
+    """True when the call only adds a 👀 reaction.
+
+    address-review reacts 👀 on each review comment as it starts work on it. A
+    reaction carries no text and can be removed, so it needs no consent. Any
+    other reaction, or a reaction sent with another write, stays gated.
+    """
+    if endpoint.strip("/") == "graphql":
+        calls = re.findall(r"\b(\w+)\s*\(\s*input\s*:", text)
+        if not calls or any(c != "addReaction" for c in calls):
+            return False
+        values = re.findall(r"\bcontent\s*:\s*\"?(\$?\w+)", text)
+        values = [fields.get(v[1:], "") if v.startswith("$") else v for v in values]
+        return bool(values) and all(v.upper() == "EYES" for v in values)
+    if re.search(r"/reactions/?$", endpoint):
+        return fields.get("content", "").lower() == "eyes" and set(fields) == {"content"}
+    return False
+
+
 def classify_gh(args):
     a1 = args[0] if args else ""
     a2 = args[1] if len(args) > 1 else ""
@@ -658,6 +697,8 @@ def classify_gh(args):
         or [""]
     )[0]
     text = " ".join(rest) + "\n" + referenced_files(rest)
+    if method in ("", "POST") and eyes_reaction_only(endpoint, text, api_fields(rest)):
+        return None
     if endpoint.strip("/") == "graphql":
         m = re.search(r"\bmutation\b[^{]*\{\s*(\w+)", text)
         if not m and not re.search(r"\bmutation\b", text):
