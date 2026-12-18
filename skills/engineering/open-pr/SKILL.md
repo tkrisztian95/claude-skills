@@ -280,7 +280,11 @@ How to write the diagram:
    error shows an error box instead. Quote labels that contain parentheses,
    colons, brackets or `#` (`A["POST /reports (filters)"]`), and avoid
    `end` as a bare node id in flowcharts. If `mmdc` (`@mermaid-js/mermaid-cli`)
-   is available, render the block once to check it.
+   is available, render the body once to check it: `mmdc -q -i body.md -o
+   <tmp>/out.md` renders every mermaid block in the file. A non-zero exit with
+   `Parse error on line N` names the broken block; fix it and render again.
+   If `mmdc` fails for another reason (no headless Chrome), skip the check and
+   point the user at `/tkrisztian95-skills-setup` section M.
 6. **Mark what you are unsure of.** If the diff does not settle a detail (a
    relation's cardinality, whether a call is sync or async), say so in the
    sentence under the diagram instead of guessing.
