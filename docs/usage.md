@@ -397,6 +397,7 @@ The calls, with their source:
 | `game-plan` | a `/worktree`-style skill, if you have one | its start commands in the handoff, when you pick background agents | `game-plan` stage 9 |
 | `pr-quiz` | quiz log | writes every pass, fail and skip | `pr-quiz` section 9 |
 | `session-retro` | quiz log | pass rate, skips, ready or approve with no quiz | `session-retro` section 1 |
+| `session-retro` | installed skills | reads `installed_plugins.json` and `~/.claude/skills` for the skill scorecard: unused skills and missed triggers | `session-retro` section 1 |
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
 | `wrap` | `handoff` | offers it for open items another agent or a fresh session should finish | `wrap` section 6 |
 | `wrap` | `recap` | lists today's other sessions with `recap`'s scanner; one FYI line when `recap` is not installed | `wrap` section 2 |
