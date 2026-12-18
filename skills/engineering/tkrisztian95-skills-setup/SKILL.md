@@ -12,7 +12,9 @@ description: >-
   "/tkrisztian95-skills-setup".
   Also checks what `self-review`, `address-review` (python3 for its
   review-reply gate), `second-opinion` (the gemini / ollama CLIs),
-  `server-audit`, `linear` (the Linear MCP server) and `ci-triage` (gh) need.
+  `server-audit`, `linear` (the Linear MCP server) and `ci-triage` (gh) need,
+  and whether the mermaid CLI (`mmdc`) can render the diagrams `open-pr` and
+  `pr-findings` draft.
 disable-model-invocation: true
 ---
 
@@ -40,6 +42,8 @@ It covers these skills:
 - **second-opinion** — needs the `gemini` and/or `ollama` CLI.
 - **ci-triage** — no config; needs `gh`.
 - **server-audit** — no config; just confirm it's present.
+- **open-pr** / **pr-findings** diagrams — optional mermaid CLI (`mmdc`) to
+  render-check the mermaid blocks they draft before they land in a PR.
 
 It also offers two optional global rule blocks for `~/.claude/CLAUDE.md`: a
 how-question gets a plan first (including how a failure would be noticed), not a
@@ -66,6 +70,8 @@ Check what's installed and what's missing. Don't assume — look:
   - `python3` (address-review's gate) — `command -v python3`.
   - `gemini` / `ollama` (second-opinion) — `command -v gemini`,
     `command -v ollama`; one of them is enough.
+  - `mmdc` (mermaid diagrams, optional) — `command -v mmdc`. Being on `PATH`
+    is not enough: section M renders a test diagram to prove it works.
 - **Jira env vars**: whether `$JIRA_SITE`, `$JIRA_USER_EMAIL`, `$JIRA_API_TOKEN`
   are set (check presence only — never echo the token).
 - **Sonar config**: whether `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` /
@@ -391,6 +397,58 @@ not summarize one away.
    after the user explicitly says yes. If the file exists, change only the
    keys the user asked for and keep the rest. No restart is needed: the hook
    and the skill read the config on every call.
+
+**M — mermaid CLI** (optional; for the diagrams `open-pr` and `pr-findings` draft)
+
+> `open-pr` and `pr-findings` draft mermaid diagrams (`erDiagram`,
+> `flowchart`, `sequenceDiagram`) for database and data-flow changes. GitHub
+> shows a syntax error as an error box in the PR. With `mmdc`
+> (`@mermaid-js/mermaid-cli`) the skills render each block once before they use
+> it. Without it they still work; they just can't check the syntax.
+
+1. **Detect.** `command -v mmdc` and `mmdc --version`. Also `command -v node`:
+   mermaid-cli needs Node.js 18 or later.
+2. **Smoke-render.** `mmdc` drives a headless Chrome through puppeteer, so a
+   working binary can still fail at render time. Render one good and one broken
+   diagram in a temp folder:
+   ```sh
+   t=$(mktemp -d)
+   printf 'flowchart LR\n  A["POST /x (y)"] --> B\n' > "$t/ok.mmd"
+   printf 'flowchart LR\n  A --> end\n' > "$t/bad.mmd"
+   mmdc -q -i "$t/ok.mmd" -o "$t/ok.svg"; echo "ok: $?"     # expect 0
+   mmdc -q -i "$t/bad.mmd" -o "$t/bad.svg"; echo "bad: $?"  # expect 1, "Parse error"
+   ```
+   Pass: `ok` exits 0 and writes the SVG, and `bad` exits 1 with
+   `Parse error`. If `ok` fails, read the first error line:
+   - `Could not find chrome-headless-shell (ver. <N>)`: puppeteer's browser
+     cache does not hold the Chrome version this `mmdc` needs. This happens
+     after an `mmdc` upgrade, because the cache still holds the old version.
+     Install the matching browser with the puppeteer that `mmdc` bundles. A
+     bare `npx puppeteer` can pick a different puppeteer and so a different
+     Chrome:
+     ```sh
+     "$(npm root -g)/@mermaid-js/mermaid-cli/node_modules/.bin/puppeteer" \
+       browsers install chrome-headless-shell
+     ```
+     The download is about 100 MB, into `~/.cache/puppeteer`. Older versions in
+     that folder can be deleted after the render passes.
+   - `No usable sandbox` or `Running as root without --no-sandbox` (Linux,
+     containers, CI): pass a puppeteer config, e.g.
+     `mmdc -p puppeteer.json ...` with `{"args": ["--no-sandbox"]}` in the file.
+3. **Install if missing.** Give the user the command; it is a global npm
+   install plus the browser download:
+   ```sh
+   npm install -g @mermaid-js/mermaid-cli
+   ```
+   Run it, or the browser install above, only if the user says yes. Then
+   repeat step 2.
+4. **How the skills use it.** `mmdc` also takes a markdown file and renders
+   every ```` ```mermaid ```` block in it, so a whole PR body can be checked at
+   once: `mmdc -q -i body.md -o "$t/out.md"`. A non-zero exit with
+   `Parse error on line N` points at the broken block.
+
+The user sees only what you write. Repeat every error line `mmdc` prints word
+for word; don't summarize one away.
 
 ### 3. Confirm, then write
 
