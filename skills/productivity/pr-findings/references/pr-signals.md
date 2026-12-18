@@ -57,6 +57,8 @@ Keep only annotations whose `path` is a file the PR changes. Workflow jobs
 also annotate runner notices ("Node.js 20 is deprecated") with the path
 `.github`; those are noise.
 A bot is a user whose `type` is `Bot` or whose login ends in `[bot]`.
+Everyone else is reported by login. A missing Claude Code footer does not make
+a comment "human"; name the author instead.
 
 ## 2. Read each source
 
