@@ -135,7 +135,10 @@ Find what exists before you propose anything new:
 - For each ticket: status, assignee, project, relations. Then check it against
   the code, the PRs and the spec. Flag drift (a merged PR on a Backlog ticket,
   a Done ticket whose spec calls the shipped part a placeholder, a stale
-  blocker) in a table. Do not fix drift here; list it for stage 7.
+  blocker, a Backlog ticket that a Claude Code session is working on) in a
+  table. Do not fix drift here; list it for stage 7.
+- Check which tickets are worked on in a Claude Code session (see **Session
+  check** under Watch).
 - Run the history lens.
 
 ## Stage 2. Parts
@@ -307,7 +310,8 @@ when the user says to start them now.
 
 ## Watch
 
-One watch pass brings the plan file and the map up to date with the tracker.
+One watch pass brings the plan file and the map up to date with the tracker
+and with the Claude Code sessions on this machine.
 It reads; it never moves a ticket, posts, or starts work.
 
 1. **Read the plan file** `~/.claude/game-plan/<slug>/plan.json`. If it is
@@ -315,10 +319,11 @@ It reads; it never moves a ticket, posts, or starts work.
 2. **Fetch the statuses.** For each step: its ticket status and the PRs
    linked to it (open, draft, merged, closed). For each gate: the ticket or
    sign-off that holds it. Use the same tracker skill as stage 1. A read that
-   fails is reported as "could not check", never guessed.
-3. **Compare** with the `status` and `prs` already in the file. When nothing
-   changed, update `watch.last_checked`, publish nothing, and say "no change"
-   in one line.
+   fails is reported as "could not check", never guessed. Then run the
+   session check (below) for every step that is not done.
+3. **Compare** with the `status`, `prs` and `sessions` already in the file.
+   When nothing changed, update `watch.last_checked`, publish nothing, and
+   say "no change" in one line.
 4. **Update** the changed steps and gates in the plan file, then the map:
    colour each ticket by status, mark merged PRs, mark the next unblocked
    step, and show "checked at <time>". For an artifact, read its live version
@@ -326,6 +331,9 @@ It reads; it never moves a ticket, posts, or starts work.
    local HTML file, rewrite it. If the republish conflicts (someone edited
    the page), re-read once and retry, else stop and report it.
 5. **Report** one line per change: `ABC-102 In Progress → Done (PR merged)`.
+   A step whose ticket is still in a not-started status (Backlog, Todo) while
+   a session works on it is drift: `ABC-103 Backlog, but session "<title>"
+   (running, <cwd>) works on it`. Suggest the ticket move; do not make it.
    If `focus` tracks the plan, say `/focus` refreshes the board.
 6. **Flag a replan** when a change moves the path: a step shipped, a gate
    opened or closed, a ticket was cancelled, or a step is blocked longer than
@@ -336,6 +344,32 @@ It reads; it never moves a ticket, posts, or starts work.
    delete the scheduled task you created, clear `watch` in the plan file,
    and say so. When every step is done or cancelled, suggest the `(done)`
    name line for the planning session.
+
+### Session check
+
+A ticket can sit in Backlog while a session builds it. The tracker does not
+know; the local transcripts do. Use the `recap` skill's scanner from the same
+plugin. It reads only `~/.claude/projects` and `~/.claude/sessions` on this
+machine. In the plugin it sits at
+`${CLAUDE_SKILL_DIR}/../../productivity/recap/scripts/recap_scan.py`; where
+skills are linked side by side, at `${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py`.
+Use the first path that exists, with one `--match` per open step's ticket key:
+
+```bash
+python3 <recap_scan.py> list --since 30d --scope all --match ABC-102 --match ABC-103
+```
+
+For a GitHub issue, match `issues/<n>`, not the bare number. Repeat the
+script's `status` warnings. Map each `session` record to the steps in its
+`matched` field. A session that names three or more of the plan's keys is a
+planning, watch or wrap session: leave it out. Of the rest, a session works on
+a step when the key is in its `branches`, or it has `edits` or `commits`;
+otherwise it only mentioned the ticket and is not drift. Store per step
+`sessions: [{id, title, state, end}]` for the sessions that work on it. On the
+map, mark a step with a `running` or `idle` working session as in progress,
+whatever its ticket says. When the script is missing, say
+"sessions not checked" once and go on. A scheduled watch in the cloud cannot
+see local transcripts: say so once and skip the check there.
 
 ## Replan
 

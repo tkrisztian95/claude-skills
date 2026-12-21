@@ -283,6 +283,48 @@ class ListCommand(Fixture):
         self.assertFalse(recs[0]["ok"])
 
 
+class MatchFilter(Fixture):
+    def test_ticket_key_found_in_any_prompt_branch_or_title(self):
+        self.transcript("late0001", [human("start", 5), human("now pick up abc-123 please", 4)])
+        self.transcript("brch0002", [human("go on", 3, branch="feat/ABC123-login")])
+        self.transcript("titl0003", [{"type": "ai-title", "aiTitle": "ABC_123 plan"}, human("x", 2)])
+        self.transcript("near0004", [human("work on ABC-1234 and XABC-123", 1)])
+        self.transcript("none0005", [human("unrelated", 1)])
+        self.register("brch0002", os.getpid(), status="busy")
+        recs = self.run_cmd("list", "--since", "2d", "--match", "ABC-123")
+        by_id = {r["id"]: r for r in self.kinds(recs, "session")}
+        self.assertEqual(set(by_id), {"late0001", "brch0002", "titl0003"})
+        self.assertEqual(by_id["late0001"]["matched"], {"ABC-123": ["prompts"]})
+        self.assertIn("branches", by_id["brch0002"]["matched"]["ABC-123"])
+        self.assertEqual(by_id["brch0002"]["state"], "running")
+        self.assertNotIn("turns", by_id["late0001"])
+        self.assertEqual(self.kinds(recs, "status")[0]["match"], ["ABC-123"])
+
+    def test_any_term_counts_and_this_session_is_left_out(self):
+        self.transcript("self0001", [human("/pickup https://github.com/o/r/issues/42", 1)])
+        self.transcript("pr000002", [human("x", 2), assistant(1.5, "Opened https://github.com/o/r/pull/7")])
+        self.transcript("iss00003", [human("fix issues/42 in o/r", 2)])
+        recs = self.run_cmd(
+            "list", "--since", "1d", "--match", "issues/42", "--match", "pull/7", env_session="self0001"
+        )
+        ids = {r["id"] for r in self.kinds(recs, "session")}
+        self.assertEqual(ids, {"pr000002", "iss00003"})
+        self.assertNotIn("current", {r["check"] for r in self.kinds(recs, "status")})
+
+    def test_unknown_current_session_is_reported(self):
+        self.transcript("self0001", [human("/pickup ABC-9", 1)])
+        recs = self.run_cmd("list", "--since", "1d", "--match", "ABC-9")
+        checks = {r["check"]: r for r in self.kinds(recs, "status")}
+        self.assertFalse(checks["current"]["ok"])
+        self.assertEqual([r["id"] for r in self.kinds(recs, "session")], ["self0001"])
+
+    def test_without_match_list_is_unchanged(self):
+        self.transcript("aaaa0001", [human("x", 1)])
+        recs = self.run_cmd("list", "--since", "1d")
+        self.assertNotIn("matched", self.kinds(recs, "session")[0])
+        self.assertNotIn("match", self.kinds(recs, "status")[0])
+
+
 class ShowCommand(Fixture):
     def test_query_by_title_words_and_id_prefix(self):
         self.transcript("abcd0001", [{"type": "ai-title", "aiTitle": "Fix login redirect"}, human("x", 1)])

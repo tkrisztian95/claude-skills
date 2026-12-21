@@ -10,7 +10,8 @@ description: >-
   handoff to paste into the agents view (manual), or starts one named
   background session per handoff with `claude --bg`, confirms it in
   `claude agents`, and gives the attach command (automatic). Never pastes the
-  handoff text. Finds the existing ticket for untracked work. Flags files that two
+  handoff text. Finds the existing ticket for untracked work. Warns when
+  another Claude Code session already works on the ticket. Flags files that two
   parallel handoffs both touch, and uncommitted work a new worktree cannot
   see. Use when the user says "handoff", "write a handoff", "give me 3
   handoffs", "hand this off", "split this across agents", "I'll kick these off
@@ -83,6 +84,23 @@ Read them now; do not write from memory of the conversation.
   tracker (a `.claude/` file, a `CONTRIBUTING.md` or `AGENTS.md` rule), else
   `gh issue list --state all --search "<2-4 words from the task>"`. Put a
   match in the file and say so in the reply. Do not create a ticket here.
+- **Other sessions:** whether another Claude Code session already works on
+  the ticket. Use the `recap` skill's scanner (same plugin; local transcripts
+  only):
+
+  ```bash
+  python3 ${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py list --since 30d --scope all --match <key> --match <branch>
+  ```
+
+  For a GitHub issue, match `issues/<n>` and `<owner>/<repo>#<n>`, not the
+  bare number. Repeat its `status` warnings word for word; when the file is
+  missing, say "other sessions not checked" in the reply. A hit with no
+  `edits`, no `commits` and the key not in its `branches` only talked about
+  the ticket: mention it, nothing more. A `running` or `idle` hit that
+  worked on it means the work is live elsewhere: name it in the reply (title,
+  `cwd`, state) and ask whether to hand off at all. An `ended` hit goes in the
+  file under **State** with its id and `resume` command, and its decisions
+  under **Decided** after you read it with `recap_scan.py show <id>`.
 - **State:** `git status --short`, staged files, last commit
   (`git log -1 --format='%h %s'`), whether the branch is pushed, files that
   must stay out of commits (a lockfile changed by an unrelated install, local
@@ -183,8 +201,9 @@ Before replying, re-read each file and fix:
 
 ## 7. Reply
 
-One line per handoff, ready to paste, and nothing else except an overlap or
-a blocker that the user must know before starting:
+One line per handoff, ready to paste, and nothing else except an overlap,
+a live session on the same ticket (step 2) or a blocker that the user must
+know before starting:
 
 ```
 Work in <worktree>: follow ~/.claude/handoffs/<repo>/<TICKET>.md
@@ -196,7 +215,9 @@ of giving the kickoff lines.
 
 ## 8. Start the sessions (automatic mode)
 
-Run these per handoff, one at a time.
+Run these per handoff, one at a time. Skip a handoff whose ticket has a
+`running` or `idle` session that worked on it (step 2) unless the user said to start it anyway:
+two agents on one ticket build the same thing twice.
 
 1. **Check the skills it will need.** For each skill the handoff's steps name,
    find its `SKILL.md` (the plugin cache under `~/.claude/plugins`, or

@@ -69,7 +69,17 @@ without a permission prompt.
 Options: `--since today|yesterday|24h|3d|2026-12-01` (default `today`; "today"
 starts at local midnight, so early in the morning use `yesterday` or `24h`),
 `--scope bucket|repo|all` (default `bucket`: sessions in the folder that holds
-this repo, so sibling repos count and other top folders do not), `--limit N`.
+this repo, so sibling repos count and other top folders do not), `--limit N`,
+`--match TERM` (repeatable; see below).
+
+`--match` keeps only the sessions that name a term as a whole word anywhere:
+title, branches, any typed prompt, summary, marker, PR links, commits or the
+last reply. Any of several terms counts, and a key like `ABC-123` also matches
+`ABC123` and `ABC_123`. Each kept session carries `matched` (`{term: [fields]}`).
+This session is left out, since its own prompt holds the term; a `status`
+record with `check: "current"` says when that was not possible. `pickup`,
+`handoff` and `game-plan` use it to see whether a ticket is already being
+worked on in another session.
 
 The output is JSON Lines. `session` records carry `id`, `title`, `cwd`,
 `branches`, `start`/`end` (UTC), `state` (`running`, `idle` or `ended`),
