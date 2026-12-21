@@ -87,7 +87,9 @@ future sessions on that branch, but this session's prompts are not counted.
    [`assets/config.example.json`](assets/config.example.json) and replace the
    paths with the user's own folders. Ask before writing it. Keys:
    - `buckets`: `[{"name": "work", "paths": ["~/code/work"]}, ...]`. The
-     longest matching prefix wins.
+     longest matching prefix wins. Optional `"tickets": ["ABC"]` lists the
+     ticket prefixes of that bucket's work: the plugin's wrong-folder check then
+     warns when a prompt names such a ticket in another bucket's folder.
    - `hints`: `all` (default: a status line on every prompt and every PR
      event), `start` (only at session start) or `off` (context only, nothing
      shown).
