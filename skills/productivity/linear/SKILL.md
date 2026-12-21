@@ -57,7 +57,8 @@ no structure unless this skill gives it one. Use the body structure below.
 1. **Search first.** Call `list_issues` with a `query` built from the key words
    of the request, in the target team when it is known. If a likely duplicate
    exists, show it and ask whether to use it. Do not create a second one.
-2. **Pick the team and project** from `.claude/linear.md`, or ask.
+2. **Pick the team and project** from `.claude/linear.md`, or ask. Never pick
+   a completed project (see [Completed projects](#completed-projects)).
 3. **Look up what exists.** Call `list_issue_labels` and `list_issue_statuses`
    for that team. Use only labels, statuses, projects and teams that already
    exist. Never create one unless the user asks.
@@ -125,6 +126,21 @@ Details for agents go here.
   to change single labels. The `labels` field replaces the whole set and drops
   the others.
 
+### Completed projects
+
+Do not add an issue to a completed or canceled project unless the user
+explicitly names that project for the issue. A closed project is finished
+work: a new issue there reopens it or hides the new work from planning.
+
+- Before you set `project` on a create or an update, read the project's
+  status (`get_project`, or the status in `list_projects`).
+- If it is completed or canceled, leave `project` empty, or propose an active
+  project from the routing table, and ask.
+- This also applies to a follow-up issue. Do not copy the project of the
+  parent or related issue when that project is completed.
+- A routing table entry that points to a completed project is not explicit
+  consent. Ask, and say that the table may be out of date.
+
 ## Customer-facing note (optional)
 
 Do this only when `.claude/linear.md` defines a customer-facing label. If it
@@ -166,8 +182,10 @@ description lacks.
 ### Update
 
 Call `save_issue` with `id` and only the fields that change. To change part of
-a long description, pass `patch` instead of sending the whole text again. Show
-the change and wait for approval first.
+a long description, pass `patch` instead of sending the whole text again. Do
+not move the issue into a completed project (see
+[Completed projects](#completed-projects)). Show the change and wait for
+approval first.
 
 ### Comment
 
