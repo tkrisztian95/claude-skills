@@ -401,6 +401,9 @@ The calls, with their source:
 | `wrap` | `address-review`, `open-pr` | hands off picked items that need real work | `wrap` section 6 |
 | `wrap` | `handoff` | offers it for open items another agent or a fresh session should finish | `wrap` section 6 |
 | `wrap` | `recap` | lists today's other sessions with `recap`'s scanner; one FYI line when `recap` is not installed | `wrap` section 2 |
+| `pickup` | `recap` | `list --match <key>` finds other sessions on the ticket: a live one stops the pickup, an ended one is resumed from | `pickup` step 2 |
+| `handoff` | `recap` | `list --match <key>` warns when a session already works on the ticket; auto mode skips starting a second one | `handoff` steps 2 and 8 |
+| `game-plan` | `recap` | each watch pass matches open steps' tickets against local sessions; a Backlog ticket a session works on is drift | `game-plan` Watch, "Session check" |
 | `focus` | `wrap` | `/focus done` runs `wrap` first, if installed | `focus` "Other commands" |
 | `post-merge` | `jira`, `linear` or `gh issue` | moves the linked ticket to Done and tracks untracked post-merge checks, each on your yes | `post-merge` section 6 |
 | `focus` | review ledger | reads each linked PR's `address-review` ledger for the board's progress bar | `focus` "/focus (no arguments)" |

@@ -64,6 +64,7 @@ rules below and says which rule.
 | `steps[].blocked_by` | no | Step or gate ids. Left out: the previous step. `[]`: blocked by nothing (a parallel step). |
 | `steps[].ships`, `gate`, `seam` | no | Stage 4 notes. Kept in the file for the map and handoffs; `focus` ignores them. |
 | `steps[].status` | no | The ticket status at the last watch pass, as the tracker names it. |
+| `steps[].sessions` | no | Claude Code sessions on this machine that name the step's ticket: `id`, `title`, `state` (`running`, `idle`, `ended`), `end` (ISO time), at the last watch pass. |
 | `steps[].prs` | no | PRs linked to the step: `url` and `state` (`open`, `draft`, `merged`, `closed`) at the last watch pass. |
 | `gates` | no | External gates on the path. |
 | `gates[].id`, `title` | yes | As for steps. Ids must not repeat across steps and gates. |
@@ -73,7 +74,7 @@ rules below and says which rule.
 | `side_track[].title` | yes | A gap outside the goal. `ticket`, `link` and `id` are optional. |
 | `watch` | no | Set when the user chose to watch: `how` (`loop`, `scheduled`, `manual`), `interval`, `last_checked` (ISO time). Removed when watching stops. |
 
-`status`, `prs` and `watch` are written by a watch pass. `focus` ignores
+`status`, `prs`, `sessions` and `watch` are written by a watch pass. `focus` ignores
 them; it keeps its own statuses.
 
 ## What `focus` makes of it

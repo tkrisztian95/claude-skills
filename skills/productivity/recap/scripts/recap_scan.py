@@ -20,6 +20,7 @@ one record per line, each with a "kind":
 Usage:
   recap_scan.py list [--since today|yesterday|24h|3d|2026-12-01]
                      [--scope bucket|repo|all] [--path DIR] [--limit N]
+                     [--match TERM ...]
   recap_scan.py show <current | session-id prefix | words you remember about it>
                      [--since 14d] [--scope ...] [--max-chars 20000]
                      [--also "other wording" ...] [--exact]
@@ -30,6 +31,14 @@ Otherwise the words (and every --also wording) are ranked with BM25 over each
 session's title, branches, folder, prompts and summary; the top hit is shown
 only when it clearly leads, else the ranked candidates are listed with scores.
 --exact (or RECAP_SEARCH=exact) keeps only the exact rule.
+
+list --match TERM keeps only the sessions that name a TERM (a ticket key, an
+issue URL, a branch) as a whole word anywhere: title, branches, any typed
+prompt, summary, marker, PR links, commits or the last reply. Any of several
+terms counts. A key like ABC-123 also matches ABC123 and ABC_123. Each kept
+session carries "matched": {term: [fields]}. The session running the check is
+left out, since its own prompt holds the term. Use it to see whether a ticket
+is already being worked on in another session.
 
 Scope (default: bucket): "repo" keeps sessions whose cwd is inside the current
 repo (its worktrees included); "bucket" widens that to the folder holding the
@@ -423,7 +432,7 @@ def collect(args) -> tuple[list[dict], dict]:
     found, skipped, unparsed = [], 0, 0
     for p in find_transcripts(os.path.expanduser(args.projects_root), since):
         try:
-            s = scan(p, timeline=args.cmd == "show")
+            s = scan(p, timeline=args.cmd == "show" or bool(getattr(args, "match", None)))
         except OSError as e:
             emit(dict(kind="status", check="read", ok=False, path=p, reason=str(e)))
             continue
@@ -450,9 +459,63 @@ def collect(args) -> tuple[list[dict], dict]:
 # ---------------------------------------------------------------- commands
 
 
+def term_pattern(term: str) -> re.Pattern:
+    """A whole-token, case-blind pattern; a ticket key ABC-123 also matches ABC123 and ABC_123."""
+    key = re.fullmatch(r"([A-Za-z][A-Za-z0-9]*)-(\d+)", term.strip())
+    body = rf"{re.escape(key.group(1))}[-_ ]?{key.group(2)}" if key else re.escape(term.strip())
+    return re.compile(rf"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])", re.IGNORECASE)
+
+
+def match_fields(s: dict) -> dict[str, str]:
+    """Every text of one session that --match reads, by field."""
+    return dict(
+        title=s.get("title") or "",
+        branches=" ".join(s.get("branches") or []),
+        prompts="\n".join(t["prompt"] for t in s.get("turns") or []),
+        summary=((s.get("away_summary") or {}).get("text")) or "",
+        marker=((s.get("marker") or {}).get("text")) or "",
+        prs=" ".join(s.get("prs") or []),
+        commits="\n".join(s.get("commits") or []),
+        last_reply=s.get("last_reply") or "",
+    )
+
+
+def matched_in(s: dict, patterns: list[tuple[str, re.Pattern]]) -> dict[str, list[str]]:
+    """{term: [fields it appears in]} for the terms that appear anywhere in the session."""
+    fields = match_fields(s)
+    hits = {}
+    for term, pat in patterns:
+        where = [name for name, text in fields.items() if text and pat.search(text)]
+        if where:
+            hits[term] = where
+    return hits
+
+
 def cmd_list(args) -> int:
     found, info = collect(args)
+    if args.match:
+        # The session running the check holds the terms in its own prompt: leave it out.
+        patterns = [(t, term_pattern(t)) for t in args.match if t.strip()]
+        kept = []
+        for s in found:
+            if s["current"]:
+                continue
+            hits = matched_in(s, patterns)
+            if hits:
+                s["matched"] = hits
+                kept.append(s)
+        found = kept
+        info["match"] = [t for t, _ in patterns]
     emit(dict(kind="status", check="scan", ok=True, **info))
+    if args.match and not info["current_known"]:
+        emit(
+            dict(
+                kind="status",
+                check="current",
+                ok=False,
+                reason="CLAUDE_CODE_SESSION_ID is not set; this session may be listed as a match of its own",
+            )
+        )
     if info["unparsed_lines"]:
         emit(
             dict(
@@ -640,6 +703,14 @@ def main(argv=None) -> int:
     lp = sub.add_parser("list", parents=[common])
     lp.add_argument("--since", default="today")
     lp.add_argument("--limit", type=int, default=30)
+    lp.add_argument(
+        "--match",
+        action="append",
+        default=[],
+        metavar="TERM",
+        help="keep only sessions that name TERM as a whole word in a title, branch, prompt, summary, PR, "
+        "commit or last reply (repeatable: any term counts; leaves out this session)",
+    )
     sp = sub.add_parser("show", parents=[common])
     sp.add_argument("query")
     sp.add_argument("--since", default="14d")

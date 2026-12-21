@@ -3,7 +3,8 @@ name: pickup
 description: >-
   Start work on an existing ticket (Jira, Linear, GitHub issue) the same way
   every time: read it with its comments, relations and linked PRs, check that
-  it is still open work (not done, blocked, taken or already on a branch),
+  it is still open work (not done, blocked, taken, already on a branch, or
+  already worked on in another Claude Code session),
   verify its claims against the code, size it, then show one short plan and
   stop. After your yes it makes the worktree and branch, moves the ticket to
   its started state, suggests a session name, builds, and ends at a draft PR.
@@ -72,15 +73,44 @@ These hold in auto and bypass permission modes too.
 | Nothing blocks it | Show the blocker and its live state; ask whether to wait or take a part that is not blocked |
 | It is unassigned or the user's | Name the assignee and ask. Never take over a ticket silently |
 | No branch, worktree or PR exists for it | Resume there (below) instead of starting again |
+| No other Claude Code session works on it | Running or idle: stop and name it. Ended: resume from it (below) |
 
 Find earlier work with `git fetch`, then `git worktree list`,
 `git branch -a --list '*<key>*'` and `gh pr list --state all --search "<key>"`.
 For a GitHub issue, also read the PRs linked on the issue; a bare number
 matches too much.
 
-**Resume.** Read the branch's commits and diff, report what is done and what is
-left, and plan only the rest. Say how far it is behind its base. Update it by
-rebase, never by merging the base in.
+Find earlier sessions with the `recap` skill's scanner, which ships in the same
+plugin. It reads only the local transcripts:
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/../recap/scripts/recap_scan.py list --since 30d --scope all --match <key>
+```
+
+Add `--match <branch>` for each branch found above. For a GitHub issue, match
+`issues/<n>` and `<owner>/<repo>#<n>`, never the bare number. Repeat every
+`status` warning the script prints. When the file is missing (`recap` not
+installed), say "other sessions not checked" in the plan and go on.
+
+Not every hit is a rival. A session that only planned or handed off the work
+(no edits, no commits, the key not in its `branches`, or its last reply names
+the handoff file you follow) is the source of this pickup: read it, don't stop
+for it.
+
+- **Running or idle session:** someone is working on it now, maybe in another
+  terminal or a background agent. Stop. Name its title, `cwd`, state and
+  branch, and ask whether to continue there, wait, or start here anyway. Never
+  resume it from here: two processes on one transcript conflict.
+- **Ended session:** read it with
+  `recap_scan.py show <id>` (same path). Take its decisions, an approved plan,
+  its last `needs input:` question and its open items into this plan, and give
+  its `resume` command. Work it committed shows up in the git checks above.
+- **No session:** say "no other session" in the plan's **Found** line, so the
+  check is visible.
+
+**Resume.** Read the branch's commits and diff, and the ended sessions found
+above, report what is done and what is left, and plan only the rest. Say how
+far it is behind its base. Update it by rebase, never by merging the base in.
 
 ## 3. Verify the claims
 
